@@ -530,3 +530,23 @@ def test_scanner_delivery_recognises_social_items(make_user, apify):
                                    body="autre chose") is None
         assert social_duplicate_of(db, t, b, url="https://www.facebook.com/x/posts/9",
                                    kind="post", body="") is None
+
+
+def test_stale_running_sync_does_not_block_the_source(make_user, apify, owner_engine):
+    api = make_user()
+    _, pid = _project(api)
+    g = _add(api, pid, kind="facebook_group", url=GROUP)
+    with owner_engine.begin() as c:
+        c.execute(text("""INSERT INTO source_syncs (tenant_id, source_id, provider, status,
+                          started_at)
+                          VALUES (:t, :s, 'apify', 'running', now() - interval '1 minute')"""),
+                  {"t": api.tenant_id, "s": g["id"]})
+    r = api.post(f"/api/v1/social-sources/{g['id']}/sync")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "sync_running"
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE source_syncs SET started_at = now() - interval '3 hours'"))
+    assert api.post(f"/api/v1/social-sources/{g['id']}/sync").status_code == 202
+    drain()
+    syncs = api.get(f"/api/v1/social-sources/{g['id']}/syncs").json()
+    assert any(s["error_category"] == "timeout" for s in syncs)
+    assert any(s["status"] == "succeeded" for s in syncs)

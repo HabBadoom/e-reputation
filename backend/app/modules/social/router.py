@@ -3,7 +3,7 @@
 
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import quote, urlsplit
 
@@ -17,6 +17,7 @@ from app.api.deps import AuthContext, require
 from app.connectors.apify import ApifyConnector
 from app.connectors.base import ConnectorError
 from app.connectors.youtube import YouTubeConnector, channel_ref
+from app.core.config import get_settings
 from app.core.errors import AppError, Conflict, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import ConnectorPolicy, MonitoringProject, Source, SourceSync
@@ -324,9 +325,19 @@ def sync_now(source_id: uuid.UUID, request: Request,
     ensure_active(db, ctx.tenant_id)
     if not src.enabled:
         raise AppError("This source is disabled", code="source_disabled", status_code=409)
-    running = db.scalar(select(SourceSync.id).where(
-        SourceSync.source_id == src.id, SourceSync.status.in_(("queued", "running"))).limit(1))
-    if running:
+    # A run that has not answered well past the maximum wait (worker stopped, job lost) is
+    # closed as a timeout so it can never block the source.
+    now = datetime.now(UTC)
+    stale_before = now - timedelta(minutes=get_settings().apify_max_wait_minutes + 15)
+    busy = False
+    for r in db.scalars(select(SourceSync).where(
+            SourceSync.source_id == src.id, SourceSync.status.in_(("queued", "running")))):
+        if (r.started_at or r.created_at) < stale_before:
+            r.status, r.finished_at, r.error_category = "failed", now, "timeout"
+            r.error = "no result from the collection worker; closed"
+        else:
+            busy = True
+    if busy:
         raise Conflict("A synchronisation is already running", code="sync_running")
     get_limiter().hit(f"social:sync:{src.id}", 6, 3600)
     queue_manual(db, src)
