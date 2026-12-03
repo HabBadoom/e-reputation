@@ -250,13 +250,17 @@ def _apify_start(db: Session, src: Source, conn: ApifyConnector, trigger: str, *
             state["comments_done"] = [x for x in state.get("comments_done") or []
                                       if x not in ids]
             src.sync_state = state
-        _finish(src, sync, "failed", category=_category(e), error=str(e))
+        _finish(src, sync, "failed", category=_category(e), error=_detail(e))
         return sync
     sync.external_run_id, sync.dataset_id = run.id, run.dataset_id
     queue.enqueue(db, "social.poll", {"sync_id": str(sync.id)}, tenant_id=src.tenant_id,
                   run_after=datetime.now(UTC) + timedelta(seconds=s.apify_poll_seconds),
                   max_attempts=3)
     return sync
+
+
+def _detail(e: ConnectorError) -> str:
+    return e.detail or e.reason
 
 
 def _category(e: ConnectorError) -> str:
@@ -279,7 +283,7 @@ def poll(db: Session, sync_id: uuid.UUID) -> None:
         run = conn.get_run(sync.external_run_id or "")
     except ConnectorError as e:
         if e.fatal or waited > s.apify_max_wait_minutes:
-            _finish(src, sync, "failed", category=_category(e), error=str(e))
+            _finish(src, sync, "failed", category=_category(e), error=_detail(e))
             return
         _poll_again(db, sync)
         return
@@ -296,7 +300,7 @@ def poll(db: Session, sync_id: uuid.UUID) -> None:
     try:
         rows = conn.items(run.dataset_id, limit=sync.max_items or 1)
     except ConnectorError as e:
-        _finish(src, sync, "failed", category=_category(e), error=str(e))
+        _finish(src, sync, "failed", category=_category(e), error=_detail(e))
         return
     _ingest_apify(db, src, sync, rows, timed_out=run.status != "SUCCEEDED")
 
@@ -419,7 +423,7 @@ def _youtube(db: Session, src: Source, project: MonitoringProject, trigger: str)
             ing.comments(comments)
         sync.items_fetched += fetched_comments
     except ConnectorError as e:
-        problems.append((_category(e), str(e)))
+        problems.append((_category(e), _detail(e)))
     ing.finish()
     sync.mentions_new, sync.mentions_known = ing.stats.new, ing.stats.known
     sync.results_billed = sync.items_fetched

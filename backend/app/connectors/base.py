@@ -22,6 +22,7 @@ class ConnectorError(Exception):
     def __init__(self, reason: str, detail: str = "", *, fatal: bool = False) -> None:
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
+        self.detail = detail
         self.fatal = fatal   # stop using this connector for the rest of the run
 
 

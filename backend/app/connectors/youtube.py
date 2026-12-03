@@ -20,6 +20,28 @@ from app.connectors.base import Connector, ConnectorError, Health
 from app.connectors.social import SocialItem, counts, pick, text_of, to_datetime
 from app.core.config import get_settings
 
+# Google's reasons for refusing a key → what to change in Google Cloud (shown to the user;
+# never contains the key itself).
+KEY_HINTS = {
+    "API_KEY_SERVICE_BLOCKED": "the key's API restrictions do not allow YouTube Data API v3 "
+                               "(Google Cloud → Credentials → key → API restrictions)",
+    "API_KEY_HTTP_REFERRER_BLOCKED": "the key is restricted to websites (HTTP referrers); server "
+                                     "calls have no referrer — set Application restrictions to "
+                                     "None or to this server's IP address",
+    "API_KEY_IP_ADDRESS_BLOCKED": "the key is restricted to other IP addresses (Google Cloud → "
+                                  "Credentials → key → Application restrictions)",
+    "API_KEY_ANDROID_APP_BLOCKED": "the key is restricted to Android apps; set Application "
+                                   "restrictions to None or IP addresses",
+    "API_KEY_IOS_APP_BLOCKED": "the key is restricted to iOS apps; set Application restrictions "
+                               "to None or IP addresses",
+    "SERVICE_DISABLED": "YouTube Data API v3 is not enabled in this Google Cloud project "
+                        "(APIs & Services → Library → Enable)",
+    "accessNotConfigured": "YouTube Data API v3 is not enabled in this Google Cloud project "
+                           "(APIs & Services → Library → Enable)",
+    "API_KEY_INVALID": "the API key is not valid (check REPINTEL_YOUTUBE_API_KEY)",
+    "keyInvalid": "the API key is not valid (check REPINTEL_YOUTUBE_API_KEY)",
+}
+
 UNITS = {"search": 100, "videos": 1, "channels": 1, "playlistItems": 1, "commentThreads": 1}
 
 
@@ -82,12 +104,16 @@ class YouTubeConnector(Connector):
             raise ConnectorError("network", type(e).__name__) from e
         if r.status_code == 200:
             return r.json()
-        reason = ""
+        reason, info = "", ""
         try:
-            errs = r.json().get("error", {}).get("errors") or [{}]
-            reason = str(errs[0].get("reason", ""))
+            err = r.json().get("error", {})
+            reason = str((err.get("errors") or [{}])[0].get("reason", ""))
+            info = next((str(d.get("reason")) for d in err.get("details") or []
+                         if isinstance(d, dict) and d.get("reason")), "")
         except (ValueError, AttributeError):
             pass
+        if hint := KEY_HINTS.get(info) or KEY_HINTS.get(reason):
+            raise ConnectorError("auth", hint, fatal=True)
         if reason in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"):
             raise ConnectorError("quota", reason, fatal=True)
         if reason == "commentsDisabled":

@@ -550,3 +550,23 @@ def test_stale_running_sync_does_not_block_the_source(make_user, apify, owner_en
     syncs = api.get(f"/api/v1/social-sources/{g['id']}/syncs").json()
     assert any(s["error_category"] == "timeout" for s in syncs)
     assert any(s["status"] == "succeeded" for s in syncs)
+
+
+def test_youtube_key_refusal_says_what_to_change(make_user, monkeypatch):
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, json={"error": {
+            "code": 403, "message": "Requests from referer <empty> are blocked.",
+            "errors": [{"reason": "forbidden"}],
+            "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                         "reason": "API_KEY_HTTP_REFERRER_BLOCKED"}]}})
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(youtube_mod, "youtube_client", lambda: client)
+    monkeypatch.setattr(get_settings(), "youtube_api_key", SecretStr("yt-key"))
+    api = make_user()
+    _, pid = _project(api)
+    y = _add(api, pid, kind="youtube_search", query="djezzy")
+    s = _sync(api, y["id"])[0]
+    assert s["status"] == "failed" and s["error_category"] == "auth"
+    assert "HTTP referrers" in s["error"] and "yt-key" not in s["error"]
+    src = api.get("/api/v1/social-sources").json()["sources"][0]
+    assert src["last_error"].startswith("auth: the key is restricted to websites")
