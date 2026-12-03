@@ -100,7 +100,6 @@ NO_SENTIMENT = ("No mention has been analysed yet (AI analysis not configured, a
                 "approval, or no mentions).")
 
 
-@router.get("/summary", response_model=DashboardOut)
 def _merge_methods(rows: list[Count]) -> list[Count]:
     """The client has one search: Scanner deliveries count as social-network mentions."""
     out: dict[str, int] = {}
@@ -110,6 +109,7 @@ def _merge_methods(rows: list[Count]) -> list[Count]:
     return [Count(key=k, count=c) for k, c in sorted(out.items(), key=lambda x: -x[1])]
 
 
+@router.get("/summary", response_model=DashboardOut)
 def summary(ctx: AuthContext = Depends(require("brands:read")),
             db: Session = Depends(get_db)) -> DashboardOut:
     t = ctx.tenant_id

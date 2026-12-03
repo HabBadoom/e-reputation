@@ -19,7 +19,7 @@ from app.core.config import get_settings
 from app.nlp import llm
 from app.social.auto import facebook_candidate, instagram_candidate
 from tests.conftest import drain
-from tests.test_social import OLD, S, _agents, apify, no_automation, youtube  # noqa: F401
+from tests.test_social import OLD, S, apify, make_user, no_automation, youtube  # noqa: F401
 
 FB_GROUP_RESULTS = [
     {"link": "https://www.facebook.com/groups/algerie.telecom.users/posts/123/",

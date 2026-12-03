@@ -19,7 +19,6 @@ from app.connectors import apify as apify_mod
 from app.connectors import youtube as youtube_mod
 from app.connectors.apify import build_input, parse
 from app.core.config import get_settings
-from tests import conftest
 from tests.conftest import drain, join
 
 OLD = (datetime.now(UTC) - timedelta(days=2)).isoformat().replace("+00:00", "Z")
@@ -100,19 +99,18 @@ def S(api) -> str:
     return f"/api/v1/admin/tenants/{api.tenant_id}"
 
 
-@pytest.fixture(autouse=True)
-def _agents(monkeypatch, owner_engine):
-    """Every user created here is also a platform agent (they manage the sources)."""
+@pytest.fixture
+def make_user(make_user, owner_engine, monkeypatch):
+    """Every user created here is also a platform agent (agents manage the sources)."""
     monkeypatch.setattr(get_settings(), "admin_require_mfa", False)
-    original = conftest.register
 
-    def register(*a, **kw):
-        api = original(*a, **kw)
+    def _make(**kw):
+        api = make_user(**kw)
         with owner_engine.begin() as c:
             c.execute(text("UPDATE users SET is_platform_admin = true WHERE email = :e"),
                       {"e": api.email})
         return api
-    monkeypatch.setattr(conftest, "register", register)
+    return _make
 
 
 def no_automation(api, pid):
