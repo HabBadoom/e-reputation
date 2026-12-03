@@ -159,7 +159,6 @@ def create_project(body: ProjectIn, request: Request,
         frequency_minutes=body.frequency_minutes, include_competitors=body.include_competitors,
         languages=list(dict.fromkeys(body.languages)), created_by=ctx.user_id,
         next_run_at=datetime.now(UTC) if body.status == "active" else None,
-        auto_social=body.auto_social, facebook_discovery=body.facebook_discovery,
     )
     db.add(p)
     _flush(db)

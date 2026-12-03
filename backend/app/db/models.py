@@ -315,7 +315,7 @@ class MonitoringProject(Base):
     updated_at: Mapped[datetime] = _created()
     # Autonomous monitoring (0021)
     auto_social: Mapped[bool] = mapped_column(default=True)
-    facebook_discovery: Mapped[str] = mapped_column(String(10), default="suggest")
+    facebook_discovery: Mapped[str] = mapped_column(String(10), default="auto")
     discovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     auto_excluded: Mapped[list] = mapped_column(JSONB, default=list)
 
