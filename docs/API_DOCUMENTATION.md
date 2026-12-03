@@ -13,7 +13,7 @@ Base path `/api/v1`. Interactive docs (non-production): `/api/docs`, schema `/ap
 
 ## Endpoints
 
-Mentions delivered by AynPulse Scanner are shown to clients as posts of their network: `collection_method` `social`, `verification_status` `social_record`, `connector` `social`, `platform` from the capture, no internal link (`url` empty when the post address is unknown), no `provider_fields`; filter `verification=social_record`. Platform administrators see the full provenance in the console.
+Clients never see how a mention was collected (decision 2026-12-03): every social-network mention — Scanner, Apify or YouTube API — is shown as a post of its network: `collection_method` `social`, `verification_status` `social_record`, `connector` `social`, `platform` set, no `provider_fields`, no internal link (`url` empty when the post address is unknown); filter `verification=social_record`. Web mentions keep their generic method with `connector` `web` or `rss`. Run summaries list channels (`web_search`, `rss`), not providers, and omit the platform's automation and discovery work. `GET /connectors` is for platform administrators only. Platform administrators see the full provenance in the console.
 
 
 | Method | Path | Permission | Notes |

@@ -235,9 +235,10 @@ def test_facebook_group_sync_posts_comments_and_threads(make_user, apify, owner_
     ms = {m["title"][:20]: m for m in _mentions(api)}
     post = next(m for m in ms.values() if m["content_type"] == "post")
     assert post["original_text"] == "Réseau Djezzy coupé à Oran depuis ce matin"
-    assert post["platform"] == "facebook" and post["connector"] == "apify"
-    assert post["collection_method"] == "third_party_provider"
-    assert post["verification_status"] == "provider_record"
+    # The client sees a Facebook post, nothing of the provider (decision 2026-12-03)
+    assert post["platform"] == "facebook" and post["connector"] == "social"
+    assert post["collection_method"] == "social"
+    assert post["verification_status"] == "social_record"
     assert post["publisher"] == "Auteur 101" and post["engagement"]["reactions"] == 12
     assert post["published_at"].startswith(OLD[:16])
     texts = {m["original_text"]: m for m in ms.values()}
@@ -379,8 +380,8 @@ def test_scanner_capture_and_apify_post_are_counted_once(make_user, apify, owner
              "cu": f"scanner:entry:{uuid.uuid4()}"})
     g = _add(api, pid, kind="facebook_group", url=GROUP)
     _sync(api, g["id"])
-    apify_post = next(m for m in _mentions(api) if m["connector"] == "apify"
-                      and m["content_type"] == "post")
+    apify_post = next(m for m in _mentions(api) if m["id"] != sid
+                      and m["content_type"] == "post" and "Oran" in m["original_text"])
     assert apify_post["is_repost"] is True
     detail = api.get(f"/api/v1/mentions/{apify_post['id']}").json()
     assert detail["duplicate_of"] == sid
@@ -514,8 +515,10 @@ def test_youtube_search_videos_comments_and_units(make_user, youtube):
     ms = _mentions(api)
     video = next(m for m in ms if m["content_type"] == "video")
     assert video["url"] == "https://www.youtube.com/watch?v=vid1"
-    assert video["connector"] == "youtube" and video["verification_status"] == \
-        "platform_api_record" and video["collection_method"] == "platform_api"
+    assert video["connector"] == "social" and video["verification_status"] == \
+        "social_record" and video["collection_method"] == "social"
+    assert "youtube" not in json.dumps(api.get(f"/api/v1/mentions/{video['id']}").json()
+                                       ["provider_fields"])
     assert video["engagement"] == {"views": 1500, "likes": 30, "comments": 2}
     assert not any("cuisine" in m["original_text"].lower() for m in ms)
     c = next(m for m in ms if m["original_text"] == "chez moi 3 Mbps seulement")

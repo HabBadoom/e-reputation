@@ -18,8 +18,9 @@ const VERIF_TONE: Record<Verification, "brand" | "neutral" | "warn" | "neg"> = {
   scanner_validated: "brand", scanner_unvalidated: "neutral",
   platform_api_record: "brand", provider_record: "neutral", social_record: "neutral",
 };
-// Scanner deliveries are shown to clients as social-network posts ("social_record").
-const VERIFS = (Object.keys(VERIF_TONE) as Verification[]).filter((v) => !v.startsWith("scanner_"));
+// Every social-network post is shown to clients as "social_record", whoever collected it.
+const HIDDEN: Verification[] = ["scanner_validated", "scanner_unvalidated", "provider_record", "platform_api_record"];
+const VERIFS = (Object.keys(VERIF_TONE) as Verification[]).filter((v) => !HIDDEN.includes(v));
 
 function MentionDate({ m }: { m: Mention }) {
   const { t, fmtDate } = useI18n();
@@ -40,8 +41,6 @@ function Provenance({ id }: { id: string }) {
   const rows: [string, React.ReactNode][] = [
     ...(d.canonical_url ? [[t("mentions.canonical"), <span key="c" dir="ltr" className="break-all font-mono text-xs">{d.canonical_url}</span>] as [string, React.ReactNode]] : []),
     [t("mentions.method"), t(`method.${d.collection_method}`)],
-    ...(d.connector !== "social" ? [[t("mentions.connector"), `${d.connector} v${d.connector_version}`] as [string, string]] : []),
-    ...(d.collection_method === "third_party_provider" ? [[t("social.provenance"), t("social.thirdPartyNote")] as [string, string]] : []),
     [t("mentions.collectedAt"), fmtDate(d.collected_at)],
     [t("mentions.seen", { n: d.seen_count }), fmtDate(d.last_seen_at)],
     [t("mentions.matched"), d.matched_terms.join(", ") || "—"],

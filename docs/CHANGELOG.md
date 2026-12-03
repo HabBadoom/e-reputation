@@ -13,7 +13,7 @@
 
 ### Changed
 - **Clients no longer see or manage social sources** (product-owner decision 2026-12-03): the "Sources sociales" page moved to the administration console (`/admin/tenants/{tid}/social-sources…`, platform administrators only); automation options are platform settings, not project fields.
-- **One search for the client**: mentions delivered by AynPulse Scanner are shown as posts of their network (method "Réseau social", no Scanner wording, agent or collection ids, internal links or provider fields) in the list, detail, CSV export, filters, dashboard and coverage. Platform administrators keep the full provenance.
+- **One search for the client, no provider visible**: every social-network mention — AynPulse Scanner, Apify or the YouTube API — is shown as a post of its network (method "Réseau social", no provider, actor, run, agent or collection ids, internal links or provider fields) in the list, detail, CSV export, filters, dashboard and coverage; web mentions show "web"/"rss" instead of the provider; run summaries list channels and hide the platform's automation work; the connector list (`/connectors`) and the AI compliance agent report channels, not providers, to clients. Platform administrators keep the full provenance.
 - The monitoring run summary includes `auto_sources` and `facebook_discovery`.
 
 ### Not yet verified

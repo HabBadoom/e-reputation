@@ -79,10 +79,24 @@ class ProjectOut(BaseModel):
     created_at: datetime
 
 
+# The client sees collection channels, never the providers or the platform's own discovery
+# work (decision 2026-12-03); the platform console reads the full summary.
+CHANNEL_OF = {"serper": "web_search", "rss": "rss"}
+INTERNAL_SUMMARY = ("auto_sources", "facebook_discovery")
+
+
+def client_summary(summary: dict[str, Any] | None) -> dict[str, Any]:
+    out = {k: v for k, v in (summary or {}).items() if k not in INTERNAL_SUMMARY}
+    if isinstance(out.get("connectors"), dict):
+        out["connectors"] = {CHANNEL_OF.get(k, "other"): v
+                             for k, v in out["connectors"].items()}
+    return out
+
+
 def _run_out(r: MonitoringRun) -> RunOut:
     return RunOut(id=r.id, trigger=r.trigger, status=r.status, queued_at=r.queued_at,
-                  started_at=r.started_at, finished_at=r.finished_at, summary=r.summary or {},
-                  error=r.error)
+                  started_at=r.started_at, finished_at=r.finished_at,
+                  summary=client_summary(r.summary), error=r.error)
 
 
 def _last_runs(db: Session, project_ids: list[uuid.UUID]) -> dict[uuid.UUID, MonitoringRun]:

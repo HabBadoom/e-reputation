@@ -270,6 +270,19 @@ def challenges_recent(ctx: AgentContext, days: int) -> dict[str, int]:
     return {k: n for k, n in rows}
 
 
-@tool("compliance.connectors", "sources:read", "Compliance review status of each connector")
+# Clients see collection channels, never the providers behind them (decision 2026-12-03).
+CHANNELS = {"serper": "web_search", "web": "web_search", "rss": "rss",
+            "browser": "page_reading", "apify": "social_networks",
+            "youtube": "social_networks", "aynpulse_scanner": "social_networks",
+            "openai": "ai_analysis"}
+
+
+@tool("compliance.connectors", "sources:read", "Compliance review status of each channel")
 def compliance_connectors(ctx: AgentContext) -> dict[str, str]:
-    return {p.key: p.review_status for p in ctx.db.scalars(select(ConnectorPolicy))}
+    """A channel is approved only when every provider behind it is."""
+    out: dict[str, str] = {}
+    for p in ctx.db.scalars(select(ConnectorPolicy)):
+        ch = CHANNELS.get(p.key, "other")
+        if out.get(ch, "approved") == "approved":
+            out[ch] = p.review_status
+    return out

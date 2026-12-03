@@ -107,8 +107,8 @@ def test_full_collection_run(make_user, internet):
     run = _run(api, pid)
     assert run["status"] == "completed", run
     s = run["summary"]
-    assert s["connectors"]["serper"]["status"] == "ok"
-    assert s["connectors"]["serper"]["queries"] == 4          # 1 group × (fr, ar) × (news, search)
+    assert s["connectors"]["web_search"]["status"] == "ok"
+    assert s["connectors"]["web_search"]["queries"] == 4   # 1 group × (fr, ar) × (news, search)
     assert s["connectors"]["rss"] == {"sources": 1, "items": 2, "failed_sources": 0,
                                       "status": "ok", "review_status": "pending_legal_review"}
     assert s["excluded"] == 1 and s["invalid"] == 1 and s["reposts"] == 1
@@ -146,7 +146,7 @@ def test_full_collection_run(make_user, internet):
     detail = api.get(f"/api/v1/mentions/{tsa['id']}").json()
     assert detail["canonical_url"] == "https://tsa-algerie.com/panne-djezzy"
     assert detail["provider_fields"]["date"] == "3 hours ago"
-    assert detail["connector"] == "serper" and detail["source"]["domain"] == "tsa-algerie.com"
+    assert detail["connector"] == "web" and detail["source"]["domain"] == "tsa-algerie.com"
 
     # Registry: discovered websites with honest coverage states
     srcs = {x["domain"]: x for x in api.get("/api/v1/sources").json()["items"]}
@@ -198,8 +198,8 @@ def test_serper_auth_failure_marks_run_failed(make_user, internet):
     _, pid = _setup(api, rss=False)
     run = _run(api, pid)
     assert run["status"] == "failed" and run["summary"]["reason"] == "connectors_failed"
-    assert run["summary"]["connectors"]["serper"]["reason"] == "auth_failed"
-    assert run["summary"]["connectors"]["serper"]["queries"] == 1   # stopped at first error
+    assert run["summary"]["connectors"]["web_search"]["reason"] == "auth_failed"
+    assert run["summary"]["connectors"]["web_search"]["queries"] == 1   # stopped at first error
 
 
 def test_production_requires_connector_approval(make_user, internet, monkeypatch, owner_engine):
@@ -220,7 +220,7 @@ def test_production_requires_connector_approval(make_user, internet, monkeypatch
             c.execute(text("UPDATE connector_policies SET review_status='pending_legal_review'"))
 
 
-def test_sources_api(make_user, internet):
+def test_sources_api(make_user, internet, platform_admin):
     api = make_user()
     r = api.post("/api/v1/sources", json={"kind": "rss", "url": "https://www.aps.dz/rss"})
     assert r.status_code == 201 and r.json()["source"]["name"] == "APS Economie"
@@ -253,6 +253,8 @@ def test_sources_api(make_user, internet):
     assert api.patch(f"/api/v1/sources/{sid}", json={"enabled": False}).json()["monitored"] is False
     assert api.delete(f"/api/v1/sources/{sid}").status_code == 204
 
+    assert api.get("/api/v1/connectors").status_code == 403    # clients never see providers
+    platform_admin(api)
     conns = {c["key"]: c for c in api.get("/api/v1/connectors").json()}
     assert set(conns) == {"serper", "rss", "web", "browser", "apify", "youtube"}
     assert conns["apify"]["configured"] is False and conns["apify"]["allowed"] is False

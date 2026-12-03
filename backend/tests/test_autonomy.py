@@ -112,6 +112,13 @@ def _client(api, owner_engine):
     return api
 
 
+def _summary(owner_engine, project_id):
+    """Full run summary, as the platform console sees it."""
+    with owner_engine.begin() as c:
+        return c.execute(text("SELECT summary FROM monitoring_runs WHERE project_id = :p "
+                              "ORDER BY queued_at DESC LIMIT 1"), {"p": project_id}).scalar_one()
+
+
 def _searches(term, *, tag=None):
     tag = tag or term.replace(" ", "")
     return [("youtube_search", term), ("tiktok_search", term), ("tiktok_hashtag", tag),
@@ -173,7 +180,8 @@ def test_no_automatic_sources_without_providers(make_user):
     assert _social(api, p["id"]) == []
 
 
-def test_alias_added_later_is_picked_up_at_the_next_run(make_user, youtube, google):  # noqa: F811
+def test_alias_added_later_is_picked_up_at_the_next_run(make_user, youtube, google,
+                                                        owner_engine):  # noqa: F811
     api = make_user()
     b = _brand(api, aliases=())
     p = _project(api, b["id"])
@@ -183,8 +191,10 @@ def test_alias_added_later_is_picked_up_at_the_next_run(make_user, youtube, goog
     assert api.post(f"/api/v1/monitoring-projects/{p['id']}/runs").status_code == 202
     drain()
     assert ("youtube_search", "جيزي") in _keys(_social(api, p["id"]))
+    assert _summary(owner_engine, p["id"])["auto_sources"]["created"] == 1
+    # internal work is not in what the client reads
     run = api.get(f"/api/v1/monitoring-projects/{p['id']}").json()["last_run"]
-    assert run["summary"]["auto_sources"]["created"] == 1
+    assert "auto_sources" not in run["summary"] and "facebook_discovery" not in run["summary"]
 
 
 # ------------------------------------------------------------------------ discovery
@@ -289,14 +299,13 @@ def test_suggest_mode_sends_everything_to_the_agents(make_user, google, apify): 
     assert len([s for s in _queue(api) if s["tenant_id"] == api.tenant_id]) == 6
 
 
-def test_discovery_runs_with_the_weekly_monitoring_run(make_user, google):
+def test_discovery_runs_with_the_weekly_monitoring_run(make_user, google, owner_engine):
     api = make_user()
     b = _brand(api, aliases=())
     p = _project(api, b["id"])
     api.post(f"/api/v1/monitoring-projects/{p['id']}/runs")
     drain()
-    run = api.get(f"/api/v1/monitoring-projects/{p['id']}").json()
-    assert run["last_run"]["summary"]["facebook_discovery"]["new"] == 6
+    assert _summary(owner_engine, p["id"])["facebook_discovery"]["new"] == 6
     projects = api.get(f"{S(api)}/monitoring-projects").json()
     assert projects[0]["discovery_at"] is not None and projects[0]["facebook_discovery"] == "auto"
     n = len(google["queries"])

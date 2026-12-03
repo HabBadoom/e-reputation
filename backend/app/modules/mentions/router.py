@@ -22,7 +22,7 @@ from app.db.models import Brand, Mention, MentionAnalysis, MonitoringProject, So
 from app.db.session import get_db
 from app.jobs.queue import enqueue
 from app.modules.audit.service import record
-from app.modules.mentions.present import SCANNER_VERIFICATIONS, client_view
+from app.modules.mentions.present import SOCIAL_VERIFICATIONS, client_view
 from app.nlp.prompts import INTENTS
 from app.nlp.service import effective
 
@@ -116,8 +116,8 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
         stmt = stmt.where(Mention.project_id == project_id)
     if entity_type:
         stmt = stmt.where(Mention.entity_type == entity_type)
-    if verification == "social_record":         # what the client sees for Scanner deliveries
-        stmt = stmt.where(Mention.verification_status.in_(SCANNER_VERIFICATIONS))
+    if verification == "social_record":         # what the client sees for social posts
+        stmt = stmt.where(Mention.verification_status.in_(SOCIAL_VERIFICATIONS))
     elif verification:
         stmt = stmt.where(Mention.verification_status == verification)
     if domain:
