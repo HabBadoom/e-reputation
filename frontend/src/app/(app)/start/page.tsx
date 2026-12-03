@@ -6,13 +6,11 @@ import { useRef, useState } from "react";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field } from "@/components/ui";
 import {
-  api, ApiError, type Brand, type FacebookDiscovery, type MonitoringProject, type NameVariant,
-  type NameVariants,
+  api, ApiError, type Brand, type MonitoringProject, type NameVariant, type NameVariants,
 } from "@/lib/api";
 import { useCan } from "@/lib/session";
 
 const LANGS = [["fr", "Français"], ["ar", "العربية"], ["ar-DZ", "Darija"], ["en", "English"], ["kab", "Taqbaylit"]] as const;
-const MODES: FacebookDiscovery[] = ["suggest", "auto", "off"];
 
 const lines = (s: string) => Array.from(new Set(s.split(/[\n,;]+/).map((x) => x.trim()).filter((x) => x.length >= 2)));
 
@@ -33,8 +31,6 @@ export default function StartPage() {
   const [competitors, setCompetitors] = useState("");
   const [exclusions, setExclusions] = useState("");
   const [languages, setLanguages] = useState<string[]>(["fr", "ar", "ar-DZ"]);
-  const [autoSocial, setAutoSocial] = useState(true);
-  const [discovery, setDiscovery] = useState<FacebookDiscovery>("suggest");
   const [progress, setProgress] = useState("");
 
   const suggest = useMutation({
@@ -67,7 +63,7 @@ export default function StartPage() {
       setProgress(t("start.progress.project"));
       const project = await api.post<MonitoringProject>("/monitoring-projects", {
         name: t("start.projectName", { name: brand.name }), brand_id: brand.id, languages,
-        include_competitors: comps.length > 0, auto_social: autoSocial, facebook_discovery: discovery,
+        include_competitors: comps.length > 0,
       });
       setProgress(t("start.progress.run"));
       try {
@@ -177,19 +173,7 @@ export default function StartPage() {
                 ))}
               </div>
             </fieldset>
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-1" checked={autoSocial} onChange={(e) => setAutoSocial(e.target.checked)} />
-              <span>{t("auto.social")}<span className="block text-xs text-ink-mute">{t("auto.socialHint")}</span></span>
-            </label>
-            <fieldset className="space-y-1 text-sm">
-              <legend className="label">{t("auto.discovery")}</legend>
-              {MODES.map((m) => (
-                <label key={m} className="flex items-start gap-2">
-                  <input type="radio" name="discovery" className="mt-1" checked={discovery === m} onChange={() => setDiscovery(m)} />
-                  <span>{t(`auto.discovery.${m}`)}</span>
-                </label>
-              ))}
-            </fieldset>
+            <p className="text-sm text-ink-soft">{t("start.automatic")}</p>
             <ErrorBanner error={create.error} />
             {progress && <p className="text-sm text-ink-soft">{progress}</p>}
             <div className="flex justify-between">

@@ -1,16 +1,18 @@
 """Autonomous monitoring: the project's keywords drive social collection by themselves.
 
 1. **Automatic searches** (`reconcile`): the brand's main terms — and competitor names when the
-   project includes competitors — become YouTube searches (region DZ) and TikTok searches /
-   hashtags. Re-run on project creation and update and at every monitoring run, so a new alias
-   or competitor is picked up; a term removed from the brand disables its automatic sources.
-   Created only for providers that are configured. A source the client deletes is remembered
-   (`auto_excluded`) and never recreated.
-2. **Facebook discovery** (`discover`): Google searches limited to facebook.com, country DZ, in
-   the project's languages, find public Pages and groups talking about the terms. They become
-   suggestions with their evidence; in `auto` mode public groups are added automatically.
-   Pages always wait for the client: a Page address cannot be told apart from a personal
-   profile's, and personal profiles are never followed automatically.
+   project includes competitors — become YouTube searches (region DZ), TikTok searches /
+   hashtags and Instagram hashtags. Re-run on project creation and update and at every
+   monitoring run, so a new alias or competitor is picked up; a term removed from the brand
+   disables its automatic sources. Created only for providers that are configured. A source
+   deleted from the console is remembered (`auto_excluded`) and never recreated.
+2. **Discovery** (`discover`): Google searches limited to facebook.com and instagram.com,
+   country DZ, in the project's languages, find public Facebook Pages and groups and Instagram
+   accounts talking about the terms. In `auto` mode (default) public groups are followed
+   automatically; Pages and Instagram accounts go to the platform agents' review queue (admin
+   console): their address cannot be told apart from a personal profile's, and personal
+   profiles are never followed automatically. In `suggest` mode everything goes to the agents.
+   The client never sees or decides any of this (product-owner decision 2026-12-03).
 """
 
 import logging
@@ -72,18 +74,29 @@ class ReconcileResult:
     disabled: list[str] = field(default_factory=list)
 
 
-def desired_sources(terms: list[str], *, youtube: bool, tiktok: bool
+def desired_sources(terms: list[str], *, youtube: bool, tiktok: bool, instagram: bool
                     ) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     for t in terms:
+        tag = t.replace(" ", "")
         if youtube:
             out.append(("youtube_search", t))
         if tiktok:
             out.append(("tiktok_search", t))
-            tag = t.replace(" ", "")
             if HASHTAG.match(tag):
                 out.append(("tiktok_hashtag", tag))
+        if instagram and HASHTAG.match(tag):
+            out.append(("instagram_hashtag", tag))
     return out
+
+
+def _has_actor(apify: ApifyConnector, key: str) -> bool:
+    if not apify.configured:
+        return False
+    try:
+        return bool(apify.actor_for(key))
+    except ConnectorError:
+        return False
 
 
 def reconcile(db: Session, project: MonitoringProject) -> ReconcileResult:
@@ -101,8 +114,8 @@ def reconcile(db: Session, project: MonitoringProject) -> ReconcileResult:
     groups = load_query_plan(db, project)
     terms = auto_terms(groups, include_competitors=project.include_competitors)
     yt, apify = YouTubeConnector(), ApifyConnector()
-    tiktok = apify.configured and bool((apify.actors.get("tiktok") or "").strip())
-    wanted = desired_sources(terms, youtube=yt.configured, tiktok=tiktok)
+    wanted = desired_sources(terms, youtube=yt.configured, tiktok=_has_actor(apify, "tiktok"),
+                             instagram=_has_actor(apify, "instagram_hashtag"))
     wanted_keys = {_key(k, q) for k, q in wanted}
     excluded = set(project.auto_excluded or [])
     have = {_key(s.kind, s.query): s for s in autos}
@@ -124,7 +137,8 @@ def reconcile(db: Session, project: MonitoringProject) -> ReconcileResult:
         db.add(Source(
             id=uuid.uuid4(), tenant_id=project.tenant_id, kind=kind, url=url,
             domain=(urlsplit(url).hostname or "").removeprefix("www."), name="",
-            category="video", connector="youtube" if youtube else "apify",
+            category="social" if kind.startswith("instagram") else "video",
+            connector="youtube" if youtube else "apify",
             discovered_via="auto", coverage_status="PARTIALLY_AVAILABLE",
             project_id=project.id, match_mode="terms", query=q, auto_term=query[:200],
             next_sync_at=now, sync_state={}))
@@ -132,7 +146,8 @@ def reconcile(db: Session, project: MonitoringProject) -> ReconcileResult:
         res.created.append(key)
     # Disable what no longer matches a term (whatever the providers' state), and turn back on
     # what automation itself had turned off. A source the client disabled stays disabled.
-    still = {_key(k, q) for k, q in desired_sources(terms, youtube=True, tiktok=True)}
+    still = {_key(k, q) for k, q in desired_sources(terms, youtube=True, tiktok=True,
+                                                    instagram=True)}
     for key, src in have.items():
         state = dict(src.sync_state or {})
         if key not in still and src.enabled:
@@ -162,6 +177,26 @@ RESERVED = {
     "legal", "terms", "about", "careers", "directory", "recover", "checkpoint", "r.php",
 }
 GROUP_RESERVED = {"feed", "discover", "joins", "create", "search"}
+
+
+def instagram_candidate(url: str) -> tuple[str, str] | None:
+    """(kind, address) of the public Instagram account a Google result points to."""
+    from app.social.sources import instagram_url
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return None
+    host = (p.hostname or "").lower()
+    if not (host == "instagram.com" or host.endswith(".instagram.com")):
+        return None
+    try:
+        return "instagram_profile", instagram_url(url)
+    except AppError:
+        return None
+
+
+def candidate(url: str) -> tuple[str, str] | None:
+    return facebook_candidate(url) or instagram_candidate(url)
 
 
 def facebook_candidate(url: str) -> tuple[str, str] | None:
@@ -229,10 +264,11 @@ def discover(db: Session, project: MonitoringProject) -> DiscoveryResult:
                        include_competitors=project.include_competitors)
     hls = list(dict.fromkeys(HL[lang] for lang in project.languages if lang in HL))[:2] \
         or [None]
-    queries = []
-    for t in terms:
-        for hl in hls:
+    queries = []                       # every term in the first language, then the second
+    for hl in hls:
+        for t in terms:
             queries.append((f'site:facebook.com/groups "{t}"', hl, t))
+            queries.append((f'site:instagram.com "{t}"', hl, t))
             queries.append((f'site:facebook.com "{t}"', hl, t))
     found: dict[tuple[str, str], dict[str, Any]] = {}
     for q, hl, term in queries[: s.facebook_discovery_queries]:
@@ -246,7 +282,7 @@ def discover(db: Session, project: MonitoringProject) -> DiscoveryResult:
         res.queries += 1
         res.results += len(items)
         for it in items:
-            cand = facebook_candidate(it.url)
+            cand = candidate(it.url)
             if cand is None:
                 continue
             f = found.setdefault(cand, {"title": it.title, "snippet": it.snippet,
@@ -300,12 +336,13 @@ def accept(db: Session, project: MonitoringProject, sug: SourceSuggestion, *,
            match_mode: str, user_id: uuid.UUID | None) -> Source | None:
     """Create the social source of a suggestion (or link the existing one)."""
     url, _ = normalize(sug.kind, sug.url, "")
+    domain = "instagram.com" if sug.kind.startswith("instagram") else "facebook.com"
     existing = db.scalars(select(Source).where(
         Source.tenant_id == project.tenant_id, Source.project_id == project.id,
         Source.kind == sug.kind, func.lower(Source.url) == url.lower())).one_or_none()
     src = existing or Source(
         id=uuid.uuid4(), tenant_id=project.tenant_id, kind=sug.kind, url=url,
-        domain="facebook.com", name=(sug.title or "")[:200], category="social",
+        domain=domain, name=(sug.title or "")[:200], category="social",
         connector="apify", discovered_via="facebook_discovery",
         coverage_status="PARTIALLY_AVAILABLE", project_id=project.id, match_mode=match_mode,
         query="", next_sync_at=datetime.now(UTC), sync_state={})

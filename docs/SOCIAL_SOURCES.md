@@ -120,39 +120,67 @@ syncs after configuration should be watched (Social sources → History).
 
 ## Autonomous monitoring (0.12)
 
-A client only enters names; AynPulse decides where to look in Algeria.
+The client only enters names; the platform decides where to look in Algeria and its agents
+manage the sources (product-owner decisions 2026-12-02 and 2026-12-03). Clients see the
+coverage of their projects, never sources, candidates or providers.
 
 - **Automatic searches** (`app/social/auto.py::reconcile`): the first
   `REPINTEL_AUTO_SOCIAL_BRAND_TERMS` (3) terms of the brand and, when the project includes
   competitors, up to `REPINTEL_AUTO_SOCIAL_COMPETITORS` (3) competitor names become
-  `youtube_search` (region DZ), `tiktok_search` and `tiktok_hashtag` (when the term is one word
-  once spaces are removed). Created only when the provider is configured (YouTube key; Apify
-  token with a `tiktok` actor). Recomputed at project creation, on change of `auto_social` /
-  `include_competitors` and at every monitoring run. Sources whose term disappeared are
-  disabled (`sync_state.auto_disabled`) and re-enabled if the term comes back; a source the
-  client disables stays disabled; a deleted one is remembered in `auto_excluded` and never
-  recreated. They share the monthly caps like any source.
-- **Facebook discovery** (`discover`): Facebook has no keyword search we may use, so Google
-  (Serper, `gl=dz`, up to 2 interface languages) is asked `site:facebook.com/groups "<term>"`
-  and `site:facebook.com "<term>"` (at most `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` = 8 queries).
-  Result links are reduced to the Page or group address (`facebook_candidate`: reserved paths
-  such as `watch`, `events`, `profile.php`, posts' own paths and other hosts are rejected) and
-  stored as `source_suggestions` with title, snippet, terms and hits. Runs every
-  `REPINTEL_FACEBOOK_DISCOVERY_DAYS` (7) after the web collection, or on demand (3 per day).
-  Modes: `suggest` (the client accepts or dismisses), `auto` (public **groups** are followed
-  automatically, at most `REPINTEL_FACEBOOK_DISCOVERY_AUTO_MAX` = 3 per search), `off`.
-  **Pages are never followed automatically**: their address looks like a personal profile's,
-  and personal profiles are never followed. Google only indexes part of Facebook: discovery
-  finds what is indexed, not everything.
-- **Coverage** (`GET /monitoring-projects/{id}/coverage`): what each channel actually covers and
-  what is out of reach; nothing is shown as covered when it is not.
+  `youtube_search` (region DZ), `tiktok_search`, `tiktok_hashtag` and `instagram_hashtag` (when
+  the term is one word once spaces are removed). Created only when the provider is configured
+  (YouTube key; Apify token with the actor). Recomputed at project creation, when
+  `include_competitors` or the platform setting `auto_social` changes, and at every monitoring
+  run. Sources whose term disappeared are disabled (`sync_state.auto_disabled`) and re-enabled if
+  the term comes back; a source an agent disables stays disabled; a deleted one is remembered in
+  `auto_excluded` and never recreated. They share the monthly caps like any source.
+- **Discovery** (`discover`): Facebook and Instagram have no keyword search we may use, so
+  Google (Serper, `gl=dz`, up to 2 interface languages) is asked
+  `site:facebook.com/groups "<term>"`, `site:instagram.com "<term>"` and
+  `site:facebook.com "<term>"` (every term in the first language first, at most
+  `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` = 12 queries). Result links are reduced to the Page,
+  group or account address (`facebook_candidate`, `instagram_candidate`: posts, reels, tags,
+  `watch`, `profile.php`… and other hosts are rejected) and stored as `source_suggestions` with
+  title, snippet, terms and hits. Runs every `REPINTEL_FACEBOOK_DISCOVERY_DAYS` (7) after the web
+  collection, or on demand from the console (3 per day). Modes (platform setting per project):
+  `auto` (default: public **groups** followed automatically, at most
+  `REPINTEL_FACEBOOK_DISCOVERY_AUTO_MAX` = 3 per search), `suggest` (everything to the agents),
+  `off`. **Facebook Pages and Instagram accounts are never followed automatically**: their
+  address looks like a personal profile's, and personal profiles are never followed. They wait
+  in the agents' queue (console → Sources sociales). Google only indexes part of these networks:
+  discovery finds what is indexed, not everything.
+- **Coverage**: the client sees, per network, whether AynPulse covers it and how many mentions
+  arrived in 30 days, whatever collected them (Apify, YouTube API, Scanner, web search); agents
+  see providers, automatic sources, candidates and the Scanner share.
+- **One search**: Scanner deliveries are shown to clients as posts of their network
+  (`app/modules/mentions/present.py`): no Scanner wording, agent or collection ids, or internal
+  links.
 - **Setup assistant** (`POST /onboarding/variants`): spelling suggestions (rules, then the AI
   if configured and authorised — strict schema, the name is passed as data, output filtered:
   2–60 characters, no links or markup, script label consistent with the characters, at most 12).
   Suggestions only: nothing is saved until the client checks them.
 
+## Instagram (0.12, migration 0022)
+
+- Actors (configuration): `instagram_hashtag` → `apify~instagram-hashtag-scraper`
+  (`{hashtags, resultsType: posts, resultsLimit}`), `instagram` → `apify~instagram-scraper`
+  (`{directUrls: [account], resultsType: posts, resultsLimit, onlyPostsNewerThan}`),
+  `instagram_comments` → `apify~instagram-comment-scraper` (`{directUrls: [posts],
+  resultsLimit, includeNestedComments: false}`). Logged out: public accounts and hashtags only,
+  comments visible to logged-out visitors only, no stories, no private accounts.
+- Posts keep the latest comments the actor returns (`latestComments`); posts with comments get
+  one comments run once they are 12 h old (as Facebook). Hidden like counts (`-1`) are dropped,
+  never invented.
+- Monthly caps: `max_instagram_posts_per_month` (trial 2,000) and
+  `max_instagram_comments_per_month` (trial 5,000); about 2.3 $ per 1,000 results on Apify's
+  Starter plan (pricing pages, 2026-12-03).
+- **Not verified live**: adapters follow the actors' published input schemas and sample outputs
+  and are tested against fake servers. The comment actor's field naming the post is not
+  documented; comments are linked through `postUrl` / `inputUrl` when present.
+
 ## API
 
-See API_DOCUMENTATION: `GET/POST /social-sources`, `PATCH/DELETE /social-sources/{id}`,
-`POST /social-sources/{id}/sync`, `GET /social-sources/{id}/syncs`; autonomy:
-`/monitoring-projects/{id}/suggestions`, `/discover`, `/coverage`, `/onboarding/variants`.
+See API_DOCUMENTATION: `/admin/tenants/{tid}/social-sources…` (platform agents),
+`/admin/social/suggestions`, `/admin/tenants/{tid}/suggestions/{sid}/accept|dismiss`,
+`/admin/tenants/{tid}/monitoring-projects/{pid}/automation|coverage|discover`; for clients
+`/monitoring-projects/{id}/coverage` and `/onboarding/variants`.

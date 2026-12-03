@@ -20,6 +20,7 @@ from app.modules.alerts.router import router as alerts_router
 from app.modules.analytics.router import router as analytics_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.autonomy.router import admin_router as autonomy_admin_router
 from app.modules.autonomy.router import router as autonomy_router
 from app.modules.billing.router import router as billing_router
 from app.modules.brands.router import router as brands_router
@@ -148,7 +149,7 @@ def create_app() -> FastAPI:
               mentions_router, sources_router, nlp_router, dashboard_router, audit_router,
               analytics_router, alerts_router, reports_router, browser_router, ai_router,
               billing_router, admin_router, social_router, autonomy_router,
-              onboarding_router):
+              autonomy_admin_router, onboarding_router):
         v1.include_router(r)
     if s.scanner_enabled:
         v1.include_router(scanner_router)

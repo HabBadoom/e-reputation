@@ -6,7 +6,8 @@ platform. A refused sync is recorded as `skipped` with the reason, never silentl
 
 Apify runs are asynchronous: the start job launches the actor with `maxItems` and a cost
 cap, then `social.poll` checks the run until it ends and reads its dataset. Facebook posts are
-followed by a comments run on posts old enough to have comments (`APIFY_COMMENTS_DELAY_HOURS`).
+and Instagram posts are followed by a comments run on posts old enough to have comments
+(`COMMENTS_DELAY_HOURS`).
 YouTube is synchronous (official API).
 
 Provider errors never raise out of the job (the sync row would be rolled back): they are
@@ -37,13 +38,15 @@ log = logging.getLogger("repintel.social")
 
 YOUTUBE_KINDS = ("youtube_channel", "youtube_search")
 SOCIAL_KINDS = tuple(apify_mod.KINDS) + YOUTUBE_KINDS
-COMMENT_KINDS = ("facebook_page", "facebook_group")
+COMMENT_KINDS = ("facebook_page", "facebook_group", "instagram_hashtag", "instagram_profile")
 PLAN_KEY = {"facebook_posts": "max_facebook_posts_per_month",
             "facebook_comments": "max_facebook_comments_per_month",
             "tiktok_results": "max_tiktok_results_per_month",
             "reddit_results": "max_reddit_results_per_month",
             "linkedin_results": "max_linkedin_results_per_month",
-            "youtube_results": "max_youtube_results_per_month"}
+            "youtube_results": "max_youtube_results_per_month",
+            "instagram_posts": "max_instagram_posts_per_month",
+            "instagram_comments": "max_instagram_comments_per_month"}
 COMMENTS_DELAY_HOURS = 12
 PENDING_MAX = 200
 PENDING_MAX_AGE_DAYS = 7
@@ -212,10 +215,12 @@ def _apify_start(db: Session, src: Source, conn: ApifyConnector, trigger: str, *
         setting_key, metric, _ = apify_mod.KINDS[src.kind]
         budget = run_budget(db, src, metric, s.apify_items_per_run, manual=trigger == "manual")
     else:
-        setting_key, metric = apify_mod.COMMENTS[0], apify_mod.COMMENTS[1]
+        platform = platform_of(src.kind)
+        setting_key, metric = apify_mod.COMMENTS[platform]
         budget = run_budget(db, src, metric,
                             s.apify_comments_per_post * s.apify_comment_posts_per_sync,
-                            manual=trigger == "manual", kinds=COMMENT_KINDS)
+                            manual=trigger == "manual",
+                            kinds=tuple(k for k in COMMENT_KINDS if platform_of(k) == platform))
     if budget <= 0:
         return _skip(db, src, "apify", trigger, "quota",
                      f"monthly {metric.replace('_', ' ')} limit reached", stage=stage,
@@ -231,7 +236,8 @@ def _apify_start(db: Session, src: Source, conn: ApifyConnector, trigger: str, *
             assert parent is not None
             return parent
         budget = min(budget, per_post * len(posts))
-        run_input = apify_mod.comments_input([p["url"] for p in posts], per_post=per_post)
+        run_input = apify_mod.comments_input(platform, [p["url"] for p in posts],
+                                             per_post=per_post)
     sync = SourceSync(id=uuid.uuid4(), tenant_id=src.tenant_id, source_id=src.id,
                       provider="apify", stage=stage, trigger=trigger, max_items=budget,
                       parent_sync_id=parent.id if parent else None,
@@ -323,7 +329,9 @@ def _ingestor(db: Session, src: Source, project: MonitoringProject, sync: Source
 def _ingest_apify(db: Session, src: Source, sync: SourceSync, rows: list[dict[str, Any]], *,
                   timed_out: bool) -> None:
     from app.billing import usage
-    metric = apify_mod.COMMENTS[1] if sync.stage == "comments" else apify_mod.KINDS[src.kind][1]
+    platform = platform_of(src.kind)
+    metric = apify_mod.COMMENTS[platform][1] if sync.stage == "comments" \
+        else apify_mod.KINDS[src.kind][1]
     sync.items_fetched = len(rows)
     sync.results_billed = len(rows)
     usage.record(db, src.tenant_id, metric, len(rows), sync=sync.id)
@@ -331,7 +339,7 @@ def _ingest_apify(db: Session, src: Source, sync: SourceSync, rows: list[dict[st
     if project is None:
         _finish(src, sync, "partial", category="input", error=f"not stored: {why}")
         return
-    kind = "facebook_comments" if sync.stage == "comments" else src.kind
+    kind = f"{platform}_comments" if sync.stage == "comments" else src.kind
     items, bad = apify_mod.parse(kind, rows)
     sync.items_unreadable = bad
     prov = Provenance("third_party_provider", "apify", ApifyConnector.version, "provider_record",

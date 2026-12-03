@@ -119,6 +119,15 @@ Daily sentiment and reputation figures are computed on demand from `mentions` + 
 | `sources` + | `auto_term` (term that generated an automatic source; requires `project_id`); `discovered_via` adds `auto`, `facebook_discovery` |
 | `source_suggestions` | Facebook Page or group found by discovery: project (cascade), kind (`facebook_page` / `facebook_group` only), url (unique per project, case-insensitive), title, snippet, terms, hits, status (`pending` / `accepted` / `dismissed`), source (set null on delete), who decided and when; RLS `tenant_isolation`, composite FKs |
 
+## 0.12 Instagram and agents' review (migration 0022)
+
+| Table / column | Notes |
+|---|---|
+| `sources` + | kinds `instagram_hashtag`, `instagram_profile` |
+| `source_suggestions` + | kind `instagram_profile`; reviewed by platform agents through `admin_source_suggestions(status, limit)` (SECURITY DEFINER, empty unless the caller is a platform administrator); decisions are taken in the organisation's own context |
+| `monitoring_projects` + | `facebook_discovery` default `auto` (groups followed, Pages/accounts to the agents); `suggest` rows moved to `auto` |
+| usage metrics / plans + | `instagram_posts`, `instagram_comments`; `max_instagram_posts_per_month` 2,000, `max_instagram_comments_per_month` 5,000 (unlimited plan: none) |
+
 ## Milestone 8 tables
 
 | Table | Scope | Notes |

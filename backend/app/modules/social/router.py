@@ -1,5 +1,9 @@
 """Social sources: pages, groups, accounts, hashtags and searches collected through Apify
-(third-party provider) or the YouTube Data API (official), per monitoring project."""
+(third-party provider) or the YouTube Data API (official), per monitoring project.
+
+Managed by the platform's agents from the administration console, inside one organisation
+(`/admin/tenants/{tenant_id}/social-sources…`): clients do not see or manage sources
+(product-owner decision 2026-12-03); they see the coverage of their projects only."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -12,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, require
+from app.api.deps import AuthContext
 from app.connectors.apify import ApifyConnector
 from app.connectors.youtube import YouTubeConnector
 from app.core.config import get_settings
@@ -20,15 +24,16 @@ from app.core.errors import AppError, Conflict, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import ConnectorPolicy, MonitoringProject, Source, SourceSync
 from app.db.session import get_db
+from app.modules.admin.scope import platform_tenant
 from app.modules.audit.service import record
 from app.social.sources import QUERY_KINDS, normalize
 from app.social.sync import PLAN_KEY, SOCIAL_KINDS, YOUTUBE_KINDS, metric_of, platform_of
 
-router = APIRouter(tags=["social"])
+router = APIRouter(prefix="/admin/tenants/{tenant_id}", tags=["admin-social"])
 
 Kind = Literal["facebook_page", "facebook_group", "tiktok_profile", "tiktok_hashtag",
                "tiktok_search", "linkedin_company", "reddit_community", "reddit_search",
-               "youtube_channel", "youtube_search"]
+               "youtube_channel", "youtube_search", "instagram_hashtag", "instagram_profile"]
 
 
 class SocialSourceIn(BaseModel):
@@ -154,7 +159,7 @@ def _providers(db: Session) -> list[ProviderStatus]:
 
 # ------------------------------------------------------------------------------ routes
 @router.get("/social-sources", response_model=SocialOverview)
-def list_social(ctx: AuthContext = Depends(require("sources:read")),
+def list_social(ctx: AuthContext = Depends(platform_tenant),
                 db: Session = Depends(get_db),
                 project_id: uuid.UUID | None = None) -> SocialOverview:
     from app.billing import usage as usage_mod
@@ -173,7 +178,7 @@ def list_social(ctx: AuthContext = Depends(require("sources:read")),
 
 @router.post("/social-sources", response_model=SocialSourceOut, status_code=201)
 def add_social(body: SocialSourceIn, request: Request,
-               ctx: AuthContext = Depends(require("sources:write")),
+               ctx: AuthContext = Depends(platform_tenant),
                db: Session = Depends(get_db)) -> SocialSourceOut:
     from app.modules.billing.entitlements import ensure_active, ensure_frequency
     ensure_active(db, ctx.tenant_id)
@@ -214,7 +219,7 @@ def add_social(body: SocialSourceIn, request: Request,
 
 @router.patch("/social-sources/{source_id}", response_model=SocialSourceOut)
 def update_social(source_id: uuid.UUID, body: SocialSourcePatch, request: Request,
-                  ctx: AuthContext = Depends(require("sources:write")),
+                  ctx: AuthContext = Depends(platform_tenant),
                   db: Session = Depends(get_db)) -> SocialSourceOut:
     from app.modules.billing.entitlements import ensure_frequency
     src = _get(db, ctx, source_id)
@@ -237,7 +242,7 @@ def update_social(source_id: uuid.UUID, body: SocialSourcePatch, request: Reques
 
 @router.delete("/social-sources/{source_id}", status_code=204)
 def delete_social(source_id: uuid.UUID, request: Request,
-                  ctx: AuthContext = Depends(require("sources:write")),
+                  ctx: AuthContext = Depends(platform_tenant),
                   db: Session = Depends(get_db)) -> Response:
     src = _get(db, ctx, source_id)
     if src.auto_term is not None:           # not recreated by the automatic searches
@@ -255,7 +260,7 @@ def delete_social(source_id: uuid.UUID, request: Request,
 
 @router.post("/social-sources/{source_id}/sync", status_code=202)
 def sync_now(source_id: uuid.UUID, request: Request,
-             ctx: AuthContext = Depends(require("sources:write")),
+             ctx: AuthContext = Depends(platform_tenant),
              db: Session = Depends(get_db)) -> dict[str, str]:
     from app.modules.billing.entitlements import ensure_active
     from app.social.sync import queue_manual
@@ -287,7 +292,7 @@ def sync_now(source_id: uuid.UUID, request: Request,
 
 
 @router.get("/social-sources/{source_id}/syncs", response_model=list[SyncOut])
-def list_syncs(source_id: uuid.UUID, ctx: AuthContext = Depends(require("sources:read")),
+def list_syncs(source_id: uuid.UUID, ctx: AuthContext = Depends(platform_tenant),
                db: Session = Depends(get_db),
                limit: int = Query(default=20, ge=1, le=100)) -> list[SyncOut]:
     src = _get(db, ctx, source_id)

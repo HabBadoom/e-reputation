@@ -1,18 +1,22 @@
 "use client";
 
+/**
+ * Social sources of one organisation, managed by the platform agents from the administration
+ * console (product-owner decision 2026-12-03: clients do not see or manage sources).
+ */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import {
-  api, type Coverage, type MonitoringProject, type SocialKind, type SocialOverview, type SocialSource,
-  type SourceSyncInfo,
+  api, type AdminCoverage, type AdminProject, type ChannelStatus, type Coverage, type DiscoveryResult,
+  type FacebookDiscovery, type SocialKind, type SocialOverview, type SocialSource, type SourceSyncInfo,
 } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
-import { useCan } from "@/lib/session";
 
 const KINDS: { kind: SocialKind; input: "url" | "query" }[] = [
   { kind: "facebook_page", input: "url" }, { kind: "facebook_group", input: "url" },
+  { kind: "instagram_profile", input: "url" }, { kind: "instagram_hashtag", input: "query" },
   { kind: "youtube_channel", input: "url" }, { kind: "youtube_search", input: "query" },
   { kind: "tiktok_profile", input: "query" }, { kind: "tiktok_hashtag", input: "query" },
   { kind: "tiktok_search", input: "query" }, { kind: "linkedin_company", input: "url" },
@@ -24,6 +28,9 @@ const COVERAGE_TONE: Record<Coverage, "brand" | "neutral" | "warn" | "neg"> = {
 };
 const SYNC_TONE: Record<SourceSyncInfo["status"], "brand" | "neutral" | "warn" | "neg"> = {
   queued: "neutral", running: "neutral", succeeded: "brand", partial: "warn", failed: "neg", skipped: "warn",
+};
+export const CHANNEL_TONE: Record<ChannelStatus, "brand" | "neutral" | "warn" | "neg"> = {
+  active: "brand", no_source: "neutral", not_configured: "warn", blocked: "neg",
 };
 
 function Providers({ o }: { o: SocialOverview }) {
@@ -79,29 +86,110 @@ function Usage({ o }: { o: SocialOverview }) {
   );
 }
 
-function AddSocialSource({ projects }: { projects: MonitoringProject[] }) {
+function Automation({ base, p }: { base: string; p: AdminProject }) {
+  const { t, fmtDate } = useI18n();
+  const qc = useQueryClient();
+  const [last, setLast] = useState<DiscoveryResult | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["admin-social", base] });
+  const save = useMutation({
+    mutationFn: (body: { auto_social?: boolean; facebook_discovery?: FacebookDiscovery }) =>
+      api.patch(`${base}/monitoring-projects/${p.id}/automation`, body),
+    onSuccess: refresh,
+  });
+  const discover = useMutation({
+    mutationFn: () => api.post<DiscoveryResult>(`${base}/monitoring-projects/${p.id}/discover`),
+    onSuccess: (r) => { setLast(r); refresh(); qc.invalidateQueries({ queryKey: ["admin-queue"] }); },
+  });
+  return (
+    <Card title={t("auto.settings")} action={p.facebook_discovery !== "off" && (
+      <Button variant="ghost" onClick={() => discover.mutate()} disabled={discover.isPending}>
+        {t(discover.isPending ? "coverage.searching" : "coverage.searchNow")}
+      </Button>)}>
+      <div className="space-y-4 text-sm">
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={p.auto_social} disabled={save.isPending}
+                 onChange={(e) => save.mutate({ auto_social: e.target.checked })} />
+          <span>{t("auto.social")}<span className="block text-xs text-ink-mute">{t("auto.socialHint")}</span></span>
+        </label>
+        <fieldset className="space-y-1">
+          <legend className="label">{t("auto.discovery")}</legend>
+          {(["auto", "suggest", "off"] as const).map((m) => (
+            <label key={m} className="flex items-start gap-2">
+              <input type="radio" name={`d-${p.id}`} className="mt-1" checked={p.facebook_discovery === m}
+                     disabled={save.isPending} onChange={() => save.mutate({ facebook_discovery: m })} />
+              <span>{t(`auto.discovery.${m}`)}</span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="text-xs text-ink-mute">
+          {p.discovery_at ? t("coverage.lastDiscovery", { date: fmtDate(p.discovery_at) }) : t("coverage.neverDiscovered")}
+        </p>
+        {last && (
+          <p className="text-sm text-ink-soft">
+            {last.status === "ok"
+              ? t("coverage.discovered", { n: last.new, again: last.seen_again, added: last.auto_added.length })
+              : t(`coverage.discovery.${last.status}`)}
+          </p>
+        )}
+        <ErrorBanner error={save.error ?? discover.error} />
+      </div>
+    </Card>
+  );
+}
+
+function AgentCoverage({ base, projectId }: { base: string; projectId: string }) {
+  const { t, fmtDate } = useI18n();
+  const c = useQuery({
+    queryKey: ["admin-social", base, "coverage", projectId],
+    queryFn: () => api.get<AdminCoverage>(`${base}/monitoring-projects/${projectId}/coverage`),
+  });
+  if (!c.data) return c.error ? <ErrorBanner error={c.error} /> : <Spinner />;
+  return (
+    <Card title={t("coverage.channels")}>
+      <ul className="divide-y divide-line">
+        {c.data.channels.map((ch) => (
+          <li key={ch.key} className="flex flex-wrap items-start justify-between gap-3 py-2.5 text-sm">
+            <div>
+              <p className="flex items-center gap-2 font-medium">
+                {t(`coverage.channel.${ch.key}`)}
+                <Badge tone={CHANNEL_TONE[ch.status]}>{t(`coverage.status.${ch.status}`)}</Badge>
+              </p>
+              <p className="mt-0.5 text-xs text-ink-mute">
+                {t(`coverage.how.${ch.key}`)}
+                {ch.sources > 0 && <> · {t("coverage.sources", { n: ch.sources })}</>}
+                {ch.auto_sources > 0 && <> · {t("coverage.autoSources", { n: ch.auto_sources })}</>}
+                {ch.pending_suggestions > 0 && <> · <span className="text-brand">{t("coverage.pending", { n: ch.pending_suggestions })}</span></>}
+                {ch.scanner_30d > 0 && <> · {t("coverage.scanner30", { n: ch.scanner_30d })}</>}
+              </p>
+              {ch.note && <p className="mt-0.5 text-xs text-signal-warn" dir="ltr">{ch.note}</p>}
+            </div>
+            <div className="text-end text-xs text-ink-soft">
+              <p className="tabular-nums">{t("coverage.mentions30", { n: ch.mentions_30d })}</p>
+              {ch.last_success_at && <p className="text-ink-mute">{fmtDate(ch.last_success_at)}</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function AddSocialSource({ base, projectId }: { base: string; projectId: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
-  const [f, setF] = useState({ project_id: "", kind: "facebook_group" as SocialKind, value: "", name: "", match_mode: "terms" as "terms" | "brand" });
-  useEffect(() => { if (!f.project_id && projects[0]) setF((x) => ({ ...x, project_id: projects[0].id })); }, [projects, f.project_id]);
+  const [f, setF] = useState({ kind: "facebook_group" as SocialKind, value: "", name: "", match_mode: "terms" as "terms" | "brand" });
   const input = KINDS.find((k) => k.kind === f.kind)!.input;
   const add = useMutation({
-    mutationFn: () => api.post<SocialSource>("/social-sources", {
-      project_id: f.project_id, kind: f.kind, name: f.name, match_mode: f.match_mode,
+    mutationFn: () => api.post<SocialSource>(`${base}/social-sources`, {
+      project_id: projectId, kind: f.kind, name: f.name, match_mode: f.match_mode,
       ...(input === "url" ? { url: f.value } : { query: f.value }),
     }),
-    onSuccess: () => { setF({ ...f, value: "", name: "" }); qc.invalidateQueries({ queryKey: ["social"] }); },
+    onSuccess: () => { setF({ ...f, value: "", name: "" }); qc.invalidateQueries({ queryKey: ["admin-social", base] }); },
   });
-  if (projects.length === 0) return <Card title={t("social.add")}><p className="text-sm text-ink-mute">{t("social.needProject")}</p></Card>;
   return (
     <Card title={t("social.add")}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-        <div className="grid gap-3 md:grid-cols-3">
-          <label className="block"><span className="label">{t("social.project")}</span>
-            <select className="field" value={f.project_id} onChange={(e) => setF({ ...f, project_id: e.target.value })}>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.brand_name}</option>)}
-            </select>
-          </label>
+        <div className="grid gap-3 md:grid-cols-2">
           <label className="block"><span className="label">{t("social.kind")}</span>
             <select className="field" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as SocialKind, value: "" })}>
               {KINDS.map((k) => <option key={k.kind} value={k.kind}>{t(`social.kind.${k.kind}`)}</option>)}
@@ -134,9 +222,9 @@ function AddSocialSource({ projects }: { projects: MonitoringProject[] }) {
   );
 }
 
-function SyncHistory({ id }: { id: string }) {
+function SyncHistory({ base, id }: { base: string; id: string }) {
   const { t, fmtDate } = useI18n();
-  const q = useQuery({ queryKey: ["social", "syncs", id], queryFn: () => api.get<SourceSyncInfo[]>(`/social-sources/${id}/syncs`) });
+  const q = useQuery({ queryKey: ["admin-social", base, "syncs", id], queryFn: () => api.get<SourceSyncInfo[]>(`${base}/social-sources/${id}/syncs`) });
   if (!q.data) return q.error ? <ErrorBanner error={q.error} /> : <Spinner />;
   if (q.data.length === 0) return <p className="text-sm text-ink-mute">{t("social.noSync")}</p>;
   return (
@@ -173,14 +261,14 @@ function SyncHistory({ id }: { id: string }) {
   );
 }
 
-function SourceRow({ s, projectName, canWrite }: { s: SocialSource; projectName: string; canWrite: boolean }) {
+function SourceRow({ base, s }: { base: string; s: SocialSource }) {
   const { t, fmtDate } = useI18n();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["social"] }); };
-  const sync = useMutation({ mutationFn: () => api.post(`/social-sources/${s.id}/sync`), onSuccess: () => { setOpen(true); setTimeout(refresh, 4000); refresh(); } });
-  const toggle = useMutation({ mutationFn: () => api.patch(`/social-sources/${s.id}`, { enabled: !s.enabled }), onSuccess: refresh });
-  const del = useMutation({ mutationFn: () => api.del(`/social-sources/${s.id}`), onSuccess: refresh });
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["admin-social", base] }); };
+  const sync = useMutation({ mutationFn: () => api.post(`${base}/social-sources/${s.id}/sync`), onSuccess: () => { setOpen(true); setTimeout(refresh, 4000); refresh(); } });
+  const toggle = useMutation({ mutationFn: () => api.patch(`${base}/social-sources/${s.id}`, { enabled: !s.enabled }), onSuccess: refresh });
+  const del = useMutation({ mutationFn: () => api.del(`${base}/social-sources/${s.id}`), onSuccess: refresh });
   const label = s.name || (s.query ? s.query : s.url.replace(/^https:\/\/(www\.)?/, ""));
   return (
     <li className="py-4">
@@ -192,64 +280,79 @@ function SourceRow({ s, projectName, canWrite }: { s: SocialSource; projectName:
         {s.discovered_via === "facebook_discovery" && <Badge tone="brand">{t("auto.discovered")}</Badge>}
         {!s.enabled && <Badge tone="neutral">{t("social.disabled")}</Badge>}
         <span className="ms-auto flex flex-wrap gap-3 text-xs">
-          {canWrite && <button className="text-brand hover:underline disabled:text-ink-mute" disabled={!s.enabled || sync.isPending} onClick={() => sync.mutate()}>{t("social.syncNow")}</button>}
+          <button className="text-brand hover:underline disabled:text-ink-mute" disabled={!s.enabled || sync.isPending} onClick={() => sync.mutate()}>{t("social.syncNow")}</button>
           <button className="text-brand hover:underline" onClick={() => setOpen(!open)}>{t(open ? "monitoring.hide" : "social.history")}</button>
-          {canWrite && <button className="text-brand hover:underline" onClick={() => toggle.mutate()}>{t(s.enabled ? "social.disable" : "social.enable")}</button>}
-          {canWrite && <button className="text-signal-neg hover:underline" onClick={() => { if (confirm(t("social.deleteConfirm"))) del.mutate(); }}>{t("common.delete")}</button>}
+          <button className="text-brand hover:underline" onClick={() => toggle.mutate()}>{t(s.enabled ? "social.disable" : "social.enable")}</button>
+          <button className="text-signal-neg hover:underline" onClick={() => { if (confirm(t("social.deleteConfirm"))) del.mutate(); }}>{t("common.delete")}</button>
         </span>
       </div>
       <p className="mt-1 text-xs text-ink-mute">
-        {projectName} · {t(`social.match.short.${s.match_mode}`)} · {t("social.mentionsCount", { n: s.mentions_count })}
+        {t(`social.match.short.${s.match_mode}`)} · {t("social.mentionsCount", { n: s.mentions_count })}
         {" · "}{s.last_synced_at ? t("social.lastSync", { date: fmtDate(s.last_synced_at) }) : t("social.neverSynced")}
         {s.enabled && s.next_sync_at && <> · {t("social.nextSync", { date: fmtDate(s.next_sync_at) })}</>}
         {s.pending_comment_posts > 0 && <> · {t("social.pendingComments", { n: s.pending_comment_posts })}</>}
       </p>
       {s.last_error && <p className="mt-1 text-xs text-signal-warn" dir="ltr">{s.last_error}</p>}
       <ErrorBanner error={sync.error ?? toggle.error ?? del.error} />
-      {open && <div className="mt-3"><SyncHistory id={s.id} /></div>}
+      {open && <div className="mt-3"><SyncHistory base={base} id={s.id} /></div>}
     </li>
   );
 }
 
-export default function SocialSourcesPage() {
+/** Everything the agents manage for one organisation: automation, coverage, sources. */
+export function TenantSocial({ tenantId }: { tenantId: string }) {
   const { t } = useI18n();
-  const canWrite = useCan("sources:write");
+  const base = `/admin/tenants/${tenantId}`;
   const [project, setProject] = useState("");
-  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.get<MonitoringProject[]>("/monitoring-projects") });
+  const projects = useQuery({ queryKey: ["admin-social", base, "projects"], queryFn: () => api.get<AdminProject[]>(`${base}/monitoring-projects`) });
+  useEffect(() => { if (!project && projects.data?.[0]) setProject(projects.data[0].id); }, [project, projects.data]);
   const q = useQuery({
-    queryKey: ["social", project],
-    queryFn: () => api.get<SocialOverview>(`/social-sources${project ? `?project_id=${project}` : ""}`),
+    queryKey: ["admin-social", base, "sources", project],
+    queryFn: () => api.get<SocialOverview>(`${base}/social-sources?project_id=${project}`),
+    enabled: !!project,
     refetchInterval: (query) => (query.state.data?.sources.some((s) => s.last_sync && ["queued", "running"].includes(s.last_sync.status)) ? 5000 : false),
   });
-  const names = Object.fromEntries((projects.data ?? []).map((p) => [p.id, p.name]));
+  const p = projects.data?.find((x) => x.id === project);
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">{t("social.title")}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-ink-soft">{t("social.subtitle")}</p>
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">{t("social.title")}</h2>
+          <p className="mt-1 max-w-3xl text-sm text-ink-soft">{t("social.agentSubtitle")}</p>
+        </div>
+        {(projects.data?.length ?? 0) > 0 && (
+          <select className="field !w-64" value={project} aria-label={t("social.project")} onChange={(e) => setProject(e.target.value)}>
+            {projects.data!.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        )}
       </div>
-      <ErrorBanner error={q.error ?? projects.error} />
-      {!q.data ? <Spinner /> : (
+      <ErrorBanner error={projects.error ?? q.error} />
+      {projects.data?.length === 0 && <p className="text-sm text-ink-mute">{t("social.needProject")}</p>}
+      {p && (
         <>
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Providers o={q.data} />
-            <Usage o={q.data} />
+          <div className="grid gap-6 lg:grid-cols-3">
+            <div className="lg:col-span-2"><AgentCoverage base={base} projectId={p.id} /></div>
+            <Automation base={base} p={p} />
           </div>
-          {canWrite && <AddSocialSource projects={projects.data ?? []} />}
-          <Card title={t("social.list")} action={
-            <select className="field !w-56" value={project} aria-label={t("social.project")} onChange={(e) => setProject(e.target.value)}>
-              <option value="">{t("social.allProjects")}</option>
-              {(projects.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>}>
-            {q.data.sources.length === 0 ? <p className="text-sm text-ink-mute">{t("social.empty")}</p> : (
-              <ul className="-my-4 divide-y divide-line">
-                {q.data.sources.map((s) => <SourceRow key={s.id} s={s} projectName={names[s.project_id] ?? ""} canWrite={canWrite} />)}
-              </ul>
-            )}
-          </Card>
-          <p className="text-xs text-ink-mute">{t("social.limits")}</p>
+          {!q.data ? <Spinner /> : (
+            <>
+              <div className="grid gap-6 lg:grid-cols-2">
+                <Providers o={q.data} />
+                <Usage o={q.data} />
+              </div>
+              <AddSocialSource base={base} projectId={p.id} />
+              <Card title={t("social.list")}>
+                {q.data.sources.length === 0 ? <p className="text-sm text-ink-mute">{t("social.empty")}</p> : (
+                  <ul className="-my-4 divide-y divide-line">
+                    {q.data.sources.map((s) => <SourceRow key={s.id} base={base} s={s} />)}
+                  </ul>
+                )}
+              </Card>
+              <p className="text-xs text-ink-mute">{t("social.limits")}</p>
+            </>
+          )}
         </>
       )}
-    </div>
+    </section>
   );
 }

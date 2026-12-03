@@ -13,6 +13,9 @@ Base path `/api/v1`. Interactive docs (non-production): `/api/docs`, schema `/ap
 
 ## Endpoints
 
+Mentions delivered by AynPulse Scanner are shown to clients as posts of their network: `collection_method` `social`, `verification_status` `social_record`, `connector` `social`, `platform` from the capture, no internal link (`url` empty when the post address is unknown), no `provider_fields`; filter `verification=social_record`. Platform administrators see the full provenance in the console.
+
+
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | POST | `/auth/register` | public, rate-limited | Creates user + organization (owner), or joins one with `invitation_token` instead of `organization_name` |
@@ -55,16 +58,12 @@ Base path `/api/v1`. Interactive docs (non-production): `/api/docs`, schema `/ap
 | PATCH / DELETE | `/brands/{id}/competitors/{cid}` | `brands:write` | |
 | GET / POST | `/brands/{id}/keywords` | read / write | `{expression, kind: include\|exclude, language?}` |
 | DELETE | `/brands/{id}/keywords/{kid}` | `brands:write` | |
-| GET / POST | `/monitoring-projects` | `monitoring:read` / `monitoring:write` | `{name, brand_id, frequency_minutes, include_competitors, languages[], status, auto_social (default true), facebook_discovery: suggest\|auto\|off}`; creating or changing `auto_social` / `include_competitors` updates the automatic social searches |
+| GET / POST | `/monitoring-projects` | `monitoring:read` / `monitoring:write` | `{name, brand_id, frequency_minutes, include_competitors, languages[], status}`; creating the project or changing `include_competitors` updates the automatic social searches (automation is a platform setting, not a client one) |
 | GET / PATCH / DELETE | `/monitoring-projects/{id}` | read / write | Pausing clears `next_run_at`; resuming schedules now |
 | POST | `/monitoring-projects/{id}/runs` | `monitoring:write` | 202, queues a manual run; 409 if one is queued/running |
 | GET | `/monitoring-projects/{id}/runs` | `monitoring:read` | Latest runs with `summary` |
 | GET | `/monitoring-projects/{id}/query-plan` | `monitoring:read` | Exact terms/exclusions a run will search |
-| GET | `/monitoring-projects/{id}/coverage` | `monitoring:read` | Per channel: status (`active`, `no_source`, `not_configured`, `blocked`), sources, automatic sources, pending suggestions, mentions 30 d, last success; `not_reachable[]` |
-| GET | `/monitoring-projects/{id}/suggestions?status=pending\|accepted\|dismissed` | `sources:read` | Facebook Pages/groups found by discovery, most hits first |
-| POST | `/monitoring-projects/{id}/suggestions/{sid}/accept` | `sources:write` | `{match_mode: terms\|brand}` → creates (or links) the social source; 409 `already_decided`; active subscription required |
-| POST | `/monitoring-projects/{id}/suggestions/{sid}/dismiss` | `sources:write` | 409 `already_decided` |
-| POST | `/monitoring-projects/{id}/discover` | `sources:write` | Facebook discovery now + automatic searches update; returns `{status, queries, results, new, seen_again, auto_added[], reason, auto_sources_created}`; 3 per day per project |
+| GET | `/monitoring-projects/{id}/coverage` | `monitoring:read` | The client's view: per network (`web`, `rss`, `facebook`, `instagram`, `youtube`, `tiktok`, `linkedin`, `reddit`) `status` (`active` when the platform collects there or mentions arrived in 30 days, else `no_source`), sources, mentions 30 d (all collection methods, Scanner deliveries included), last success; `not_reachable[]`. No provider, agent or review state |
 | POST | `/onboarding/variants` | `brands:write` | `{name, context: brand\|competitor\|product}` → `{variants: [{alias, script, kind, origin: rules\|ai}], ai: used\|not_configured\|not_authorized\|quota_reached\|error}`; nothing saved; AI usage metered; 30 per hour |
 | GET | `/mentions` | `mentions:read` | Filters: `brand_id, project_id, entity_type, verification, domain, since, until, q, include_reposts, sentiment, language, about_target`; each item has an `analysis` block |
 | GET | `/mentions/{id}` | `mentions:read` | Full provenance (canonical URL, connector, provider fields, source) |
@@ -121,11 +120,18 @@ Base path `/api/v1`. Interactive docs (non-production): `/api/docs`, schema `/ap
 | POST / DELETE | `/admin/plans/{key}/prices[/{id}]` | 〃 | `{currency, billing_interval, amount_minor}` replaces the active price |
 | GET / PATCH | `/admin/connectors[/{key}]` | 〃 | `{review_status, review_notes}` — record of the legal review |
 | GET | `/metrics` | bearer `REPINTEL_METRICS_TOKEN` | Prometheus text, aggregates only; 404 when disabled or wrong token |
-| GET | `/social-sources?project_id=` | `sources:read` | Social sources with their last sync, this month's usage per platform vs plan caps, provider status (configured, legal review, allowed) |
-| POST | `/social-sources` | `sources:write` | `{project_id, kind, url? \| query?, name?, match_mode: terms\|brand, frequency_minutes?}`; kinds: `facebook_page`, `facebook_group`, `youtube_channel`, `youtube_search`, `tiktok_profile`, `tiktok_hashtag`, `tiktok_search`, `linkedin_company`, `reddit_community`, `reddit_search`; addresses are validated and normalised; 409 if the project already follows it |
-| PATCH / DELETE | `/social-sources/{id}` | `sources:write` | `{name?, enabled?, match_mode?, frequency_minutes?}`; delete keeps the mentions |
-| POST | `/social-sources/{id}/sync` | `sources:write` | Collect now (202); 409 if a sync is running; 6 per hour per source |
-| GET | `/social-sources/{id}/syncs` | `sources:read` | Sync history: stage (posts / comments), status, items read / unreadable, mentions new / known, results billed, YouTube units, cost reported by Apify, error category |
+| GET | `/admin/social/suggestions?status=pending\|accepted\|dismissed&limit=` | platform admin | Agents' review queue across organisations (definer function `admin_source_suggestions`): Facebook Pages, groups not followed automatically and Instagram accounts found by discovery, with organisation, brand and project names |
+| POST | `/admin/tenants/{tid}/suggestions/{sid}/accept` | platform admin | `{match_mode: terms\|brand}` → creates (or links) the social source; 409 `already_decided`; audited in the organisation's log |
+| POST | `/admin/tenants/{tid}/suggestions/{sid}/dismiss` | platform admin | 409 `already_decided` |
+| GET | `/admin/tenants/{tid}/monitoring-projects` | platform admin | Projects with their automation settings (`auto_social`, `facebook_discovery`, `discovery_at`) |
+| PATCH | `/admin/tenants/{tid}/monitoring-projects/{pid}/automation` | platform admin | `{auto_social?, facebook_discovery?: auto\|suggest\|off}` |
+| GET | `/admin/tenants/{tid}/monitoring-projects/{pid}/coverage` | platform admin | Agents' view: client fields + provider, automatic sources, pending candidates, Scanner share, provider note |
+| POST | `/admin/tenants/{tid}/monitoring-projects/{pid}/discover` | platform admin | Discovery now + automatic searches update; `{status, queries, results, new, seen_again, auto_added[], reason, auto_sources_created}`; 3 per day per project |
+| GET | `/admin/tenants/{tid}/social-sources?project_id=` | platform admin | Social sources of the organisation with last sync, usage per platform vs caps, provider status. Clients have no social-source route (decision 2026-12-03) |
+| POST | `/admin/tenants/{tid}/social-sources` | platform admin | `{project_id, kind, url? \| query?, name?, match_mode: terms\|brand, frequency_minutes?}`; kinds: `facebook_page`, `facebook_group`, `instagram_profile` (`instagram.com/name` or `@name`), `instagram_hashtag`, `youtube_channel`, `youtube_search`, `tiktok_profile`, `tiktok_hashtag`, `tiktok_search`, `linkedin_company`, `reddit_community`, `reddit_search`; addresses validated and normalised; 409 if the project already follows it |
+| PATCH / DELETE | `/admin/tenants/{tid}/social-sources/{id}` | platform admin | `{name?, enabled?, match_mode?, frequency_minutes?}`; delete keeps the mentions; a deleted automatic search is never recreated |
+| POST | `/admin/tenants/{tid}/social-sources/{id}/sync` | platform admin | Collect now (202); 409 if a sync is running; 6 per hour per source |
+| GET | `/admin/tenants/{tid}/social-sources/{id}/syncs` | platform admin | Sync history: stage (posts / comments), status, items read / unreadable, mentions new / known, results billed, YouTube units, cost reported by Apify, error category |
 | GET | `/healthz`, `/readyz` | public | Liveness; readiness checks DB + Redis |
 
 ## AynPulse Scanner

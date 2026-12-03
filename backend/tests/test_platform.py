@@ -189,7 +189,8 @@ def test_plan_limits_are_enforced(make_user, owner_engine):
                      "max_reports_per_month": 0, "max_facebook_posts_per_month": 0,
                      "max_facebook_comments_per_month": 0, "max_tiktok_results_per_month": 0,
                      "max_reddit_results_per_month": 0, "max_linkedin_results_per_month": 0,
-                     "max_youtube_results_per_month": 0}
+                     "max_youtube_results_per_month": 0, "max_instagram_posts_per_month": 0,
+                     "max_instagram_comments_per_month": 0}
 
 
 def test_new_organizations_get_a_subscription(client, owner_engine):

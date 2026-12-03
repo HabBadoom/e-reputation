@@ -1,4 +1,5 @@
--- Migration 0021: Facebook suggestions and automatic sources stay inside the tenant.
+-- Migrations 0021/0022: discovery candidates and automatic sources stay inside the tenant;
+-- the agents' cross-organisation queue is for platform administrators only.
 
 \set QUIET on
 \pset tuples_only on
@@ -33,12 +34,16 @@ DO $$
 DECLARE p record;
 BEGIN
   SELECT auto_social, facebook_discovery, auto_excluded INTO p FROM monitoring_projects;
-  ASSERT p.auto_social AND p.facebook_discovery = 'suggest' AND p.auto_excluded = '[]'::jsonb,
+  ASSERT p.auto_social AND p.facebook_discovery = 'auto' AND p.auto_excluded = '[]'::jsonb,
     'defaults';
   BEGIN
     UPDATE monitoring_projects SET facebook_discovery = 'always';
     RAISE EXCEPTION 'unknown discovery mode accepted';
   EXCEPTION WHEN check_violation THEN NULL; END;
+  INSERT INTO source_suggestions (tenant_id, project_id, kind, url)
+    VALUES ('aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-0000000000d1',
+            'instagram_profile', 'https://www.instagram.com/brand_a/');
+  DELETE FROM source_suggestions WHERE kind = 'instagram_profile';
   BEGIN
     INSERT INTO source_suggestions (tenant_id, project_id, kind, url)
       VALUES ('aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-0000000000d1',
@@ -69,6 +74,8 @@ INSERT INTO monitoring_projects (id, tenant_id, brand_id, name, frequency_minute
 
 DO $$ BEGIN
   ASSERT (SELECT count(*) FROM source_suggestions) = 0, 'B sees A suggestions';
+  ASSERT (SELECT count(*) FROM admin_source_suggestions('pending', 100)) = 0,
+    'non-administrator reads the agents queue';
   UPDATE source_suggestions SET status = 'accepted';
   DELETE FROM source_suggestions;
   BEGIN

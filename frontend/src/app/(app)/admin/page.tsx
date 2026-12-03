@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
-import { api, type AdminPlan, type AdminScannerAccount, type AdminTenantRow, type ConnectorReview, type PlatformStats, type ScannerBrandChoice, type ScannerReviewItem, type ScannerReviewQueue } from "@/lib/api";
+import { api, type SourceSuggestion, type AdminPlan, type AdminScannerAccount, type AdminTenantRow, type ConnectorReview, type PlatformStats, type ScannerBrandChoice, type ScannerReviewItem, type ScannerReviewQueue } from "@/lib/api";
 import { fmtDay, fmtMoney, parseMoney } from "@/lib/billing";
 import type { MessageKey } from "@/lib/i18n";
 
@@ -16,8 +16,9 @@ const ENTITLEMENTS = [
   "max_reports_per_month", "max_webhooks", "max_concurrent_browser_missions", "max_retention_days",
   "max_facebook_posts_per_month", "max_facebook_comments_per_month", "max_tiktok_results_per_month",
   "max_reddit_results_per_month", "max_linkedin_results_per_month", "max_youtube_results_per_month",
+  "max_instagram_posts_per_month", "max_instagram_comments_per_month",
 ] as const;
-type Tab = "orgs" | "plans" | "connectors" | "scanner";
+type Tab = "orgs" | "social" | "plans" | "connectors" | "scanner";
 
 function money(m: Record<string, number> | null, locale: "fr" | "ar" | "en") {
   const e = Object.entries(m ?? {});
@@ -319,14 +320,14 @@ export default function AdminPage() {
         <p className="mt-1 text-sm text-ink-soft">{t("adm.subtitle")}</p>
       </div>
       <div role="tablist" className="flex gap-1 border-b border-line">
-        {(["orgs", "plans", "connectors", "scanner"] as const).map((k) => (
+        {(["orgs", "social", "plans", "connectors", "scanner"] as const).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                   className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === k ? "border-brand font-medium text-brand-strong" : "border-transparent text-ink-soft hover:text-ink"}`}>
             {t(`adm.tab.${k}`)}
           </button>
         ))}
       </div>
-      {tab === "orgs" ? <Overview /> : tab === "plans" ? <Plans /> : tab === "connectors" ? <Connectors /> : <div className="space-y-8"><ScannerReview /><ScannerAccounts /></div>}
+      {tab === "orgs" ? <Overview /> : tab === "social" ? <SocialQueue /> : tab === "plans" ? <Plans /> : tab === "connectors" ? <Connectors /> : <div className="space-y-8"><ScannerReview /><ScannerAccounts /></div>}
     </div>
   );
 }
@@ -419,5 +420,59 @@ function ScannerReviewCard({ item, brands }: { item: ScannerReviewItem; brands: 
         </div>
       </div>
     </Card>
+  );
+}
+
+// 2026-12-03: discovery candidates the platform agents decide on (clients never see them).
+// Public groups are followed automatically; Facebook Pages and Instagram accounts wait here
+// because their address cannot be told apart from a personal profile's.
+function SocialQueue() {
+  const { t, fmtDate } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["admin-queue"], queryFn: () => api.get<SourceSuggestion[]>("/admin/social/suggestions?limit=200") });
+  const decide = useMutation({
+    mutationFn: ({ s, action, mode }: { s: SourceSuggestion; action: "accept" | "dismiss"; mode?: "terms" | "brand" }) =>
+      api.post(`/admin/tenants/${s.tenant_id}/suggestions/${s.id}/${action}`, action === "accept" ? { match_mode: mode } : {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-queue"] }),
+  });
+  return (
+    <section className="space-y-3">
+      <h2 className="text-lg font-semibold">{t("adm.social.title")}{q.data ? ` (${q.data.length})` : ""}</h2>
+      <p className="max-w-3xl text-sm text-ink-soft">{t("adm.social.intro")}</p>
+      <ErrorBanner error={q.error ?? decide.error} />
+      {q.isLoading && <Spinner />}
+      {q.data?.length === 0 && <p className="text-sm text-ink-mute">{t("adm.social.none")}</p>}
+      {q.data && q.data.length > 0 && (
+        <Card>
+          <ul className="-my-3 divide-y divide-line">
+            {q.data.map((s) => (
+              <li key={s.id} className="py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge>{t(`social.kind.${s.kind}`)}</Badge>
+                  <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="font-medium hover:underline" dir="auto">
+                    {s.title || s.url.replace(/^https:\/\/www\./, "")}
+                  </a>
+                  <span className="text-xs text-ink-mute">{t("coverage.hits", { n: s.hits })} · {s.terms.join(", ")}</span>
+                </div>
+                <p className="mt-1 text-xs text-ink-soft">
+                  <Link className="text-brand hover:underline" href={`/admin/tenants/${s.tenant_id}`}>{s.tenant_name}</Link>
+                  {" · "}{s.brand_name} · {s.project_name} · {fmtDate(s.first_seen_at)}
+                </p>
+                {s.snippet && <p className="mt-1 line-clamp-2 text-xs text-ink-soft" dir="auto">{s.snippet}</p>}
+                <p className="mt-1 text-xs text-signal-warn">{t("adm.social.check")}</p>
+                <p className="mt-2 flex flex-wrap gap-3 text-xs">
+                  <button className="text-brand hover:underline" disabled={decide.isPending}
+                          onClick={() => decide.mutate({ s, action: "accept", mode: "terms" })}>{t("coverage.followTerms")}</button>
+                  <button className="text-brand hover:underline" disabled={decide.isPending}
+                          onClick={() => decide.mutate({ s, action: "accept", mode: "brand" })}>{t("coverage.followAll")}</button>
+                  <button className="text-ink-soft hover:underline" disabled={decide.isPending}
+                          onClick={() => decide.mutate({ s, action: "dismiss" })}>{t("coverage.dismiss")}</button>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </section>
   );
 }

@@ -32,8 +32,19 @@ KINDS: dict[str, tuple[str, str, str]] = {
     "reddit_community": ("reddit", "reddit_results", "reddit"),
     "reddit_search": ("reddit", "reddit_results", "reddit"),
     "linkedin_company": ("linkedin_company", "linkedin_results", "linkedin"),
+    "instagram_hashtag": ("instagram_hashtag", "instagram_posts", "instagram"),
+    "instagram_profile": ("instagram", "instagram_posts", "instagram"),
 }
-COMMENTS = ("facebook_comments", "facebook_comments", "facebook")
+# Platform → (actor setting key, usage metric) of the separate comments run
+COMMENTS: dict[str, tuple[str, str]] = {
+    "facebook": ("facebook_comments", "facebook_comments"),
+    "instagram": ("instagram_comments", "instagram_comments"),
+}
+DEFAULT_ACTORS = {
+    "instagram_hashtag": "apify~instagram-hashtag-scraper",
+    "instagram": "apify~instagram-scraper",
+    "instagram_comments": "apify~instagram-comment-scraper",
+}
 RUNNING = ("READY", "RUNNING", "TIMING-OUT", "ABORTING")
 FINISHED_WITH_DATA = ("SUCCEEDED", "TIMED-OUT", "ABORTED")
 
@@ -63,6 +74,8 @@ class ApifyConnector(Connector):
         "No keyword search on Facebook: pages and groups must be listed.",
         "Facebook comments: up to the configured number per post, fetched once per post.",
         "TikTok and LinkedIn: posts/videos only in this version (no comments).",
+        "Instagram: public accounts and hashtags only (no keyword search, no stories); "
+        "comments shown to logged-out visitors only.",
         "Actors are maintained by Apify or independent developers; they can break or change "
         "price. Unreadable items are counted on each sync.",
         "Every result is billed by Apify; monthly caps per client and per platform apply.",
@@ -82,7 +95,10 @@ class ApifyConnector(Connector):
         return Health(self.configured, "" if self.configured else "Apify token not configured")
 
     def actor_for(self, setting_key: str) -> str:
-        actor = (self.actors.get(setting_key) or "").strip()
+        # A key missing from an older REPINTEL_APIFY_ACTORS map falls back to the default;
+        # an empty value disables the kind.
+        actor = (self.actors[setting_key] if setting_key in self.actors
+                 else DEFAULT_ACTORS.get(setting_key, "")).strip()
         if not actor:
             raise ConnectorError("not_configured", f"no Apify actor configured for {setting_key}",
                                  fatal=True)
@@ -190,10 +206,22 @@ def build_input(kind: str, *, url: str, query: str, limit: int,
         if since:
             inp["postedLimitDate"] = since.isoformat()
         return inp
+    if kind == "instagram_hashtag":
+        return {"hashtags": [query.strip().lstrip("#")], "resultsType": "posts",
+                "resultsLimit": limit}
+    if kind == "instagram_profile":
+        inp = {"directUrls": [url], "resultsType": "posts", "resultsLimit": limit,
+               "addParentData": False}
+        if since:
+            inp["onlyPostsNewerThan"] = _since(since)
+        return inp
     raise ValueError(f"no Apify input for {kind}")
 
 
-def comments_input(post_urls: list[str], *, per_post: int) -> dict[str, Any]:
+def comments_input(platform: str, post_urls: list[str], *, per_post: int) -> dict[str, Any]:
+    if platform == "instagram":
+        return {"directUrls": post_urls, "resultsLimit": per_post,
+                "includeNestedComments": False}
     return {"startUrls": [{"url": u} for u in post_urls], "resultsLimit": per_post,
             "includeNestedComments": True, "viewOption": "RANKED_UNFILTERED"}
 
@@ -325,6 +353,56 @@ def _linkedin(d: dict[str, Any]) -> SocialItem | None:
     return item
 
 
+def _instagram_comment(d: dict[str, Any], *, post_url: str | None = None,
+                       reply_to: str | None = None) -> SocialItem | None:
+    cid, body = text_of(d.get("id")), text_of(pick(d, "text", "body"))
+    if not cid or not body:
+        return None
+    post = text_of(pick(d, "postUrl", "inputUrl", "post.url")) or post_url or ""
+    handle = text_of(pick(d, "ownerUsername", "owner.username"))
+    item = SocialItem(
+        platform="instagram", external_id=cid, url=post, text=body,
+        content_type="reply" if reply_to else "comment",
+        author_name=handle or None, author_id=text_of(pick(d, "ownerId", "owner.id")) or None,
+        author_url=f"https://www.instagram.com/{handle}/" if handle else None,
+        published_at=to_datetime(pick(d, "timestamp", "createdAt")),
+        engagement=counts(d, likes=("likesCount",), replies=("repliesCount",)),
+        parent_external_id=reply_to, parent_url=post or None)
+    for r in d.get("replies") or []:
+        if isinstance(r, dict) and (c := _instagram_comment(r, post_url=post, reply_to=cid)):
+            item.children.append(c)
+    return item
+
+
+def _instagram_post(d: dict[str, Any]) -> SocialItem | None:
+    if d.get("error") or d.get("errorDescription"):
+        return None
+    pid = text_of(pick(d, "id", "shortCode"))
+    url = text_of(d.get("url"))
+    if not url and text_of(d.get("shortCode")):
+        # Instagram's own permalink format for a shortcode (deterministic, not guessed content)
+        url = f"https://www.instagram.com/p/{text_of(d.get('shortCode'))}/"
+    if not pid or not url.startswith("http"):
+        return None
+    handle = text_of(d.get("ownerUsername"))
+    item = SocialItem(
+        platform="instagram", external_id=pid, url=url, text=text_of(d.get("caption")),
+        content_type="video" if text_of(d.get("type")).lower() == "video" else "post",
+        author_name=text_of(pick(d, "ownerFullName", "ownerUsername")) or None,
+        author_id=text_of(d.get("ownerId")) or None,
+        author_url=f"https://www.instagram.com/{handle}/" if handle else None,
+        published_at=to_datetime(d.get("timestamp")),
+        engagement=counts(d, likes=("likesCount",),    # -1 (likes hidden) is dropped
+                          comments=("commentsCount",),
+                          views=("videoViewCount", "videoPlayCount")),
+        container=f"@{handle}" if handle else None)
+    item.comments_count = item.engagement.get("comments")
+    for c in d.get("latestComments") or []:
+        if isinstance(c, dict) and (ci := _instagram_comment(c, post_url=url)):
+            item.children.append(ci)
+    return item if item.text or item.children else None
+
+
 PARSERS: dict[str, Callable[[dict[str, Any]], SocialItem | None]] = {
     "facebook_page": lambda d: _facebook_post(d, group=False),
     "facebook_group": lambda d: _facebook_post(d, group=True),
@@ -332,6 +410,8 @@ PARSERS: dict[str, Callable[[dict[str, Any]], SocialItem | None]] = {
     "tiktok_profile": _tiktok, "tiktok_hashtag": _tiktok, "tiktok_search": _tiktok,
     "reddit_community": _reddit, "reddit_search": _reddit,
     "linkedin_company": _linkedin,
+    "instagram_hashtag": _instagram_post, "instagram_profile": _instagram_post,
+    "instagram_comments": lambda d: _instagram_comment(d),
 }
 
 

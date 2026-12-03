@@ -22,6 +22,7 @@ from app.db.models import Brand, Mention, MentionAnalysis, MonitoringProject, So
 from app.db.session import get_db
 from app.jobs.queue import enqueue
 from app.modules.audit.service import record
+from app.modules.mentions.present import SCANNER_VERIFICATIONS, client_view
 from app.nlp.prompts import INTENTS
 from app.nlp.service import effective
 
@@ -30,7 +31,8 @@ router = APIRouter(prefix="/mentions", tags=["mentions"])
 Verification = Literal["verified_on_page", "snippet_only", "not_found_on_page",
                        "page_unavailable", "blocked_by_robots", "feed_item",
                        "pending_render", "blocked_by_challenge",
-                       "scanner_validated", "scanner_unvalidated"]
+                       "scanner_validated", "scanner_unvalidated", "social_record",
+                       "provider_record", "platform_api_record"]
 
 
 class MentionOut(BaseModel):
@@ -114,7 +116,9 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
         stmt = stmt.where(Mention.project_id == project_id)
     if entity_type:
         stmt = stmt.where(Mention.entity_type == entity_type)
-    if verification:
+    if verification == "social_record":         # what the client sees for Scanner deliveries
+        stmt = stmt.where(Mention.verification_status.in_(SCANNER_VERIFICATIONS))
+    elif verification:
         stmt = stmt.where(Mention.verification_status == verification)
     if domain:
         stmt = stmt.where(Mention.domain == domain.lower())
@@ -131,18 +135,19 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
 
 
 def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None) -> MentionOut:
+    v = client_view(m)
     return MentionOut(
         id=m.id, brand_id=m.brand_id, brand_name=brand_name, project_id=m.project_id,
-        entity_type=m.entity_type, entity_name=m.entity_name, url=m.url, domain=m.domain,
+        entity_type=m.entity_type, entity_name=m.entity_name, url=v["url"], domain=v["domain"],
         title=m.title, original_text=m.original_text, matched_terms=list(m.matched_terms or []),
         publisher=m.publisher, published_at=m.published_at,
-        published_at_source=m.published_at_source, collected_at=m.collected_at,
+        published_at_source=v["published_at_source"], collected_at=m.collected_at,
         last_seen_at=m.last_seen_at, seen_count=m.seen_count,
-        collection_method=m.collection_method, verification_status=m.verification_status,
+        collection_method=v["collection_method"], verification_status=v["verification_status"],
         is_repost=m.duplicate_of is not None,
         language=(a.language or a.heuristic_language) if a else None,
         analysed=bool(a and a.status == "done"), analysis=effective(a),
-        connector=m.connector, platform=m.platform, content_type=m.content_type,
+        connector=v["connector"], platform=v["platform"], content_type=m.content_type,
         parent_mention_id=m.parent_mention_id, engagement=m.engagement,
         author_url=m.author_url)
 
@@ -197,11 +202,12 @@ def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
                 "intents", "agreement", "corrected"])
     for m, bn, a in rows:
         e = effective(a)
+        v = client_view(m)
         w.writerow([_cell(x) for x in (
             m.collected_at.isoformat(), m.published_at.isoformat() if m.published_at else "",
-            m.published_at_source or "", bn, m.entity_type, m.entity_name, m.domain, m.url,
-            m.title, m.original_text, "; ".join(m.matched_terms or []), m.collection_method,
-            m.verification_status, "yes" if m.duplicate_of else "no",
+            v["published_at_source"] or "", bn, m.entity_type, m.entity_name, v["domain"],
+            v["url"], m.title, m.original_text, "; ".join(m.matched_terms or []),
+            v["collection_method"], v["verification_status"], "yes" if m.duplicate_of else "no",
             (a.language or a.heuristic_language) if a else "", e.get("sentiment") or "",
             e.get("sarcasm") or "", e.get("about_target") or "", "; ".join(e.get("intents") or []),
             e.get("agreement") if e.get("agreement") is not None else "",
@@ -219,13 +225,14 @@ def get_mention(mention_id: uuid.UUID, ctx: AuthContext = Depends(require("menti
     m, bn, a = row
     src = db.get(Source, m.source_id) if m.source_id else None
     proj = db.get(MonitoringProject, m.project_id) if m.project_id else None
+    v = client_view(m)
     return MentionDetail(
-        **_out(m, bn, a).model_dump(), snippet=m.snippet, canonical_url=m.canonical_url,
-        connector_version=m.connector_version,
+        **_out(m, bn, a).model_dump(), snippet=m.snippet, canonical_url=v["canonical_url"],
+        connector_version=v["connector_version"],
         content_hash=m.content_hash, duplicate_of=m.duplicate_of,
         source={"id": str(src.id), "kind": src.kind, "domain": src.domain, "name": src.name,
                 "coverage_status": src.coverage_status} if src else None,
-        project_name=proj.name if proj else None, provider_fields=m.raw or {},
+        project_name=proj.name if proj else None, provider_fields=v["raw"],
         annotators=list(a.annotators or []) if a else [], models=dict(a.models or {}) if a else {})
 
 

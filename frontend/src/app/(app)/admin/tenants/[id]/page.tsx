@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/components/providers";
+import { TenantSocial } from "@/components/social-admin";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type AdminInvoice, type AdminPlan, type AdminSubscription, type AdminTenantDetail } from "@/lib/api";
 import { fmtDay, fmtMoney, invoiceTone, parseMoney } from "@/lib/billing";
@@ -294,6 +295,7 @@ export default function TenantAdminPage() {
         </Card>
       </div>
       <InvoicesCard d={d} />
+      <TenantSocial tenantId={d.id} />
     </div>
   );
 }

@@ -19,6 +19,7 @@ from app.connectors import apify as apify_mod
 from app.connectors import youtube as youtube_mod
 from app.connectors.apify import build_input, parse
 from app.core.config import get_settings
+from tests import conftest
 from tests.conftest import drain, join
 
 OLD = (datetime.now(UTC) - timedelta(days=2)).isoformat().replace("+00:00", "Z")
@@ -94,27 +95,60 @@ def apify(monkeypatch):
     return state
 
 
+def S(api) -> str:
+    """Social sources are managed by platform agents inside the organisation (console)."""
+    return f"/api/v1/admin/tenants/{api.tenant_id}"
+
+
+@pytest.fixture(autouse=True)
+def _agents(monkeypatch, owner_engine):
+    """Every user created here is also a platform agent (they manage the sources)."""
+    monkeypatch.setattr(get_settings(), "admin_require_mfa", False)
+    original = conftest.register
+
+    def register(*a, **kw):
+        api = original(*a, **kw)
+        with owner_engine.begin() as c:
+            c.execute(text("UPDATE users SET is_platform_admin = true WHERE email = :e"),
+                      {"e": api.email})
+        return api
+    monkeypatch.setattr(conftest, "register", register)
+
+
+def no_automation(api, pid):
+    """Turn the automatic searches off and remove the ones created with the project."""
+    from app.db.session import session_scope, set_context
+    r = api.patch(f"{S(api)}/monitoring-projects/{pid}/automation",
+                  json={"auto_social": False, "facebook_discovery": "off"})
+    assert r.status_code == 200, r.text
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        db.execute(text("DELETE FROM sources WHERE project_id = :p AND auto_term IS NOT NULL"),
+                   {"p": pid})
+
+
 def _project(api, *, competitors=False):
     b = api.post("/api/v1/brands", json={"name": "Djezzy", "aliases": [{"alias": "جازي"}]}).json()
     api.post(f"/api/v1/brands/{b['id']}/keywords", json={"expression": "djezzy fc",
                                                          "kind": "exclude"})
     p = api.post("/api/v1/monitoring-projects", json={
         "name": "Veille", "brand_id": b["id"], "languages": ["fr", "ar"],
-        "include_competitors": competitors, "auto_social": False}).json()
+        "include_competitors": competitors}).json()
+    no_automation(api, p["id"])
     return b["id"], p["id"]
 
 
 def _add(api, pid, **body):
-    r = api.post("/api/v1/social-sources", json={"project_id": pid, **body})
+    r = api.post(f"{S(api)}/social-sources", json={"project_id": pid, **body})
     assert r.status_code == 201, r.text
     return r.json()
 
 
 def _sync(api, sid):
-    r = api.post(f"/api/v1/social-sources/{sid}/sync")
+    r = api.post(f"{S(api)}/social-sources/{sid}/sync")
     assert r.status_code == 202, r.text
     drain()
-    return api.get(f"/api/v1/social-sources/{sid}/syncs").json()
+    return api.get(f"{S(api)}/social-sources/{sid}/syncs").json()
 
 
 def _mentions(api):
@@ -123,18 +157,18 @@ def _mentions(api):
 
 
 # --------------------------------------------------------------------------- sources
-def test_social_source_validation_and_listing(make_user, apify):
+def test_social_source_validation_and_listing(make_user, apify, owner_engine):
     api = make_user()
     brand_id, pid = _project(api)
-    bad = api.post("/api/v1/social-sources", json={
+    bad = api.post(f"{S(api)}/social-sources", json={
         "project_id": pid, "kind": "facebook_group", "url": "https://www.facebook.com/djezzy"})
     assert bad.status_code == 422
-    assert api.post("/api/v1/social-sources", json={
+    assert api.post(f"{S(api)}/social-sources", json={
         "project_id": pid, "kind": "facebook_page",
         "url": "https://evil.example/facebook.com"}).status_code == 422
     g = _add(api, pid, kind="facebook_group", url="https://m.facebook.com/groups/algerie.telecom.users?ref=x")
     assert g["url"] == GROUP and g["provider"] == "apify" and g["platform"] == "facebook"
-    dup = api.post("/api/v1/social-sources", json={"project_id": pid, "kind": "facebook_group",
+    dup = api.post(f"{S(api)}/social-sources", json={"project_id": pid, "kind": "facebook_group",
                                                    "url": GROUP})
     assert dup.status_code == 409
     t = _add(api, pid, kind="tiktok_hashtag", query="#OoredooDZ")
@@ -144,15 +178,16 @@ def test_social_source_validation_and_listing(make_user, apify):
     assert y["url"] == "https://www.youtube.com/@djezzy" and y["provider"] == "youtube"
     r = _add(api, pid, kind="reddit_community", query="r/algeria")
     assert r["url"] == "https://www.reddit.com/r/algeria/"
-    assert api.post("/api/v1/social-sources", json={
+    assert api.post(f"{S(api)}/social-sources", json={
         "project_id": pid, "kind": "linkedin_company",
         "url": "https://www.linkedin.com/in/someone"}).status_code == 422
     # A second project may follow the same group
-    p2 = api.post("/api/v1/monitoring-projects", json={"name": "Veille 2", "brand_id": brand_id,
-                                                       "auto_social": False}).json()
+    p2 = api.post("/api/v1/monitoring-projects", json={"name": "Veille 2", "brand_id": brand_id
+                                                       }).json()
+    no_automation(api, p2["id"])
     _add(api, p2["id"], kind="facebook_group", url=GROUP)
 
-    overview = api.get("/api/v1/social-sources", params={"project_id": pid}).json()
+    overview = api.get(f"{S(api)}/social-sources", params={"project_id": pid}).json()
     assert len(overview["sources"]) == 4
     assert {p["key"] for p in overview["providers"]} == {"apify", "youtube"}
     usage = {u["metric"]: u for u in overview["usage"]}
@@ -161,13 +196,19 @@ def test_social_source_validation_and_listing(make_user, apify):
     assert api.get("/api/v1/sources").json()["total"] == 0
     assert api.post(f"/api/v1/sources/{g['id']}/check").status_code == 404
 
+    # Clients (even the organisation's owner) do not manage sources: platform agents only
     viewer = join(api, make_user(), "viewer")
-    assert viewer.post("/api/v1/social-sources", json={
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE users SET is_platform_admin = false WHERE email = :e"),
+                  {"e": viewer.email})
+    assert viewer.post(f"{S(viewer)}/social-sources", json={
         "project_id": pid, "kind": "facebook_group", "url": GROUP + "x"}).status_code == 403
+    assert viewer.get(f"{S(viewer)}/social-sources").status_code == 403
+    assert api.get("/api/v1/social-sources").status_code == 404     # no client route
     other = make_user()
-    assert other.post(f"/api/v1/social-sources/{g['id']}/sync").status_code == 404
-    assert other.delete(f"/api/v1/social-sources/{g['id']}").status_code == 404
-    assert other.get(f"/api/v1/social-sources/{g['id']}/syncs").status_code == 404
+    assert other.post(f"{S(other)}/social-sources/{g['id']}/sync").status_code == 404
+    assert other.delete(f"{S(other)}/social-sources/{g['id']}").status_code == 404
+    assert other.get(f"{S(other)}/social-sources/{g['id']}/syncs").status_code == 404
 
 
 # ------------------------------------------------------------------------ Apify flow
@@ -280,7 +321,7 @@ def test_production_needs_the_legal_review(make_user, apify, monkeypatch, owner_
     syncs = _sync(api, g["id"])
     assert syncs[0]["status"] == "skipped" and syncs[0]["error_category"] == "not_authorized"
     assert apify["runs"] == {}
-    src = api.get("/api/v1/social-sources").json()["sources"][0]
+    src = api.get(f"{S(api)}/social-sources").json()["sources"][0]
     assert src["coverage_status"] == "PENDING_AUTHORIZATION"
     try:
         with owner_engine.begin() as c:
@@ -310,7 +351,7 @@ def test_provider_errors_are_recorded(make_user, apify):
     apify["rows"]["apify~facebook-groups-scraper"] = [{"weird": 1}, {"other": 2}]
     s = next(x for x in _sync(api, g["id"]) if x["stage"] == "items")
     assert s["status"] == "partial" and s["error_category"] == "parse"
-    src = api.get("/api/v1/social-sources").json()["sources"][0]
+    src = api.get(f"{S(api)}/social-sources").json()["sources"][0]
     assert src["last_sync"]["id"] == s["id"]
 
 
@@ -496,7 +537,7 @@ def test_youtube_channel_of_the_brand_and_quota(make_user, youtube, monkeypatch)
     s = _sync(api, ch["id"])[0]
     assert s["status"] == "succeeded" and s["api_units"] == 1 + 1 + 1 + 1
     assert [m["original_text"] for m in _mentions(api)] == ["Recette de cuisine"]
-    src = api.get("/api/v1/social-sources").json()["sources"][0]
+    src = api.get(f"{S(api)}/social-sources").json()["sources"][0]
     assert src["name"] == "Djezzy"
 
     monkeypatch.setattr(get_settings(), "youtube_daily_quota_units", 50)
@@ -541,13 +582,13 @@ def test_stale_running_sync_does_not_block_the_source(make_user, apify, owner_en
                           started_at)
                           VALUES (:t, :s, 'apify', 'running', now() - interval '1 minute')"""),
                   {"t": api.tenant_id, "s": g["id"]})
-    r = api.post(f"/api/v1/social-sources/{g['id']}/sync")
+    r = api.post(f"{S(api)}/social-sources/{g['id']}/sync")
     assert r.status_code == 409 and r.json()["error"]["code"] == "sync_running"
     with owner_engine.begin() as c:
         c.execute(text("UPDATE source_syncs SET started_at = now() - interval '3 hours'"))
-    assert api.post(f"/api/v1/social-sources/{g['id']}/sync").status_code == 202
+    assert api.post(f"{S(api)}/social-sources/{g['id']}/sync").status_code == 202
     drain()
-    syncs = api.get(f"/api/v1/social-sources/{g['id']}/syncs").json()
+    syncs = api.get(f"{S(api)}/social-sources/{g['id']}/syncs").json()
     assert any(s["error_category"] == "timeout" for s in syncs)
     assert any(s["status"] == "succeeded" for s in syncs)
 
@@ -568,5 +609,5 @@ def test_youtube_key_refusal_says_what_to_change(make_user, monkeypatch):
     s = _sync(api, y["id"])[0]
     assert s["status"] == "failed" and s["error_category"] == "auth"
     assert "HTTP referrers" in s["error"] and "yt-key" not in s["error"]
-    src = api.get("/api/v1/social-sources").json()["sources"][0]
+    src = api.get(f"{S(api)}/social-sources").json()["sources"][0]
     assert src["last_error"].startswith("auth: the key is restricted to websites")

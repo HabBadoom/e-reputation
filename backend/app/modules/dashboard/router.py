@@ -24,6 +24,7 @@ from app.db.models import (
     User,
 )
 from app.db.session import get_db
+from app.modules.mentions.present import INTERNAL_HOST, method_key
 from app.nlp.service import validation_status
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -100,6 +101,15 @@ NO_SENTIMENT = ("No mention has been analysed yet (AI analysis not configured, a
 
 
 @router.get("/summary", response_model=DashboardOut)
+def _merge_methods(rows: list[Count]) -> list[Count]:
+    """The client has one search: Scanner deliveries count as social-network mentions."""
+    out: dict[str, int] = {}
+    for r in rows:
+        k = method_key(r.key)
+        out[k] = out.get(k, 0) + r.count
+    return [Count(key=k, count=c) for k, c in sorted(out.items(), key=lambda x: -x[1])]
+
+
 def summary(ctx: AuthContext = Depends(require("brands:read")),
             db: Session = Depends(get_db)) -> DashboardOut:
     t = ctx.tenant_id
@@ -134,9 +144,10 @@ def summary(ctx: AuthContext = Depends(require("brands:read")),
         verified_on_page=n(Mention, Mention.tenant_id == t,
                            Mention.verification_status == "verified_on_page"),
         reposts=n(Mention, Mention.tenant_id == t, Mention.duplicate_of.is_not(None)),
-        top_domains=grouped(Mention.domain, Mention.duplicate_of.is_(None), limit=5),
+        top_domains=grouped(Mention.domain, Mention.duplicate_of.is_(None),
+                            Mention.domain != INTERNAL_HOST, limit=5),
         by_entity=grouped(Mention.entity_type),
-        by_method=grouped(Mention.collection_method),
+        by_method=_merge_methods(grouped(Mention.collection_method)),
     )
     cov = db.execute(select(Source.coverage_status, func.count()).where(Source.tenant_id == t)
                      .group_by(Source.coverage_status)).all()

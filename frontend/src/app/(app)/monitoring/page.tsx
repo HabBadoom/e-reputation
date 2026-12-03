@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import {
-  api, type Brand, type FacebookDiscovery, type MonitoringProject, type MonitoringRun, type Page, type QueryGroup,
+  api, type Brand, type MonitoringProject, type MonitoringRun, type Page, type QueryGroup,
 } from "@/lib/api";
 import { FREQUENCIES, frequencyLabel } from "@/lib/format";
 import { hasMessage } from "@/lib/i18n";
@@ -32,8 +32,7 @@ function NewProject({ brands, onDone }: { brands: Brand[]; onDone: () => void })
   const qc = useQueryClient();
   const [f, setF] = useState({
     name: "", brand_id: brands[0]?.id ?? "", frequency_minutes: 1440, include_competitors: true,
-    languages: ["fr", "ar", "ar-DZ"] as string[], auto_social: true,
-    facebook_discovery: "suggest" as FacebookDiscovery,
+    languages: ["fr", "ar", "ar-DZ"] as string[],
   });
   const m = useMutation({
     mutationFn: () => api.post("/monitoring-projects", f),
@@ -73,17 +72,7 @@ function NewProject({ brands, onDone }: { brands: Brand[]; onDone: () => void })
                  onChange={(e) => setF({ ...f, include_competitors: e.target.checked })} />
           {t("monitoring.includeCompetitors")}
         </label>
-        <label className="flex items-start gap-2 text-sm md:col-span-2">
-          <input type="checkbox" className="mt-1" checked={f.auto_social}
-                 onChange={(e) => setF({ ...f, auto_social: e.target.checked })} />
-          <span>{t("auto.social")}<span className="block text-xs text-ink-mute">{t("auto.socialHint")}</span></span>
-        </label>
-        <label className="md:col-span-2"><span className="label">{t("auto.discovery")}</span>
-          <select className="field" value={f.facebook_discovery}
-                  onChange={(e) => setF({ ...f, facebook_discovery: e.target.value as FacebookDiscovery })}>
-            {(["suggest", "auto", "off"] as const).map((m) => <option key={m} value={m}>{t(`auto.discovery.${m}`)}</option>)}
-          </select>
-        </label>
+        <p className="text-xs text-ink-mute md:col-span-2">{t("start.automatic")}</p>
         <div className="flex gap-2 md:col-span-2">
           <Button type="submit" disabled={m.isPending || !f.brand_id || f.languages.length === 0}>{t("common.save")}</Button>
           <Button type="button" variant="ghost" onClick={onDone}>{t("common.cancel")}</Button>
@@ -181,7 +170,6 @@ function ProjectRow({ p, canWrite }: { p: MonitoringProject; canWrite: boolean }
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
             {t("monitoring.lastRun")}: {p.last_run ? <><RunBadge run={p.last_run} />{p.last_run.finished_at && fmtDate(p.last_run.finished_at)}</> : t("monitoring.never")}
             {p.next_run_at && <span>· {t("monitoring.nextRun")}: {fmtDate(p.next_run_at)}</span>}
-            {p.auto_social && <Badge>{t("auto.badge")}</Badge>}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

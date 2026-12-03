@@ -193,7 +193,7 @@ The `scanner.transmit` job (worker), for each screenshot:
    **`scanner_validated` or `scanner_unvalidated`** (whether the agent validated the
    screenshot), author as publisher, estimated publication time, and full provenance in
    `raw.scanner` (collection, item, entry, kind, parent, page or group, counters, link,
-   agent). AynPulse's language analysis is queued for the new mentions. Delivery is idempotent
+   agent). AynPulse's language analysis is queued for the new mentions. Clients see these mentions as posts of their network (Facebook, Instagram…): no Scanner wording, agent or collection ids, or internal links (`app/modules/mentions/present.py`, decision 2026-12-03); platform administrators keep the full provenance. Delivery is idempotent
    (`canonical_url = scanner:entry:<id>`, unique per organisation and brand).
 3. The images' deletion date is set to 30 days after sending (phase 6).
 

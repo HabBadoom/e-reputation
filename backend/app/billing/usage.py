@@ -12,7 +12,7 @@ from app.db.models import UsageEvent
 METRICS = ("mentions_collected", "search_queries", "ai_calls", "ai_tokens", "browser_missions",
            "reports_generated", "agent_tasks", "emails_sent", "facebook_posts",
            "facebook_comments", "tiktok_results", "reddit_results", "linkedin_results",
-           "youtube_results", "youtube_units")
+           "youtube_results", "youtube_units", "instagram_posts", "instagram_comments")
 
 
 def record(db: Session, tenant_id: uuid.UUID | None, metric: str, quantity: int = 1,

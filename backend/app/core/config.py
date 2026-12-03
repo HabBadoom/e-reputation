@@ -183,6 +183,9 @@ class Settings(BaseSettings):
         "tiktok": "clockworks~tiktok-scraper",
         "reddit": "apify~reddit-scraper",
         "linkedin_company": "harvestapi~linkedin-company-posts",
+        "instagram_hashtag": "apify~instagram-hashtag-scraper",
+        "instagram": "apify~instagram-scraper",
+        "instagram_comments": "apify~instagram-comment-scraper",
     })
     apify_items_per_run: int = 100          # newest items requested per source and sync
     apify_max_run_usd: float = 2.0          # hard cost cap passed to every Apify run
@@ -201,9 +204,9 @@ class Settings(BaseSettings):
     # Autonomous monitoring (0021)
     auto_social_brand_terms: int = 3        # brand name + first aliases → automatic searches
     auto_social_competitors: int = 3        # competitor names, when the project includes them
-    facebook_discovery_days: int = 7        # Google discovery of Facebook Pages/groups
-    facebook_discovery_queries: int = 8     # Serper queries per discovery
-    facebook_discovery_auto_max: int = 3    # groups added automatically per discovery ('auto')
+    facebook_discovery_days: int = 7        # Google discovery of Facebook / Instagram accounts
+    facebook_discovery_queries: int = 12    # Serper queries per discovery
+    facebook_discovery_auto_max: int = 3    # public groups followed automatically per discovery
     scanner_attribution_min_confidence: float = Field(default=0.7, ge=0, le=1)
     # Phase 6 retention (D9): images kept N days after sending; unsent collections deleted after
     # N days without activity, the agent warned from N days before.

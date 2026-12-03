@@ -125,16 +125,19 @@ export interface MonitoringProject {
   id: string; name: string; brand_id: string; brand_name: string; status: "active" | "paused";
   frequency_minutes: number; include_competitors: boolean; languages: string[];
   next_run_at: string | null; last_run_at: string | null; last_run: MonitoringRun | null; created_at: string;
-  auto_social: boolean; facebook_discovery: FacebookDiscovery; discovery_at: string | null;
 }
 export type FacebookDiscovery = "off" | "suggest" | "auto";
+export interface AdminProject {
+  id: string; name: string; brand_id: string; status: "active" | "paused"; languages: string[];
+  auto_social: boolean; facebook_discovery: FacebookDiscovery; discovery_at: string | null;
+}
 export interface QueryGroup { entity_type: "brand" | "product" | "competitor"; entity_name: string; terms: string[]; exclude: string[]; search_string: string }
 export interface UserSession { id: string; current: boolean; tenant_id: string; user_agent: string | null; ip: string | null; started_at: string; last_active_at: string }
 export interface PlanUsage {
   plan_key: string; plan_name: string; status: string; trial_ends_at: string | null;
   limits: Record<string, number | null>; usage: Record<string, number>;
 }
-export type Verification = "verified_on_page" | "snippet_only" | "not_found_on_page" | "page_unavailable" | "blocked_by_robots" | "feed_item" | "pending_render" | "blocked_by_challenge" | "scanner_validated" | "scanner_unvalidated" | "platform_api_record" | "provider_record";
+export type Verification = "verified_on_page" | "snippet_only" | "not_found_on_page" | "page_unavailable" | "blocked_by_robots" | "feed_item" | "pending_render" | "blocked_by_challenge" | "scanner_validated" | "scanner_unvalidated" | "platform_api_record" | "provider_record" | "social_record";
 export type Coverage = "AVAILABLE" | "PARTIALLY_AVAILABLE" | "PENDING_AUTHORIZATION" | "RESTRICTED" | "UNAVAILABLE" | "CONNECTOR_ERROR";
 export interface Mention {
   id: string; brand_id: string; brand_name: string; project_id: string | null;
@@ -147,7 +150,7 @@ export interface Mention {
   content_type: "post" | "video" | "comment" | "reply" | null; parent_mention_id: string | null;
   engagement: Record<string, number> | null; author_url: string | null;
 }
-export type CollectionMethod = "search_api" | "news_api" | "rss" | "page_fetch" | "scanner" | "platform_api" | "third_party_provider";
+export type CollectionMethod = "search_api" | "news_api" | "rss" | "page_fetch" | "scanner" | "platform_api" | "third_party_provider" | "social";
 export type SocialPlatform = "facebook" | "instagram" | "tiktok" | "linkedin" | "reddit" | "youtube" | "x";
 export interface MentionDetail extends Mention {
   snippet: string; canonical_url: string; connector_version: string; content_hash: string;
@@ -397,8 +400,9 @@ export interface ConnectorReview {
 
 // ---- Social sources (Apify, third-party provider; YouTube Data API, official) ------------------
 export type SocialKind = "facebook_page" | "facebook_group" | "tiktok_profile" | "tiktok_hashtag" | "tiktok_search"
-  | "linkedin_company" | "reddit_community" | "reddit_search" | "youtube_channel" | "youtube_search";
-export type SocialMetric = "facebook_posts" | "facebook_comments" | "tiktok_results" | "reddit_results" | "linkedin_results" | "youtube_results";
+  | "linkedin_company" | "reddit_community" | "reddit_search" | "youtube_channel" | "youtube_search"
+  | "instagram_hashtag" | "instagram_profile";
+export type SocialMetric = "facebook_posts" | "facebook_comments" | "tiktok_results" | "reddit_results" | "linkedin_results" | "youtube_results" | "instagram_posts" | "instagram_comments";
 export interface SourceSyncInfo {
   id: string; provider: "apify" | "youtube"; stage: "items" | "comments"; trigger: "schedule" | "manual";
   status: "queued" | "running" | "succeeded" | "partial" | "failed" | "skipped"; max_items: number | null;
@@ -415,18 +419,19 @@ export interface SocialSource {
   discovered_via: string; auto_term: string | null;
 }
 export interface SourceSuggestion {
-  id: string; kind: "facebook_page" | "facebook_group"; url: string; title: string; snippet: string;
-  terms: string[]; hits: number; status: "pending" | "accepted" | "dismissed"; source_id: string | null;
+  id: string; tenant_id: string; tenant_name: string; project_id: string; project_name: string; brand_name: string;
+  kind: "facebook_page" | "facebook_group" | "instagram_profile"; url: string; title: string; snippet: string;
+  terms: string[]; hits: number; status: "pending" | "accepted" | "dismissed";
   first_seen_at: string; last_seen_at: string;
 }
-export type ChannelKey = "web" | "rss" | "facebook" | "youtube" | "tiktok" | "linkedin" | "reddit" | "scanner";
+export type ChannelKey = "web" | "rss" | "facebook" | "instagram" | "youtube" | "tiktok" | "linkedin" | "reddit";
 export type ChannelStatus = "active" | "no_source" | "not_configured" | "blocked";
-export type NotReachable = "facebook_search" | "facebook_private_groups" | "personal_profiles" | "instagram" | "x" | "tiktok_linkedin_comments" | "private_messages";
-export interface CoverageInfo {
-  project_id: string; languages: string[]; auto_social: boolean; facebook_discovery: FacebookDiscovery;
-  discovery_at: string | null; not_reachable: NotReachable[];
-  channels: { key: ChannelKey; provider: string; status: ChannelStatus; sources: number; auto_sources: number;
-    pending_suggestions: number; mentions_30d: number; last_success_at: string | null; note: string }[];
+export type NotReachable = "facebook_search" | "private_groups" | "personal_profiles" | "stories" | "x" | "tiktok_linkedin_comments" | "private_messages";
+export interface CoverageChannel { key: ChannelKey; status: ChannelStatus; sources: number; mentions_30d: number; last_success_at: string | null }
+export interface CoverageInfo { project_id: string; languages: string[]; not_reachable: NotReachable[]; channels: CoverageChannel[] }
+export interface AdminCoverage extends Omit<CoverageInfo, "channels"> {
+  auto_social: boolean; facebook_discovery: FacebookDiscovery; discovery_at: string | null;
+  channels: (CoverageChannel & { provider: string; auto_sources: number; pending_suggestions: number; scanner_30d: number; note: string })[];
 }
 export interface DiscoveryResult {
   status: "ok" | "not_configured" | "blocked" | "off" | "error"; queries: number; results: number;
