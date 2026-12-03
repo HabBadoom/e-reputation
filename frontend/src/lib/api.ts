@@ -125,7 +125,9 @@ export interface MonitoringProject {
   id: string; name: string; brand_id: string; brand_name: string; status: "active" | "paused";
   frequency_minutes: number; include_competitors: boolean; languages: string[];
   next_run_at: string | null; last_run_at: string | null; last_run: MonitoringRun | null; created_at: string;
+  auto_social: boolean; facebook_discovery: FacebookDiscovery; discovery_at: string | null;
 }
+export type FacebookDiscovery = "off" | "suggest" | "auto";
 export interface QueryGroup { entity_type: "brand" | "product" | "competitor"; entity_name: string; terms: string[]; exclude: string[]; search_string: string }
 export interface UserSession { id: string; current: boolean; tenant_id: string; user_agent: string | null; ip: string | null; started_at: string; last_active_at: string }
 export interface PlanUsage {
@@ -410,7 +412,31 @@ export interface SocialSource {
   frequency_minutes: number | null; coverage_status: Coverage; mentions_count: number;
   last_synced_at: string | null; next_sync_at: string | null; last_error: string | null;
   pending_comment_posts: number; last_sync: SourceSyncInfo | null;
+  discovered_via: string; auto_term: string | null;
 }
+export interface SourceSuggestion {
+  id: string; kind: "facebook_page" | "facebook_group"; url: string; title: string; snippet: string;
+  terms: string[]; hits: number; status: "pending" | "accepted" | "dismissed"; source_id: string | null;
+  first_seen_at: string; last_seen_at: string;
+}
+export type ChannelKey = "web" | "rss" | "facebook" | "youtube" | "tiktok" | "linkedin" | "reddit" | "scanner";
+export type ChannelStatus = "active" | "no_source" | "not_configured" | "blocked";
+export type NotReachable = "facebook_search" | "facebook_private_groups" | "personal_profiles" | "instagram" | "x" | "tiktok_linkedin_comments" | "private_messages";
+export interface CoverageInfo {
+  project_id: string; languages: string[]; auto_social: boolean; facebook_discovery: FacebookDiscovery;
+  discovery_at: string | null; not_reachable: NotReachable[];
+  channels: { key: ChannelKey; provider: string; status: ChannelStatus; sources: number; auto_sources: number;
+    pending_suggestions: number; mentions_30d: number; last_success_at: string | null; note: string }[];
+}
+export interface DiscoveryResult {
+  status: "ok" | "not_configured" | "blocked" | "off" | "error"; queries: number; results: number;
+  new: number; seen_again: number; auto_added: string[]; reason: string; auto_sources_created: number;
+}
+export interface NameVariant {
+  alias: string; script: "latin" | "arabic" | "arabizi";
+  kind: "transliteration" | "misspelling" | "abbreviation" | "alias"; origin: "rules" | "ai";
+}
+export interface NameVariants { variants: NameVariant[]; ai: "used" | "not_configured" | "not_authorized" | "quota_reached" | "error" }
 export interface SocialOverview {
   sources: SocialSource[];
   usage: { metric: SocialMetric; used: number; limit: number | null }[];

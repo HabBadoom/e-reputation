@@ -14,6 +14,7 @@ const NAV: { href: string; key: MessageKey; perm?: string }[] = [
   { href: "/dashboard", key: "nav.dashboard" },
   { href: "/brands", key: "nav.brands" },
   { href: "/monitoring", key: "nav.monitoring", perm: "monitoring:read" },
+  { href: "/coverage", key: "nav.coverage", perm: "monitoring:read" },
   { href: "/mentions", key: "nav.mentions", perm: "mentions:read" },
   { href: "/analytics", key: "nav.analytics", perm: "mentions:read" },
   { href: "/alerts", key: "nav.alerts", perm: "alerts:read" },

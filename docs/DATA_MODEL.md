@@ -111,6 +111,14 @@ Daily sentiment and reputation figures are computed on demand from `mentions` + 
 | usage metrics + | `facebook_posts`, `facebook_comments`, `tiktok_results`, `reddit_results`, `linkedin_results`, `youtube_results`, `youtube_units` |
 | functions | `schedule_social_syncs(int)`, `youtube_units_today()` (platform-wide, number only) |
 
+## 0.12 autonomous monitoring (migration 0021)
+
+| Table / column | Notes |
+|---|---|
+| `monitoring_projects` + | `auto_social` (bool, default true), `facebook_discovery` (`off` / `suggest` / `auto`), `discovery_at`, `auto_excluded` (jsonb list of automatic sources the client deleted, never recreated) |
+| `sources` + | `auto_term` (term that generated an automatic source; requires `project_id`); `discovered_via` adds `auto`, `facebook_discovery` |
+| `source_suggestions` | Facebook Page or group found by discovery: project (cascade), kind (`facebook_page` / `facebook_group` only), url (unique per project, case-insensitive), title, snippet, terms, hits, status (`pending` / `accepted` / `dismissed`), source (set null on delete), who decided and when; RLS `tenant_isolation`, composite FKs |
+
 ## Milestone 8 tables
 
 | Table | Scope | Notes |

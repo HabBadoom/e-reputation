@@ -313,6 +313,11 @@ class MonitoringProject(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _created()
+    # Autonomous monitoring (0021)
+    auto_social: Mapped[bool] = mapped_column(default=True)
+    facebook_discovery: Mapped[str] = mapped_column(String(10), default="suggest")
+    discovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auto_excluded: Mapped[list] = mapped_column(JSONB, default=list)
 
 
 class MonitoringRun(Base):
@@ -385,8 +390,29 @@ class Source(Base):
     next_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sync_state: Mapped[dict] = mapped_column(JSONB, default=dict)
+    auto_term: Mapped[str | None] = mapped_column(String(200))     # automatic search (0021)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _created()
+
+
+class SourceSuggestion(Base):
+    """A public Facebook Page or group found through Google for a project (0021)."""
+    __tablename__ = "source_suggestions"
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str] = mapped_column(String(20))
+    url: Mapped[str] = mapped_column(String(1000))
+    title: Mapped[str] = mapped_column(Text, default="")
+    snippet: Mapped[str] = mapped_column(Text, default="")
+    terms: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    hits: Mapped[int] = mapped_column(default=1)
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_seen_at: Mapped[datetime] = _created()
+    last_seen_at: Mapped[datetime] = _created()
 
 
 class SourceSync(Base):

@@ -118,7 +118,41 @@ syncs after configuration should be watched (Social sources → History).
 - No keyword search on Facebook (pages and groups must be listed).
 - Retention: plan retention applies (daily purge); connector policy retention 365 days.
 
+## Autonomous monitoring (0.12)
+
+A client only enters names; AynPulse decides where to look in Algeria.
+
+- **Automatic searches** (`app/social/auto.py::reconcile`): the first
+  `REPINTEL_AUTO_SOCIAL_BRAND_TERMS` (3) terms of the brand and, when the project includes
+  competitors, up to `REPINTEL_AUTO_SOCIAL_COMPETITORS` (3) competitor names become
+  `youtube_search` (region DZ), `tiktok_search` and `tiktok_hashtag` (when the term is one word
+  once spaces are removed). Created only when the provider is configured (YouTube key; Apify
+  token with a `tiktok` actor). Recomputed at project creation, on change of `auto_social` /
+  `include_competitors` and at every monitoring run. Sources whose term disappeared are
+  disabled (`sync_state.auto_disabled`) and re-enabled if the term comes back; a source the
+  client disables stays disabled; a deleted one is remembered in `auto_excluded` and never
+  recreated. They share the monthly caps like any source.
+- **Facebook discovery** (`discover`): Facebook has no keyword search we may use, so Google
+  (Serper, `gl=dz`, up to 2 interface languages) is asked `site:facebook.com/groups "<term>"`
+  and `site:facebook.com "<term>"` (at most `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` = 8 queries).
+  Result links are reduced to the Page or group address (`facebook_candidate`: reserved paths
+  such as `watch`, `events`, `profile.php`, posts' own paths and other hosts are rejected) and
+  stored as `source_suggestions` with title, snippet, terms and hits. Runs every
+  `REPINTEL_FACEBOOK_DISCOVERY_DAYS` (7) after the web collection, or on demand (3 per day).
+  Modes: `suggest` (the client accepts or dismisses), `auto` (public **groups** are followed
+  automatically, at most `REPINTEL_FACEBOOK_DISCOVERY_AUTO_MAX` = 3 per search), `off`.
+  **Pages are never followed automatically**: their address looks like a personal profile's,
+  and personal profiles are never followed. Google only indexes part of Facebook: discovery
+  finds what is indexed, not everything.
+- **Coverage** (`GET /monitoring-projects/{id}/coverage`): what each channel actually covers and
+  what is out of reach; nothing is shown as covered when it is not.
+- **Setup assistant** (`POST /onboarding/variants`): spelling suggestions (rules, then the AI
+  if configured and authorised — strict schema, the name is passed as data, output filtered:
+  2–60 characters, no links or markup, script label consistent with the characters, at most 12).
+  Suggestions only: nothing is saved until the client checks them.
+
 ## API
 
 See API_DOCUMENTATION: `GET/POST /social-sources`, `PATCH/DELETE /social-sources/{id}`,
-`POST /social-sources/{id}/sync`, `GET /social-sources/{id}/syncs`.
+`POST /social-sources/{id}/sync`, `GET /social-sources/{id}/syncs`; autonomy:
+`/monitoring-projects/{id}/suggestions`, `/discover`, `/coverage`, `/onboarding/variants`.

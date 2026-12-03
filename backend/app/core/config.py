@@ -198,6 +198,12 @@ class Settings(BaseSettings):
     youtube_videos_per_sync: int = 25
     youtube_comments_per_video: int = 50
     social_default_frequency_minutes: int = 1440
+    # Autonomous monitoring (0021)
+    auto_social_brand_terms: int = 3        # brand name + first aliases → automatic searches
+    auto_social_competitors: int = 3        # competitor names, when the project includes them
+    facebook_discovery_days: int = 7        # Google discovery of Facebook Pages/groups
+    facebook_discovery_queries: int = 8     # Serper queries per discovery
+    facebook_discovery_auto_max: int = 3    # groups added automatically per discovery ('auto')
     scanner_attribution_min_confidence: float = Field(default=0.7, ge=0, le=1)
     # Phase 6 retention (D9): images kept N days after sending; unsent collections deleted after
     # N days without activity, the agent warned from N days before.

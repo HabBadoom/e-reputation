@@ -100,7 +100,7 @@ def _project(api, *, competitors=False):
                                                          "kind": "exclude"})
     p = api.post("/api/v1/monitoring-projects", json={
         "name": "Veille", "brand_id": b["id"], "languages": ["fr", "ar"],
-        "include_competitors": competitors}).json()
+        "include_competitors": competitors, "auto_social": False}).json()
     return b["id"], p["id"]
 
 
@@ -148,8 +148,8 @@ def test_social_source_validation_and_listing(make_user, apify):
         "project_id": pid, "kind": "linkedin_company",
         "url": "https://www.linkedin.com/in/someone"}).status_code == 422
     # A second project may follow the same group
-    p2 = api.post("/api/v1/monitoring-projects", json={"name": "Veille 2",
-                                                       "brand_id": brand_id}).json()
+    p2 = api.post("/api/v1/monitoring-projects", json={"name": "Veille 2", "brand_id": brand_id,
+                                                       "auto_social": False}).json()
     _add(api, p2["id"], kind="facebook_group", url=GROUP)
 
     overview = api.get("/api/v1/social-sources", params={"project_id": pid}).json()

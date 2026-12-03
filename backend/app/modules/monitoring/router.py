@@ -43,6 +43,8 @@ class ProjectIn(BaseModel):
     include_competitors: bool = True
     languages: list[Lang] = Field(default_factory=lambda: ["fr", "ar", "ar-DZ"], min_length=1)
     status: Literal["active", "paused"] = "active"
+    auto_social: bool = True
+    facebook_discovery: Literal["off", "suggest", "auto"] = "suggest"
 
 
 class ProjectPatch(BaseModel):
@@ -51,6 +53,8 @@ class ProjectPatch(BaseModel):
     include_competitors: bool | None = None
     languages: list[Lang] | None = Field(default=None, min_length=1)
     status: Literal["active", "paused"] | None = None
+    auto_social: bool | None = None
+    facebook_discovery: Literal["off", "suggest", "auto"] | None = None
 
 
 class RunOut(BaseModel):
@@ -77,6 +81,9 @@ class ProjectOut(BaseModel):
     last_run_at: datetime | None
     last_run: RunOut | None
     created_at: datetime
+    auto_social: bool
+    facebook_discovery: str
+    discovery_at: datetime | None
 
 
 def _run_out(r: MonitoringRun) -> RunOut:
@@ -101,7 +108,9 @@ def _out(p: MonitoringProject, brand_name: str, last: MonitoringRun | None) -> P
                       status=p.status, frequency_minutes=p.frequency_minutes,
                       include_competitors=p.include_competitors, languages=list(p.languages),
                       next_run_at=p.next_run_at, last_run_at=p.last_run_at,
-                      last_run=_run_out(last) if last else None, created_at=p.created_at)
+                      last_run=_run_out(last) if last else None, created_at=p.created_at,
+                      auto_social=p.auto_social, facebook_discovery=p.facebook_discovery,
+                      discovery_at=p.discovery_at)
 
 
 def _get(db: Session, ctx: AuthContext, project_id: uuid.UUID) -> tuple[MonitoringProject, str]:
@@ -159,9 +168,12 @@ def create_project(body: ProjectIn, request: Request,
         frequency_minutes=body.frequency_minutes, include_competitors=body.include_competitors,
         languages=list(dict.fromkeys(body.languages)), created_by=ctx.user_id,
         next_run_at=datetime.now(UTC) if body.status == "active" else None,
+        auto_social=body.auto_social, facebook_discovery=body.facebook_discovery,
     )
     db.add(p)
     _flush(db)
+    from app.social.auto import reconcile
+    reconcile(db, p)
     _audit(db, ctx, request, "monitoring_project.created", p)
     db.commit()
     return _out(p, brand.name, None)
@@ -193,6 +205,9 @@ def update_project(project_id: uuid.UUID, body: ProjectPatch, request: Request,
         p.next_run_at = None
     p.updated_at = datetime.now(UTC)
     _flush(db)
+    if {"auto_social", "include_competitors"} & set(changes):
+        from app.social.auto import reconcile
+        reconcile(db, p)
     _audit(db, ctx, request, "monitoring_project.updated", p, fields=sorted(changes))
     db.commit()
     return _out(p, bn, _last_runs(db, [p.id]).get(p.id))

@@ -188,6 +188,8 @@ function SourceRow({ s, projectName, canWrite }: { s: SocialSource; projectName:
         <Badge>{t(`social.kind.${s.kind}`)}</Badge>
         <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="font-medium hover:underline" dir="auto">{label}</a>
         <Badge tone={COVERAGE_TONE[s.coverage_status]}>{t(`coverage.${s.coverage_status}`)}</Badge>
+        {s.discovered_via === "auto" && <Badge tone="brand">{t("auto.badge")}</Badge>}
+        {s.discovered_via === "facebook_discovery" && <Badge tone="brand">{t("auto.discovered")}</Badge>}
         {!s.enabled && <Badge tone="neutral">{t("social.disabled")}</Badge>}
         <span className="ms-auto flex flex-wrap gap-3 text-xs">
           {canWrite && <button className="text-brand hover:underline disabled:text-ink-mute" disabled={!s.enabled || sync.isPending} onClick={() => sync.mutate()}>{t("social.syncNow")}</button>}

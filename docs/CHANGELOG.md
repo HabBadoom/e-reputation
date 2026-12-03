@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.0 — Autonomous monitoring (unreleased)
+
+### Added
+- **Automatic social searches**: the brand's first 3 terms (name, then aliases) and up to 3 competitor names become YouTube searches (region DZ) and TikTok searches and hashtags, created only for configured providers (`discovered_via = auto`, badge "auto"). Kept in step at project creation, on project changes and at every monitoring run: a new alias is picked up, a removed term disables its sources, competitors on/off follow `include_competitors`. A source the client deletes is never recreated (`auto_excluded`); one the client disables stays disabled. Project option `auto_social` (default on).
+- **Facebook Pages and groups discovery**: Google searches (Serper, country DZ, project languages, at most 8 queries) `site:facebook.com/groups "<term>"` and `site:facebook.com "<term>"` find public Pages and groups; results become suggestions with title, snippet, matching terms and hit count. Weekly at the monitoring run (after the web collection) or on demand (3 per day per project). Mode per project: `suggest` (default), `auto` (public groups added automatically, up to 3 per search — Pages always wait for the client because a Page address cannot be told from a personal profile's) or `off`. Reserved paths, posts, `profile.php` and non-Facebook links are rejected.
+- **Coverage page** (`/coverage`): per channel (web, RSS, Facebook, YouTube, TikTok, LinkedIn, Reddit, Scanner) status (active, nothing followed, not configured, blocked by legal review), sources and automatic sources, suggestions to review, mentions over 30 days, last success; the list of what cannot be reached (Facebook search, private groups, personal profiles, Instagram, X, TikTok/LinkedIn comments, private messages); automation settings; suggestions with follow (terms / whole page) or dismiss.
+- **Setup assistant** (`/start`, linked from the dashboard): brand name with suggested spellings (rule-based accent/space variants, plus Arabic-script, Arabizi and misspellings from the AI when configured, authorised and within quota — output validated, never saved without the client's check), competitors and exclusions, languages and automation; creates brand, aliases, competitors, exclusions and project, then starts the first collection.
+- Migration 0021 (`monitoring_projects.auto_social / facebook_discovery / discovery_at / auto_excluded`, `sources.auto_term`, `source_suggestions` with RLS), endpoints `/monitoring-projects/{id}/suggestions`, `/discover`, `/coverage`, `/onboarding/variants`; settings `REPINTEL_AUTO_SOCIAL_*`, `REPINTEL_FACEBOOK_DISCOVERY_*`.
+
+### Changed
+- The monitoring run summary includes `auto_sources` and `facebook_discovery`.
+
 ## 0.11.0 — Social sources, AynPulse name, preproduction stack (2026-11-26)
 
 ### Added

@@ -55,11 +55,17 @@ Base path `/api/v1`. Interactive docs (non-production): `/api/docs`, schema `/ap
 | PATCH / DELETE | `/brands/{id}/competitors/{cid}` | `brands:write` | |
 | GET / POST | `/brands/{id}/keywords` | read / write | `{expression, kind: include\|exclude, language?}` |
 | DELETE | `/brands/{id}/keywords/{kid}` | `brands:write` | |
-| GET / POST | `/monitoring-projects` | `monitoring:read` / `monitoring:write` | `{name, brand_id, frequency_minutes, include_competitors, languages[], status}` |
+| GET / POST | `/monitoring-projects` | `monitoring:read` / `monitoring:write` | `{name, brand_id, frequency_minutes, include_competitors, languages[], status, auto_social (default true), facebook_discovery: suggest\|auto\|off}`; creating or changing `auto_social` / `include_competitors` updates the automatic social searches |
 | GET / PATCH / DELETE | `/monitoring-projects/{id}` | read / write | Pausing clears `next_run_at`; resuming schedules now |
 | POST | `/monitoring-projects/{id}/runs` | `monitoring:write` | 202, queues a manual run; 409 if one is queued/running |
 | GET | `/monitoring-projects/{id}/runs` | `monitoring:read` | Latest runs with `summary` |
 | GET | `/monitoring-projects/{id}/query-plan` | `monitoring:read` | Exact terms/exclusions a run will search |
+| GET | `/monitoring-projects/{id}/coverage` | `monitoring:read` | Per channel: status (`active`, `no_source`, `not_configured`, `blocked`), sources, automatic sources, pending suggestions, mentions 30 d, last success; `not_reachable[]` |
+| GET | `/monitoring-projects/{id}/suggestions?status=pending\|accepted\|dismissed` | `sources:read` | Facebook Pages/groups found by discovery, most hits first |
+| POST | `/monitoring-projects/{id}/suggestions/{sid}/accept` | `sources:write` | `{match_mode: terms\|brand}` → creates (or links) the social source; 409 `already_decided`; active subscription required |
+| POST | `/monitoring-projects/{id}/suggestions/{sid}/dismiss` | `sources:write` | 409 `already_decided` |
+| POST | `/monitoring-projects/{id}/discover` | `sources:write` | Facebook discovery now + automatic searches update; returns `{status, queries, results, new, seen_again, auto_added[], reason, auto_sources_created}`; 3 per day per project |
+| POST | `/onboarding/variants` | `brands:write` | `{name, context: brand\|competitor\|product}` → `{variants: [{alias, script, kind, origin: rules\|ai}], ai: used\|not_configured\|not_authorized\|quota_reached\|error}`; nothing saved; AI usage metered; 30 per hour |
 | GET | `/mentions` | `mentions:read` | Filters: `brand_id, project_id, entity_type, verification, domain, since, until, q, include_reposts, sentiment, language, about_target`; each item has an `analysis` block |
 | GET | `/mentions/{id}` | `mentions:read` | Full provenance (canonical URL, connector, provider fields, source) |
 | GET | `/mentions/export.csv` | `mentions:read` | Same filters, max 5,000 rows, formula-neutralised |

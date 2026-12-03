@@ -58,6 +58,10 @@ All backend settings use the `REPINTEL_` prefix (`app/core/config.py`).
 | `REPINTEL_YOUTUBE_API_KEY` | — | Enables the YouTube Data API connector. Secret |
 | `REPINTEL_YOUTUBE_DAILY_QUOTA_UNITS` | `10000` | Google Cloud project quota shared by all organisations |
 | `REPINTEL_SOCIAL_DEFAULT_FREQUENCY_MINUTES` | `1440` | Collection frequency of social sources without their own |
+| `REPINTEL_AUTO_SOCIAL_BRAND_TERMS` / `_COMPETITORS` | `3` / `3` | Brand terms and competitor names turned into automatic YouTube/TikTok searches |
+| `REPINTEL_FACEBOOK_DISCOVERY_DAYS` | `7` | Interval of the automatic Facebook Pages/groups discovery |
+| `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` | `8` | Google queries per discovery |
+| `REPINTEL_FACEBOOK_DISCOVERY_AUTO_MAX` | `3` | Public groups followed automatically per discovery in `auto` mode |
 | `REPINTEL_SEARCH_COUNTRY` | `dz` | Serper `gl` |
 | `REPINTEL_SEARCH_RESULTS_PER_QUERY` | `20` | Serper `num` |
 | `REPINTEL_SEARCH_ENDPOINTS` | `["news","search"]` | JSON list |

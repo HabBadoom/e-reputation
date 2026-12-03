@@ -1,11 +1,10 @@
 """Social sources: pages, groups, accounts, hashtags and searches collected through Apify
 (third-party provider) or the YouTube Data API (official), per monitoring project."""
 
-import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -15,14 +14,14 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
 from app.connectors.apify import ApifyConnector
-from app.connectors.base import ConnectorError
-from app.connectors.youtube import YouTubeConnector, channel_ref
+from app.connectors.youtube import YouTubeConnector
 from app.core.config import get_settings
 from app.core.errors import AppError, Conflict, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import ConnectorPolicy, MonitoringProject, Source, SourceSync
 from app.db.session import get_db
 from app.modules.audit.service import record
+from app.social.sources import QUERY_KINDS, normalize
 from app.social.sync import PLAN_KEY, SOCIAL_KINDS, YOUTUBE_KINDS, metric_of, platform_of
 
 router = APIRouter(tags=["social"])
@@ -30,8 +29,6 @@ router = APIRouter(tags=["social"])
 Kind = Literal["facebook_page", "facebook_group", "tiktok_profile", "tiktok_hashtag",
                "tiktok_search", "linkedin_company", "reddit_community", "reddit_search",
                "youtube_channel", "youtube_search"]
-QUERY_KINDS = ("tiktok_profile", "tiktok_hashtag", "tiktok_search", "reddit_community",
-               "reddit_search", "youtube_search")
 
 
 class SocialSourceIn(BaseModel):
@@ -90,6 +87,8 @@ class SocialSourceOut(BaseModel):
     last_error: str | None
     pending_comment_posts: int
     last_sync: SyncOut | None
+    discovered_via: str
+    auto_term: str | None
 
 
 class PlatformUsage(BaseModel):
@@ -112,75 +111,6 @@ class SocialOverview(BaseModel):
     providers: list[ProviderStatus]
 
 
-# ------------------------------------------------------------------------- validation
-def _fb_url(raw: str, *, group: bool) -> str:
-    p = urlsplit(raw.strip())
-    host = (p.hostname or "").lower()
-    if p.scheme not in ("http", "https") or not (host == "facebook.com"
-                                                  or host.endswith(".facebook.com")):
-        raise AppError("Enter a facebook.com address", code="invalid_url", status_code=422)
-    path = p.path.rstrip("/")
-    if group != path.startswith("/groups/") or path in ("", "/groups"):
-        raise AppError("Enter the address of a public group (facebook.com/groups/…)" if group
-                       else "Enter the address of a public Page (not a group)",
-                       code="invalid_url", status_code=422)
-    if "/posts/" in path or "/permalink" in path:
-        raise AppError("Enter the Page or group address, not a post", code="invalid_url",
-                       status_code=422)
-    return f"https://www.facebook.com{path}/"
-
-
-def _clean_query(q: str, kind: str) -> str:
-    q = " ".join(q.split())
-    if kind == "tiktok_profile":
-        q = q.lstrip("@")
-        if not re.fullmatch(r"[\w.]{2,24}", q):
-            raise AppError("Enter a TikTok username, e.g. @ooredoo_dz", code="invalid_query",
-                           status_code=422)
-    elif kind == "tiktok_hashtag":
-        q = q.lstrip("#")
-        if not re.fullmatch(r"[\w؀-ۿ]{2,100}", q):
-            raise AppError("Enter one hashtag, without spaces", code="invalid_query",
-                           status_code=422)
-    elif kind == "reddit_community":
-        q = q.removeprefix("r/").removeprefix("/r/")
-        if not re.fullmatch(r"\w{2,21}", q):
-            raise AppError("Enter a subreddit name, e.g. algeria", code="invalid_query",
-                           status_code=422)
-    elif len(q) < 2:
-        raise AppError("Enter a search query", code="invalid_query", status_code=422)
-    return q
-
-
-def normalize(kind: str, url: str, query: str) -> tuple[str, str]:
-    """(url, query) to store; the URL is the real page of what is followed."""
-    if kind in ("facebook_page", "facebook_group"):
-        return _fb_url(url, group=kind == "facebook_group"), ""
-    if kind == "linkedin_company":
-        p = urlsplit(url.strip())
-        m = re.match(r"^/(company|school|showcase)/([^/]+)", p.path or "")
-        if not ((p.hostname or "").endswith("linkedin.com") and m):
-            raise AppError("Enter a company page address (linkedin.com/company/…)",
-                           code="invalid_url", status_code=422)
-        return f"https://www.linkedin.com/{m.group(1)}/{m.group(2)}/", ""
-    if kind == "youtube_channel":
-        try:
-            ref = channel_ref(url)
-        except ConnectorError as e:
-            raise AppError(str(e).split(": ", 1)[-1], code="invalid_url", status_code=422) from e
-        return ("https://www.youtube.com/" + (f"channel/{ref['id']}" if "id" in ref
-                                              else ref["forHandle"])), ""
-    q = _clean_query(query or url, kind)
-    return {
-        "tiktok_profile": f"https://www.tiktok.com/@{q}",
-        "tiktok_hashtag": f"https://www.tiktok.com/tag/{quote(q)}",
-        "tiktok_search": f"https://www.tiktok.com/search?q={quote(q)}",
-        "reddit_community": f"https://www.reddit.com/r/{q}/",
-        "reddit_search": f"https://www.reddit.com/search/?q={quote(q)}",
-        "youtube_search": f"https://www.youtube.com/results?search_query={quote(q)}",
-    }[kind], q
-
-
 # ------------------------------------------------------------------------------ output
 def _sync_out(s: SourceSync) -> SyncOut:
     return SyncOut.model_validate(s, from_attributes=True)
@@ -198,7 +128,8 @@ def _out(db: Session, s: Source) -> SocialSourceOut:
         mentions_count=s.mentions_count, last_synced_at=s.last_synced_at,
         next_sync_at=s.next_sync_at, last_error=s.last_error,
         pending_comment_posts=len((s.sync_state or {}).get("pending_comments") or []),
-        last_sync=_sync_out(last) if last else None)
+        last_sync=_sync_out(last) if last else None, discovered_via=s.discovered_via,
+        auto_term=s.auto_term)
 
 
 def _get(db: Session, ctx: AuthContext, source_id: uuid.UUID) -> Source:
@@ -292,6 +223,8 @@ def update_social(source_id: uuid.UUID, body: SocialSourcePatch, request: Reques
         ensure_frequency(db, ctx.tenant_id, changes["frequency_minutes"])
     for k, v in changes.items():
         setattr(src, k, v.strip() if isinstance(v, str) else v)
+    if "enabled" in changes and (src.sync_state or {}).get("auto_disabled"):
+        src.sync_state = {k: v for k, v in src.sync_state.items() if k != "auto_disabled"}
     if changes.get("enabled") is True and src.next_sync_at is None:
         src.next_sync_at = datetime.now(UTC)
     src.updated_at = datetime.now(UTC)
@@ -307,6 +240,11 @@ def delete_social(source_id: uuid.UUID, request: Request,
                   ctx: AuthContext = Depends(require("sources:write")),
                   db: Session = Depends(get_db)) -> Response:
     src = _get(db, ctx, source_id)
+    if src.auto_term is not None:           # not recreated by the automatic searches
+        from app.social.auto import remember_deleted
+        project = db.get(MonitoringProject, src.project_id)
+        if project is not None:
+            remember_deleted(project, src)
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
            action="social_source.deleted", target_type="source", target_id=src.id,
            meta={"kind": src.kind, "url": src.url}, request=request)

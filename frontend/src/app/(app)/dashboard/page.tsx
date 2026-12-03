@@ -80,7 +80,10 @@ export default function DashboardPage() {
       {d.brands_total === 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-brand/30 bg-brand-tint px-5 py-4">
           <p className="text-sm text-brand-strong">{t("dash.getStarted")}</p>
-          {canWrite && <Link href="/brands"><Button>{t("brands.new")}</Button></Link>}
+          {canWrite && <span className="flex gap-2">
+            <Link href="/start"><Button>{t("start.cta")}</Button></Link>
+            <Link href="/brands"><Button variant="ghost">{t("brands.new")}</Button></Link>
+          </span>}
         </div>
       )}
       {canMentions && d.brands_total > 0 && <IntelTiles />}

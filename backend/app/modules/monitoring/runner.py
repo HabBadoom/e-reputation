@@ -41,6 +41,7 @@ def execute_run(db: Session, job: Job) -> None:
     elif brand is None or brand.status != "active":
         run.status, run.summary = "skipped", {"reason": "brand_not_active"}
     else:
+        from app.social.auto import on_run
         try:
             with db.begin_nested():   # a crash rolls back partial writes, keeps the run row
                 run.status, run.summary = collect_for_project(db, project, run)
@@ -49,6 +50,9 @@ def execute_run(db: Session, job: Job) -> None:
             run.status = "failed"
             run.error = f"{type(e).__name__}: internal error during collection"
             run.summary = {"reason": "internal_error"}
+        # After the web collection: automatic social searches, weekly Facebook discovery.
+        # Never raises; its outcome is added to the run summary.
+        run.summary = {**(run.summary or {}), **on_run(db, project)}
     run.finished_at = datetime.now(UTC)
     project.last_run_at = run.finished_at
     if run.status == "completed":
