@@ -341,7 +341,7 @@ def test_instagram_account_posts_and_comments(make_user, apify):  # noqa: F811
     ]
     api = make_user()
     b = _brand(api, aliases=())
-    p = _project(api, b["id"])
+    p = _project(api, b["id"], status="active")
     no_automation(api, p["id"])
     for bad in ("https://www.instagram.com/p/Cabc/", "https://evil.example/djezzy", "@a b"):
         assert api.post(f"{S(api)}/social-sources", json={
