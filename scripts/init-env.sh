@@ -4,7 +4,10 @@
 # Serper…) are left for you to paste. Refuses to overwrite an existing file.
 #
 #   scripts/init-env.sh <app domain> <scanner domain> <version> [staging|production]
-#   e.g. scripts/init-env.sh preprod.aynpulse.com scanner-preprod.aynpulse.com 0.11.0 staging
+#   e.g. scripts/init-env.sh preprod.aynpulse.com scanner-preprod.aynpulse.com 0.12.0 staging
+# Object storage defaults to Scaleway Paris; for another S3-compatible provider set
+# STORAGE_ENDPOINT and STORAGE_REGION, e.g. Contabo:
+#   STORAGE_ENDPOINT=https://eu2.contabo.com STORAGE_REGION=eu2 scripts/init-env.sh …
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,10 +17,11 @@ case "$ENVIRONMENT" in staging|production) ;; *) echo "environment: staging or p
 [ -e .env.production ] && { echo ".env.production already exists: not touched"; exit 1; }
 
 umask 077
-python3 - "$APP_DOMAIN" "$SCANNER_DOMAIN" "$VERSION" "$ENVIRONMENT" <<'PY'
+python3 - "$APP_DOMAIN" "$SCANNER_DOMAIN" "$VERSION" "$ENVIRONMENT" \
+  "${STORAGE_ENDPOINT:-https://s3.fr-par.scw.cloud}" "${STORAGE_REGION:-fr-par}" <<'PY'
 import base64, os, re, secrets, sys
 
-app, scanner, version, env = sys.argv[1:]
+app, scanner, version, env, storage_endpoint, storage_region = sys.argv[1:]
 token = lambda: secrets.token_urlsafe(48)
 password = lambda: secrets.token_hex(24)   # no characters that need quoting in URLs
 values = {
@@ -36,8 +40,8 @@ values = {
     "REPINTEL_EMAIL_FROM_ADDRESS": "no-reply@" + app.split(".", 1)[-1] if "." in app else "",
     "REPINTEL_CRAWLER_USER_AGENT": f"AynPulseBot/1.0 (+https://{app}/bot)",
     "REPINTEL_SCANNER_ENABLED": "true",
-    "REPINTEL_STORAGE_ENDPOINT_URL": "https://s3.fr-par.scw.cloud",
-    "REPINTEL_STORAGE_REGION": "fr-par",
+    "REPINTEL_STORAGE_ENDPOINT_URL": storage_endpoint,
+    "REPINTEL_STORAGE_REGION": storage_region,
     "REPINTEL_SCANNER_BROWSER_ENABLED": "true",
 }
 out = []
