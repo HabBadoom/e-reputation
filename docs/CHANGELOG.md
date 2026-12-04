@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.0 — Autonomous monitoring, Instagram, one search (unreleased)
+## 0.12.0 — Autonomous monitoring, Instagram, one search (2026-12-04)
 
 ### Added
 - **Automatic social searches**: the brand's first 3 terms (name, then aliases) and up to 3 competitor names become YouTube searches (region DZ), TikTok searches and hashtags and Instagram hashtags, created only for configured providers (`discovered_via = auto`). Kept in step at project creation, when competitors are switched on/off, when the platform changes the automation and at every monitoring run; a source deleted from the console is never recreated, one disabled by an agent stays disabled.

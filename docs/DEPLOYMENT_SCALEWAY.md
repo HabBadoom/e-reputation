@@ -43,8 +43,8 @@ ssh root@<IP>
 apt update && apt -y full-upgrade && apt -y install unattended-upgrades git
 curl -fsSL https://get.docker.com | sh
 git clone https://github.com/HabBadoom/e-reputation.git /srv/repintel
-cd /srv/repintel && git checkout v0.11.0
-scripts/init-env.sh preprod.aynpulse.com scanner-preprod.aynpulse.com 0.11.0 staging
+cd /srv/repintel && git checkout v0.12.0     # or the release commit if the tag is not pushed yet
+scripts/init-env.sh preprod.aynpulse.com scanner-preprod.aynpulse.com 0.12.0 staging
 nano .env.production      # provider keys, bucket, ACME_EMAIL, models (listed by the script)
 ```
 
