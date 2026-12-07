@@ -7,7 +7,7 @@
 #   e.g. scripts/init-env.sh preprod.aynpulse.com scanner-preprod.aynpulse.com 0.12.0 staging
 # Object storage defaults to Scaleway Paris; for another S3-compatible provider set
 # STORAGE_ENDPOINT and STORAGE_REGION, e.g. Contabo:
-#   STORAGE_ENDPOINT=https://eu2.contabo.com STORAGE_REGION=eu2 scripts/init-env.sh …
+#   STORAGE_ENDPOINT=https://eu2.contabostorage.com STORAGE_REGION=us-east-1 scripts/init-env.sh …
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
