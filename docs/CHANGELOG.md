@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 — Influence, topics & audience tab (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P7: the **Influence, topics & audience** tab (`GET /api/v1/analytics/audience`). It shows:
