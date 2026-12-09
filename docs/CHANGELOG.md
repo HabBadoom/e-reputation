@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 — Crisis & real time tab (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P5: the **Crisis & real time** tab (`GET /api/v1/analytics/crisis`), refreshed every minute. It shows:
