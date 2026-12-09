@@ -466,6 +466,124 @@ def sentiment_tab(ctx: AuthContext = Depends(require("mentions:read")),
         topics_shown=len(top), topics_total=len([k for k in topic_counts if k]))
 
 
+# --- tab 3: competition ---------------------------------------------------------------------
+
+RIVALS: tuple[af.EntityType, ...] = ("brand", "competitor")    # products apart: like for like
+
+
+class EntityRow(BaseModel):
+    entity: str
+    is_brand: bool
+    volume: int
+    engagement: int
+    sov_volume: float
+    sov_engagement: float
+    positive: int
+    neutral: int
+    negative: int
+    other: int
+    analysed: int
+    nss: float | None
+
+
+class SovBucket(BaseModel):
+    t: datetime
+    counts: dict[str, int]
+    shares: dict[str, float]
+
+
+class TopicCompared(BaseModel):
+    topic: str
+    counts: dict[str, int]
+    shares: dict[str, float | None]     # of each entity's mentions
+
+
+class CompetitionTab(BaseModel):
+    period: PeriodOut
+    available: bool
+    reason: str | None = None
+    brand: str | None = None
+    entities: list[EntityRow] = []
+    timeline: list[SovBucket] = []
+    medians: dict[str, float | None] = {}
+    topics: list[TopicCompared] = []
+
+
+def _median(values: list[float]) -> float | None:
+    v = sorted(values)
+    if not v:
+        return None
+    mid = len(v) // 2
+    return float(v[mid]) if len(v) % 2 else (v[mid - 1] + v[mid]) / 2
+
+
+@router.get("/competition", response_model=CompetitionTab)
+def competition_tab(ctx: AuthContext = Depends(require("mentions:read")),
+                    db: Session = Depends(get_db), p: Params = Depends()) -> CompetitionTab:
+    f0 = _resolve(db, ctx, p)
+    f = af.AnalyticsFilters(**{**f0.__dict__, "entity_types": RIVALS})
+    ps, pe = mx.previous_period(f.start, f.end)
+    unit = mx.granularity(f.start, f.end)
+    period = PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
+                       granularity=unit, timezone=get_settings().analytics_timezone)
+    brand = _brand(db, ctx, f)
+    if brand is None:
+        return CompetitionTab(period=period, available=False, reason="choose_brand")
+    sql, params = af.where(f)
+    rows = db.execute(text(f"""
+        SELECT m.entity_name AS e, bool_or(m.entity_type = 'brand') AS is_brand,
+               count(*) AS volume, coalesce(sum({af.ENGAGEMENT}), 0) AS engagement
+        {sql} GROUP BY 1"""), params).all()
+    if not rows:
+        return CompetitionTab(period=period, available=True, brand=brand.name)
+    sent: dict[str, dict[str, int]] = {}
+    for e, s, n in af.cross(db, f, ["entity", "sentiment"]):
+        sent.setdefault(e, {})[s] = int(n)
+    sov_v = mx.share_of_voice({r.e: int(r.volume) for r in rows})
+    sov_e = mx.share_of_voice({r.e: int(r.engagement) for r in rows})
+    m = get_settings().reputation_min_sample
+    entities = []
+    for r in rows:
+        c = {k: sent.get(r.e, {}).get(k, 0) for k in SENTIMENTS}
+        entities.append(EntityRow(
+            entity=r.e, is_brand=bool(r.is_brand), volume=int(r.volume),
+            engagement=int(r.engagement), sov_volume=sov_v[r.e], sov_engagement=sov_e[r.e],
+            positive=c["positive"], neutral=c["neutral"], negative=c["negative"],
+            other=c["mixed"] + c["uncertain"] + c["unanalysed"], analysed=mx.analysed(c),
+            nss=mx.nss(c["positive"], c["negative"], mx.analysed(c), m)))
+    entities.sort(key=lambda x: (not x.is_brand, -x.volume))
+    names = [x.entity for x in entities]
+
+    buckets = _timeline(db, f, unit)
+    cells: dict[tuple, dict[str, int]] = {}
+    dims = ["day", "hour", "entity"] if unit == "hour" else ["day", "entity"]
+    for row in af.cross(db, f, dims):
+        *key, e, n = row
+        cells.setdefault(tuple(key), {})[e] = int(n)
+    timeline = []
+    for b in buckets:
+        key = (b.t.date(), b.t.hour) if unit == "hour" else (b.t.date(),)
+        c = {e: cells.get(key, {}).get(e, 0) for e in names}
+        timeline.append(SovBucket(t=b.t, counts=c, shares=mx.share_of_voice(c)))
+
+    tc: dict[str, dict[str, int]] = {}
+    for topic, e, n in af.cross(db, f, ["topic", "entity"]):
+        if topic:
+            tc.setdefault(topic, {})[e] = int(n)
+    top = sorted(tc, key=lambda k: -sum(tc[k].values()))[:TOP_TOPICS]
+    vol = {x.entity: x.volume for x in entities}
+    topics = [TopicCompared(
+        topic=k, counts={e: tc[k].get(e, 0) for e in names},
+        shares={e: round(tc[k].get(e, 0) / vol[e], 4) if vol[e] else None for e in names})
+        for k in top]
+    with_nss = [x for x in entities if x.nss is not None]
+    return CompetitionTab(
+        period=period, available=True, brand=brand.name, entities=entities, timeline=timeline,
+        medians={"volume": _median([float(x.volume) for x in with_nss]),
+                 "nss": _median([x.nss for x in with_nss if x.nss is not None])},
+        topics=topics)
+
+
 @router.get("/drilldown", response_model=DrilldownPage)
 def drilldown(ctx: AuthContext = Depends(require("mentions:read")),
               db: Session = Depends(get_db), p: Params = Depends(),

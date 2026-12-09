@@ -17,6 +17,9 @@ export interface Drilldown {
   day?: string;          // YYYY-MM-DD in the analytics timezone
   hour?: number;         // 0-23
   weekday?: number;      // 1 = Monday … 7 = Sunday
+  /** Not a point filter: the entity types the chart counted (the Competition tab compares the
+   *  brand with its competitors), sent as the page-level `entity_type` parameter. */
+  entity_types?: ("brand" | "product" | "competitor")[];
 }
 
 export type DrillKey = keyof Drilldown;
@@ -30,6 +33,7 @@ export function drillQuery(d: Drilldown): URLSearchParams {
     const v = d[k];
     if (v !== undefined && v !== null && v !== "") p.set(`d_${k}`, String(v));
   }
+  for (const e of d.entity_types ?? []) p.append("entity_type", e);
   return p;
 }
 
@@ -95,4 +99,25 @@ export function sankeyDrill(item: { source?: string; target?: string; id?: strin
   };
   const d = item.source && item.target ? { ...one(item.source), ...one(item.target) } : one(item.id);
   return isEmpty(d) ? null : d;
+}
+
+// --- per chart (tab 3) ---------------------------------------------------------------------
+
+const RIVALS: Drilldown["entity_types"] = ["brand", "competitor"];
+
+/** #11 share of voice, #13 positioning matrix: one brand or competitor. */
+export function entityDrill(entity: string): Drilldown {
+  return { entity, entity_types: RIVALS };
+}
+/** #12 share of voice over time: an entity in one bucket. */
+export function entityTimeDrill(entity: string, b: Pick<Bucket, "t">, granularity: "hour" | "day"): Drilldown {
+  return { ...timelineDrill(b, granularity), entity, entity_types: RIVALS };
+}
+/** #14 sentiment by competitor. */
+export function entitySentimentDrill(entity: string, sentiment: string): Drilldown {
+  return { entity, sentiment, entity_types: RIVALS };
+}
+/** #15 topics compared. */
+export function entityTopicDrill(entity: string, topic: string): Drilldown {
+  return { entity, topic, entity_types: RIVALS };
 }

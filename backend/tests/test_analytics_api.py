@@ -151,3 +151,41 @@ def test_sentiment_tab_numbers_and_drilldowns(api):
     for (src, dst), v in links.items():
         a, b = src.split(":", 1), dst.split(":", 1)
         assert total(**{f"d_{a[0]}": a[1], f"d_{b[0]}": b[1]}) == v, (src, dst)
+
+
+def test_competition_tab_numbers_and_drilldowns(api, make_user):
+    C = "/api/v1/analytics/competition"
+    x = _get(api, C, period="7d")
+    assert x["available"] and x["brand"] == "Djezzy"
+    e = {r["entity"]: r for r in x["entities"]}
+    assert set(e) == {"Djezzy", "Ooredoo"}                 # products are not compared
+    assert x["entities"][0]["entity"] == "Djezzy" and e["Djezzy"]["is_brand"]
+    assert e["Djezzy"]["volume"] == 6 and e["Ooredoo"]["volume"] == 1
+    assert round(sum(r["sov_volume"] for r in x["entities"]), 6) == 100.0
+    assert e["Djezzy"]["sov_engagement"] == 100.0
+    assert (e["Djezzy"]["positive"], e["Djezzy"]["neutral"], e["Djezzy"]["negative"],
+            e["Djezzy"]["other"]) == (2, 1, 1, 2)
+    assert e["Djezzy"]["nss"] is None                       # 5 analysed < 10
+    assert sum(b["counts"]["Djezzy"] for b in x["timeline"]) == 6
+    for b in x["timeline"]:
+        if sum(b["counts"].values()):
+            assert round(sum(b["shares"].values()), 6) == 100.0
+    t = {r["topic"]: r for r in x["topics"]}
+    assert t["prix"]["counts"] == {"Djezzy": 2, "Ooredoo": 1}
+    assert t["prix"]["shares"]["Ooredoo"] == 1.0
+
+    def total(**point):
+        return _get(api, D, period="7d", entity_type=["brand", "competitor"], **point)["total"]
+
+    for r in x["entities"]:
+        assert total(d_entity=r["entity"]) == r["volume"]
+        for s in ("positive", "neutral", "negative"):
+            assert total(d_entity=r["entity"], d_sentiment=s) == r[s]
+    for r in x["topics"]:
+        for ent, n in r["counts"].items():
+            assert total(d_entity=ent, d_topic=r["topic"]) == n
+    for b in x["timeline"]:
+        for ent, n in b["counts"].items():
+            if n:
+                assert total(d_entity=ent, d_day=b["t"][:10]) == n
+    assert _get(make_user(), C, period="7d")["reason"] == "choose_brand"

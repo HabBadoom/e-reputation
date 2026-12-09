@@ -75,3 +75,18 @@ export interface SentimentTab {
   topics_shown: number;
   topics_total: number;
 }
+
+export interface EntityRow {
+  entity: string; is_brand: boolean; volume: number; engagement: number; sov_volume: number; sov_engagement: number;
+  positive: number; neutral: number; negative: number; other: number; analysed: number; nss: number | null;
+}
+export interface CompetitionTab {
+  period: Executive["period"];
+  available: boolean;
+  reason: Reason | null;
+  brand: string | null;
+  entities: EntityRow[];
+  timeline: { t: string; counts: Record<string, number>; shares: Record<string, number> }[];
+  medians: { volume?: number | null; nss?: number | null };
+  topics: { topic: string; counts: Record<string, number>; shares: Record<string, number | null> }[];
+}

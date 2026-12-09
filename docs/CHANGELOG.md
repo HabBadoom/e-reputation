@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Reporting & Analytics, phase P4: the **Competition** tab (`GET /api/v1/analytics/competition`) compares the brand with its followed competitors, products apart. It shows:
+  - Share of Voice by volume or engagement, with a clickable legend;
+  - Share of Voice over time;
+  - a positioning matrix (volume × NSS, bubble = engagement, median lines and four named quadrants; brands below the minimum sample are listed, not placed);
+  - sentiment by competitor;
+  - topics compared (share of each brand's mentions).
+
+  Each point opens exactly its mentions (tested); the drill-down sends `entity_type` brand + competitor.
+
 ## 0.14.0 — Sentiment & emotions tab (2026-12-09)
 
 ### Added

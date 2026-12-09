@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  channelSentimentDrill, drillQuery, emotionDrill, growthDrill, intentDrill, isEmpty, sankeyDrill, sentimentDrill,
+  channelSentimentDrill, entityDrill, entitySentimentDrill, entityTimeDrill, entityTopicDrill, drillQuery, emotionDrill, growthDrill, intentDrill, isEmpty, sankeyDrill, sentimentDrill,
   timelineDrill, timelineSentimentDrill, withoutKey,
 } from "./drilldown";
 
@@ -43,5 +43,18 @@ describe("drill-down contract, tab 2", () => {
       .toEqual({ topic: "prix: hausse", sentiment: "negative" });
     expect(sankeyDrill({ source: "channel:web", target: "topic:prix" })).toEqual({ channel: "web", topic: "prix" });
     expect(sankeyDrill({ id: "nothing" })).toBeNull();
+  });
+});
+
+describe("drill-down contract, tab 3", () => {
+  it("competition charts count the brand and its competitors", () => {
+    const q = drillQuery(entityDrill("Ooredoo"));
+    expect(q.get("d_entity")).toBe("Ooredoo");
+    expect(q.getAll("entity_type")).toEqual(["brand", "competitor"]);
+    expect(entityTimeDrill("Djezzy", { t: "2026-12-08T09:00:00+01:00" }, "hour"))
+      .toEqual({ day: "2026-12-08", hour: 9, entity: "Djezzy", entity_types: ["brand", "competitor"] });
+    expect(entitySentimentDrill("Mobilis", "negative").sentiment).toBe("negative");
+    expect(entityTopicDrill("Mobilis", "prix").topic).toBe("prix");
+    expect(isEmpty(withoutKey(entityDrill("x"), "entity"))).toBe(true);
   });
 });

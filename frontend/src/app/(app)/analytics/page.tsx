@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
+import { CompetitionTab } from "@/components/analytics/CompetitionTab";
 import { DrilldownDrawer } from "@/components/analytics/DrilldownDrawer";
 import { ExecutiveTab } from "@/components/analytics/ExecutiveTab";
 import { FilterBar } from "@/components/analytics/FilterBar";
@@ -64,6 +65,7 @@ function Analytics() {
       <div id="analytics-panel" role="tabpanel" aria-labelledby={`tab-${filters.tab}`} aria-live="polite">
         {filters.tab === "executive" ? <ExecutiveTab filters={filters} onDrill={onDrill} />
           : filters.tab === "sentiment" ? <SentimentTab filters={filters} onDrill={onDrill} />
+          : filters.tab === "competition" ? <CompetitionTab filters={filters} onDrill={onDrill} />
           : <div className="card p-8 text-center text-sm text-ink-mute">{t("an.comingSoon")}</div>}
       </div>
 

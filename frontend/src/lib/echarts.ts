@@ -1,6 +1,6 @@
 // The only place ECharts is imported: tree-shaken registration (only the charts and
 // components used) and the AynPulse theme. Loaded on demand by components/analytics/EChart.
-import { BarChart, GaugeChart, LineChart, PieChart, SankeyChart } from "echarts/charts";
+import { BarChart, GaugeChart, LineChart, PieChart, SankeyChart, ScatterChart } from "echarts/charts";
 import {
   AriaComponent, GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent,
 } from "echarts/components";
@@ -8,7 +8,7 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 
 echarts.use([
-  BarChart, GaugeChart, LineChart, PieChart, SankeyChart,
+  BarChart, GaugeChart, LineChart, PieChart, SankeyChart, ScatterChart,
   AriaComponent, GraphicComponent, GridComponent, LegendComponent, MarkLineComponent, TooltipComponent,
   CanvasRenderer,
 ]);

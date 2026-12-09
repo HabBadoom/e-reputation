@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 to P3 done**: framing, API, interface foundations, Executive view tab, and Sentiment & emotions tab. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 to P4 done**: framing, API, interface foundations, and the Executive view, Sentiment & emotions, and Competition tabs. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -98,6 +98,14 @@ Implemented in P1: `GET /api/v1/analytics/executive` and `GET /api/v1/analytics/
 - `sankey_nodes` and `sankey_links`: channel → topic → sentiment, on the 8 most frequent topics. A mention with several topics flows into each of them; links into mixed or uncertain are not drawn.
 - `topics_shown`, `topics_total`.
 
+`competition` (P4) compares the brand with its followed competitors. Products are left out (like for like), and a brand must be resolvable (`reason: choose_brand` otherwise). It returns:
+- `entities`: volume, engagement, Share of Voice by volume and by engagement, sentiments, analysed, NSS.
+- `timeline`: per bucket, counts and shares per entity.
+- `medians`: volume and NSS of the entities that have an NSS; they draw the quadrant lines.
+- `topics`: the 8 most frequent topics, with counts and share of each entity's mentions.
+
+A Competition drill-down carries `entity_type=brand&entity_type=competitor`, so it counts the same mentions as the chart.
+
 Specification for the other tabs:
 
 All endpoints require `mentions:read` and are tenant-scoped.
@@ -158,7 +166,7 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | P1 | API of tab 1 and drill-down | done |
 | P2 | Frontend foundations (ECharts, URL filters, cards, drawer) and tab 1 | done |
 | P3 | Tab 2: sentiment, emotions, intents | done |
-| P4 | Tab 3: competition | |
+| P4 | Tab 3: competition | done |
 | P5 | Tab 4: crisis and real time | |
 | P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | |
 | P7 | Tab 5: influence, topics, audience | |
