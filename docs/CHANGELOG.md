@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.1 — Readable analytics charts (2026-12-09)
 
 ### Fixed
 - Analytics charts: ECharts now draws text with the page's real font. Measuring with a different font made legends overlap.
