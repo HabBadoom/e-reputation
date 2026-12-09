@@ -45,6 +45,20 @@ SOURCE = f"CASE WHEN {_SOCIAL} THEN coalesce(m.author_external_id, m.author_url,
          "ELSE m.domain END"
 INTENTS = "coalesce(a.corrected_intents, a.intents, '{}')"
 
+
+def _n(key: str) -> str:
+    return f"(m.engagement->>'{key}')::numeric"
+
+
+# Engagement as metrics.engagement() counts it: reactions (or likes, or score) + comments (or
+# replies) + shares; NULL when the source reports none of them (unknown, not zero).
+ENGAGEMENT = (
+    "CASE WHEN m.engagement ?| array['reactions','likes','score','comments','replies','shares']"
+    f" THEN (coalesce({_n('reactions')}, {_n('likes')}, {_n('score')}, 0)"
+    f" + coalesce({_n('comments')}, {_n('replies')}, 0) + coalesce({_n('shares')}, 0))::bigint"
+    " END")
+VIEWS = _n("views")
+
 Dimension = Literal["channel", "sentiment", "language", "entity", "entity_type", "content",
                     "source", "day", "hour", "weekday", "emotion", "topic", "intent"]
 # key → (SQL expression, is an array)
@@ -201,11 +215,8 @@ def mention_ids(db: Session, f: AnalyticsFilters, d: Drilldown | None = None, *,
     """The drill-down page: ids of the matching mentions, newest (or most engaging) first.
     The caller loads them and shows them through `client_view`."""
     sql, params = where(f, d)
-    engagement = ("coalesce((m.engagement->>'reactions')::bigint, (m.engagement->>'likes')"
-                  "::bigint, (m.engagement->>'score')::bigint, 0) + coalesce((m.engagement"
-                  "->>'comments')::bigint, (m.engagement->>'replies')::bigint, 0) + "
-                  "coalesce((m.engagement->>'shares')::bigint, 0)")
-    order = f"{engagement} DESC, {TIME} DESC" if sort == "engagement" else f"{TIME} DESC"
+    order = f"coalesce({ENGAGEMENT}, 0) DESC, {TIME} DESC" if sort == "engagement" \
+        else f"{TIME} DESC"
     params.update(limit=limit, offset=offset)
     rows = db.execute(text(f"SELECT m.id {sql} ORDER BY {order}, m.id "
                            "LIMIT :limit OFFSET :offset"), params)

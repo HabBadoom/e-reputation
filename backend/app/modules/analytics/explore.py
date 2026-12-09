@@ -1,0 +1,358 @@
+"""Reporting & Analytics API (docs/analytics.md): one endpoint per tab and a drill-down that
+lists exactly the mentions a chart point counts. Every query goes through
+`app.analytics.filters`, the shared filter layer; formulas live in `app.analytics.metrics`.
+"""
+
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.analytics import filters as af
+from app.analytics import metrics as mx
+from app.api.deps import AuthContext, require
+from app.core.config import get_settings
+from app.core.errors import AppError, NotFound
+from app.db.models import Brand, CrisisEvent, Mention, MentionAnalysis
+from app.db.session import get_db
+from app.modules.mentions.router import MentionOut, _out
+
+router = APIRouter(prefix="/analytics", tags=["analytics"])
+
+Period = Literal["24h", "7d", "30d", "90d"]
+PERIODS = {"24h": timedelta(hours=24), "7d": timedelta(days=7), "30d": timedelta(days=30),
+           "90d": timedelta(days=90)}
+MAX_SPAN = timedelta(days=366)
+SENTIMENTS = ("positive", "negative", "neutral", "mixed", "uncertain", "unanalysed")
+
+
+# --- query parameters -----------------------------------------------------------------------
+
+
+class Params:
+    """Global filters of the page, as query parameters (lists repeat the key)."""
+
+    def __init__(self, period: Period | None = "30d", start: datetime | None = None,
+                 end: datetime | None = None, brand_id: uuid.UUID | None = None,
+                 project_id: uuid.UUID | None = None,
+                 entity_type: list[Literal["brand", "product", "competitor"]] = Query(
+                     default=[]),
+                 entity: list[str] = Query(default=[], max_length=20),
+                 channel: list[str] = Query(default=[], max_length=20),
+                 sentiment: list[str] = Query(default=[], max_length=6),
+                 language: list[str] = Query(default=[], max_length=10),
+                 content: list[Literal["post", "comment", "article"]] = Query(default=[]),
+                 emotion: list[str] = Query(default=[], max_length=20),
+                 topic: list[str] = Query(default=[], max_length=20),
+                 intent: list[str] = Query(default=[], max_length=20)) -> None:
+        self.period, self.start, self.end = period, start, end
+        self.brand_id, self.project_id = brand_id, project_id
+        self.entity_type = tuple(entity_type)
+        self.lists = {"entities": entity, "channels": channel, "sentiments": sentiment,
+                      "languages": language, "contents": content, "emotions": emotion,
+                      "topics": topic, "intents": intent}
+
+
+class PointParams:
+    """The clicked point's filter (`d_*`), combined with the global filters."""
+
+    def __init__(self, d_channel: list[str] = Query(default=[], max_length=20),
+                 d_sentiment: list[str] = Query(default=[], max_length=6),
+                 d_language: list[str] = Query(default=[], max_length=10),
+                 d_content: list[str] = Query(default=[], max_length=3),
+                 d_emotion: list[str] = Query(default=[], max_length=20),
+                 d_topic: list[str] = Query(default=[], max_length=20),
+                 d_intent: list[str] = Query(default=[], max_length=20),
+                 d_entity: str | None = Query(default=None, max_length=200),
+                 d_entity_type: Literal["brand", "product", "competitor"] | None = None,
+                 d_source: str | None = Query(default=None, max_length=500),
+                 d_day: date | None = None,
+                 d_hour: int | None = Query(default=None, ge=0, le=23),
+                 d_weekday: int | None = Query(default=None, ge=1, le=7)) -> None:
+        self.value = af.Drilldown(
+            channels=tuple(d_channel), sentiments=tuple(d_sentiment),
+            languages=tuple(d_language), contents=tuple(d_content),
+            emotions=tuple(d_emotion), topics=tuple(d_topic), intents=tuple(d_intent),
+            entity=d_entity, entity_type=d_entity_type, source=d_source, day=d_day,
+            hour=d_hour, weekday=d_weekday)
+
+
+def _resolve(db: Session, ctx: AuthContext, p: Params) -> af.AnalyticsFilters:
+    if p.brand_id and db.scalar(select(Brand.id).where(
+            Brand.id == p.brand_id, Brand.tenant_id == ctx.tenant_id)) is None:
+        raise NotFound("Brand not found")
+    if p.start or p.end:
+        if not (p.start and p.end):
+            raise AppError("start and end go together", code="invalid_period")
+        tz = ZoneInfo(get_settings().analytics_timezone)
+        start, end = (d if d.tzinfo else d.replace(tzinfo=tz) for d in (p.start, p.end))
+        if end <= start or end - start > MAX_SPAN:
+            raise AppError("The period must be positive and at most 366 days",
+                           code="invalid_period")
+    else:
+        # Rounded to the minute so repeated calls hit the same buckets (and cache).
+        end = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(minutes=1)
+        start = end - PERIODS[p.period or "30d"]
+    return af.AnalyticsFilters(
+        tenant_id=ctx.tenant_id, start=start, end=end, brand_id=p.brand_id,
+        project_id=p.project_id, entity_types=p.entity_type or af.OWN,
+        **{k: tuple(v) for k, v in p.lists.items()})
+
+
+# --- shapes ---------------------------------------------------------------------------------
+
+
+class PeriodOut(BaseModel):
+    start: datetime
+    end: datetime
+    previous_start: datetime
+    previous_end: datetime
+    granularity: Literal["hour", "day"]
+    timezone: str
+
+
+class Kpi(BaseModel):
+    value: float | None
+    previous: float | None
+    change: float | None                # ratio; None = undefined (previous 0) or no value
+    available: bool = True
+    reason: str | None = None           # why a value is missing: sample_too_small, …
+    sample: int | None = None
+    coverage: float | None = None       # share of mentions the value is based on
+    series: list[float | None] = []
+
+
+class Bucket(BaseModel):
+    t: datetime
+    volume: int
+    engagement: int
+
+
+class EventOut(BaseModel):
+    t: datetime
+    kind: Literal["crisis"]
+    severity: str
+    status: str
+    id: uuid.UUID
+
+
+class PresenceOut(BaseModel):
+    value: float | None
+    previous: float | None
+    available: bool
+    reason: str | None = None
+    entity: str | None = None
+    compared: list[dict[str, Any]] = []
+    weights: dict[str, float] = mx.PRESENCE_WEIGHTS
+
+
+class SentimentOut(BaseModel):
+    counts: dict[str, int]
+    total: int
+    analysed: int
+
+
+class NssOut(BaseModel):
+    value: float | None
+    previous: float | None
+    sample: int
+    previous_sample: int
+    min_sample: int
+
+
+class Step(BaseModel):
+    key: str
+    base: int
+    value: int
+    delta: int
+
+
+class Executive(BaseModel):
+    period: PeriodOut
+    kpis: dict[str, Kpi]
+    timeline: list[Bucket]
+    events: list[EventOut]
+    presence: PresenceOut
+    sentiment: SentimentOut
+    nss: NssOut
+    growth: list[Step]
+
+
+class DrilldownPage(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[MentionOut]
+
+
+# --- helpers --------------------------------------------------------------------------------
+
+
+def _totals(db: Session, f: af.AnalyticsFilters) -> dict[str, int]:
+    sql, params = af.where(f)
+    r = db.execute(text(f"""
+        SELECT count(*) AS volume,
+               coalesce(sum({af.ENGAGEMENT}), 0) AS engagement,
+               count({af.ENGAGEMENT}) AS with_engagement
+        {sql}"""), params).one()
+    return {"volume": int(r.volume), "engagement": int(r.engagement),
+            "with_engagement": int(r.with_engagement)}
+
+
+def _timeline(db: Session, f: af.AnalyticsFilters, unit: str) -> list[Bucket]:
+    """Zero-filled buckets in the analytics timezone."""
+    sql, params = af.where(f)
+    rows = db.execute(text(f"""
+        SELECT date_trunc('{unit}', {af.LOCAL}) AS b, count(*) AS volume,
+               coalesce(sum({af.ENGAGEMENT}), 0) AS engagement
+        {sql} GROUP BY 1"""), params)
+    got = {r.b: (int(r.volume), int(r.engagement)) for r in rows}
+    tz = ZoneInfo(params["tz"])
+    step = timedelta(hours=1) if unit == "hour" else timedelta(days=1)
+    local = f.start.astimezone(tz).replace(tzinfo=None, minute=0, second=0, microsecond=0)
+    if unit == "day":
+        local = local.replace(hour=0)
+    last = f.end.astimezone(tz).replace(tzinfo=None)
+    out = []
+    while local < last:
+        v, e = got.get(local, (0, 0))
+        out.append(Bucket(t=local.replace(tzinfo=tz), volume=v, engagement=e))
+        local += step
+    return out
+
+
+def _sentiment(db: Session, f: af.AnalyticsFilters) -> dict[str, int]:
+    got = af.breakdown(db, f, "sentiment")
+    return {k: got.get(k, 0) for k in SENTIMENTS}
+
+
+def _nss(counts: dict[str, int]) -> float | None:
+    return mx.nss(counts["positive"], counts["negative"], mx.analysed(counts),
+                  get_settings().reputation_min_sample)
+
+
+def _presence(db: Session, f: af.AnalyticsFilters, brand_name: str | None
+              ) -> tuple[dict[str, float | None], list[dict[str, Any]]]:
+    """Presence of the brand and of its followed competitors (entity types brand and
+    competitor, products apart so the comparison is like for like)."""
+    g = af.AnalyticsFilters(**{**f.__dict__, "entity_types": ("brand", "competitor")})
+    sql, params = af.where(g)
+    rows = db.execute(text(f"""
+        SELECT m.entity_name AS e, count(*) AS volume,
+               coalesce(sum({af.ENGAGEMENT}), 0) AS engagement,
+               count(DISTINCT {af.CHANNEL}) AS channels,
+               count(*) FILTER (WHERE {af.SENTIMENT} = 'positive') AS pos,
+               count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') AS neg,
+               count(*) FILTER (WHERE {af.SENTIMENT} IN ('positive','negative','neutral','mixed'))
+                 AS analysed
+        {sql} GROUP BY 1"""), params).all()
+    channels = len(af.breakdown(db, g, "channel"))   # channels where any of them appears
+    m = get_settings().reputation_min_sample
+    inputs = {r.e: mx.PresenceInput(int(r.volume), int(r.engagement), int(r.channels),
+                                    mx.nss(int(r.pos), int(r.neg), int(r.analysed), m))
+              for r in rows}
+    scores = mx.presence_scores(inputs, channels)
+    compared = [{"entity": e, "score": scores[e], "volume": i.volume,
+                 "engagement": i.engagement, "channels": i.channels, "nss": i.nss,
+                 "is_brand": e == brand_name} for e, i in inputs.items()]
+    return scores, sorted(compared, key=lambda c: (c["score"] is None, -(c["score"] or 0)))
+
+
+def _brand(db: Session, ctx: AuthContext, f: af.AnalyticsFilters) -> Brand | None:
+    if f.brand_id:
+        return db.get(Brand, f.brand_id)
+    brands = db.scalars(select(Brand).where(Brand.tenant_id == ctx.tenant_id).limit(2)).all()
+    return brands[0] if len(brands) == 1 else None
+
+
+def _kpi(cur: float | None, prev: float | None, **kw: Any) -> Kpi:
+    ch = mx.change(cur, prev) if cur is not None and prev is not None else None
+    return Kpi(value=cur, previous=prev, change=ch, **kw)
+
+
+# --- endpoints ------------------------------------------------------------------------------
+
+
+@router.get("/executive", response_model=Executive)
+def executive(ctx: AuthContext = Depends(require("mentions:read")),
+              db: Session = Depends(get_db), p: Params = Depends()) -> Executive:
+    f = _resolve(db, ctx, p)
+    ps, pe = mx.previous_period(f.start, f.end)
+    prev = f.shifted(ps, pe)
+    unit = mx.granularity(f.start, f.end)
+    s = get_settings()
+
+    cur_t, prev_t = _totals(db, f), _totals(db, prev)
+    timeline = _timeline(db, f, unit)
+    sent, prev_sent = _sentiment(db, f), _sentiment(db, prev)
+    nss, prev_nss = _nss(sent), _nss(prev_sent)
+
+    brand = _brand(db, ctx, f)
+    if brand is None:
+        presence = PresenceOut(value=None, previous=None, available=False,
+                               reason="choose_brand")
+    else:
+        scores, compared = _presence(db, f, brand.name)
+        prev_scores, _ = _presence(db, prev, brand.name)
+        value = scores.get(brand.name)
+        presence = PresenceOut(
+            value=value, previous=prev_scores.get(brand.name), available=value is not None,
+            reason=None if value is not None else "sample_too_small", entity=brand.name,
+            compared=compared)
+
+    growth = mx.waterfall(af.breakdown(db, prev, "channel"), af.breakdown(db, f, "channel"))
+    crises = db.scalars(select(CrisisEvent).where(
+        CrisisEvent.tenant_id == ctx.tenant_id, CrisisEvent.started_at >= f.start,
+        CrisisEvent.started_at < f.end,
+        *([CrisisEvent.brand_id == f.brand_id] if f.brand_id else []))
+        .order_by(CrisisEvent.started_at).limit(50)).all()
+
+    coverage = round(cur_t["with_engagement"] / cur_t["volume"], 3) if cur_t["volume"] else None
+    kpis = {
+        "volume": _kpi(cur_t["volume"], prev_t["volume"],
+                       series=[b.volume for b in timeline]),
+        "engagement": _kpi(cur_t["engagement"], prev_t["engagement"], coverage=coverage,
+                           series=[b.engagement for b in timeline]),
+        "nss": _kpi(nss, prev_nss, available=nss is not None,
+                    reason=None if nss is not None else "sample_too_small",
+                    sample=mx.analysed(sent)),
+        "presence": _kpi(presence.value, presence.previous, available=presence.available,
+                         reason=presence.reason),
+        "reach": Kpi(value=None, previous=None, change=None, available=False,
+                     reason="not_collected_yet"),
+    }
+    return Executive(
+        period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
+                         granularity=unit, timezone=s.analytics_timezone),
+        kpis=kpis, timeline=timeline,
+        events=[EventOut(t=c.started_at, kind="crisis", severity=c.severity, status=c.status,
+                         id=c.id) for c in crises],
+        presence=presence,
+        sentiment=SentimentOut(counts=sent, total=cur_t["volume"], analysed=mx.analysed(sent)),
+        nss=NssOut(value=nss, previous=prev_nss, sample=mx.analysed(sent),
+                   previous_sample=mx.analysed(prev_sent), min_sample=s.reputation_min_sample),
+        growth=[Step(key=g.key, base=g.base, value=g.value, delta=g.delta) for g in growth])
+
+
+@router.get("/drilldown", response_model=DrilldownPage)
+def drilldown(ctx: AuthContext = Depends(require("mentions:read")),
+              db: Session = Depends(get_db), p: Params = Depends(),
+              point: PointParams = Depends(),
+              sort: Literal["recent", "engagement"] = "recent",
+              limit: int = Query(default=25, ge=1, le=100),
+              offset: int = Query(default=0, ge=0, le=10_000)) -> DrilldownPage:
+    f = _resolve(db, ctx, p)
+    total = af.count(db, f, point.value)
+    ids = af.mention_ids(db, f, point.value, sort=sort, limit=limit, offset=offset)
+    rows = {m.id: (m, bn, a) for m, bn, a in db.execute(
+        select(Mention, Brand.name, MentionAnalysis)
+        .join(Brand, Brand.id == Mention.brand_id)
+        .outerjoin(MentionAnalysis, MentionAnalysis.mention_id == Mention.id)
+        .where(Mention.tenant_id == ctx.tenant_id, Mention.id.in_(ids)))}
+    return DrilldownPage(total=total, limit=limit, offset=offset,
+                         items=[_out(*rows[i]) for i in ids if i in rows])

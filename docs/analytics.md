@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 (framing) done**. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 (framing) and P1 (API of tab 1 and drill-down) done**. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -76,7 +76,21 @@ A mention counts once under **each** value of a list dimension (emotion, topic, 
 | **Propagation / patient zero** | partial (reposts, comment threads) | phase 9 |
 | X/Twitter, private groups, personal profiles, stories, private messages | not collected | listed as "not covered", never as a filter |
 
-## API contract (from P1)
+## API contract
+
+Implemented in P1: `GET /api/v1/analytics/executive` and `GET /api/v1/analytics/drilldown` (`backend/app/modules/analytics/explore.py`). The other tabs follow the same parameters.
+
+`executive` returns:
+- `period`: start, end, previous_start, previous_end, granularity (`hour` up to 48 h, else `day`), timezone.
+- `kpis.volume|engagement|nss|presence|reach`: `{value, previous, change, available, reason, sample, coverage, series}`. `reason` is `sample_too_small`, `choose_brand` (presence with several brands and none selected) or `not_collected_yet` (reach until phase 6). `coverage` is the share of mentions whose source reports engagement. `series` feeds the sparklines.
+- `timeline`: zero-filled buckets `{t, volume, engagement}` in the analytics timezone.
+- `events`: crises started in the period (chart markers).
+- `presence`: value and previous value for the brand, plus `compared` (the brand and its competitors with score, volume, engagement, channels, NSS).
+- `sentiment`: counts per sentiment, total, analysed.
+- `nss`: value, previous value, samples, minimum sample.
+- `growth`: waterfall steps `{key, base, value, delta}`.
+
+Specification for the other tabs:
 
 All endpoints require `mentions:read` and are tenant-scoped.
 
@@ -120,7 +134,7 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | Phase | Content | Status |
 |---|---|---|
 | P0 | Framing: this document, `metrics.py`, `filters.py`, tests | done |
-| P1 | API of tab 1 and drill-down | |
+| P1 | API of tab 1 and drill-down | done |
 | P2 | Frontend foundations (ECharts, URL filters, cards, drawer) and tab 1 | |
 | P3 | Tab 2: sentiment, emotions, intents | |
 | P4 | Tab 3: competition | |

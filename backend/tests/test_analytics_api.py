@@ -1,0 +1,114 @@
+"""Reporting & Analytics API, tab 1 and drill-down (docs/analytics.md): invariants between
+the numbers shown and the mentions opened from them."""
+
+from datetime import timedelta
+
+import pytest
+
+from tests.test_analytics_filters import NOW, _seed
+
+E = "/api/v1/analytics/executive"
+D = "/api/v1/analytics/drilldown"
+
+
+@pytest.fixture
+def api(make_user):
+    api = make_user()
+    r = api.post("/api/v1/brands", json={"name": "Djezzy"})
+    assert r.status_code == 201, r.text
+    _seed(api, r.json()["id"])
+    api.brand_id = r.json()["id"]
+    return api
+
+
+def _get(api, url, **params):
+    r = api.get(url, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_executive_numbers_are_consistent(api):
+    x = _get(api, E, period="7d")
+    p = x["period"]
+    assert p["granularity"] == "day" and p["timezone"] == "Africa/Algiers"
+    assert p["previous_end"] == p["start"]
+    k = x["kpis"]
+    assert k["volume"]["value"] == 7 and k["volume"]["previous"] == 1
+    assert k["volume"]["change"] == 6.0
+    # 3 social posts/comments with likes 10 + comments 2; web articles report nothing
+    assert k["engagement"]["value"] == 36 and k["engagement"]["coverage"] == round(3 / 7, 3)
+    assert sum(b["volume"] for b in x["timeline"]) == 7
+    assert sum(b["engagement"] for b in x["timeline"]) == 36
+    assert k["volume"]["series"] == [b["volume"] for b in x["timeline"]]
+    s = x["sentiment"]
+    assert sum(s["counts"].values()) == s["total"] == 7
+    assert s["counts"]["unanalysed"] == 1 and s["counts"]["uncertain"] == 1
+    assert s["analysed"] == 5
+    # 5 analysed < 10: no NSS, no presence score — said, not invented
+    assert x["nss"]["value"] is None and x["nss"]["sample"] == 5
+    assert k["nss"]["available"] is False and k["nss"]["reason"] == "sample_too_small"
+    assert x["presence"]["entity"] == "Djezzy" and x["presence"]["value"] is None
+    assert {c["entity"] for c in x["presence"]["compared"]} == {"Djezzy", "Ooredoo"}
+    assert k["reach"]["available"] is False and k["reach"]["reason"] == "not_collected_yet"
+    g = x["growth"]
+    assert g[0]["key"] == "previous" and g[0]["value"] == 1
+    assert g[-1]["key"] == "current" and g[-1]["value"] == 7
+    assert g[0]["value"] + sum(st["delta"] for st in g[1:-1]) == g[-1]["value"]
+
+
+def test_hourly_granularity_up_to_48h(api):
+    x = _get(api, E, period="24h")
+    assert x["period"]["granularity"] == "hour"
+    assert 24 <= len(x["timeline"]) <= 25
+    assert sum(b["volume"] for b in x["timeline"]) == x["kpis"]["volume"]["value"]
+
+
+def test_every_point_opens_its_mentions(api):
+    x = _get(api, E, period="7d")
+    for key, n in x["sentiment"]["counts"].items():
+        d = _get(api, D, period="7d", d_sentiment=key, limit=100)
+        assert d["total"] == n and len(d["items"]) == n, key
+    channels = {st["key"] for st in x["growth"][1:-1]}
+    assert sum(_get(api, D, period="7d", d_channel=c)["total"] for c in channels) == 7
+    for b in x["timeline"]:
+        if b["volume"]:
+            d = _get(api, D, period="7d", d_day=b["t"][:10])
+            assert d["total"] == b["volume"], b
+    # global filters stay applied on top of the point
+    d = _get(api, D, period="7d", channel=["facebook"], d_sentiment="positive")
+    assert d["total"] == 1
+    # providers never show
+    items = _get(api, D, period="7d", limit=100)["items"]
+    assert items and all(i["connector"] in ("social", "web", "rss") for i in items)
+    assert all(i["collection_method"] != "scanner" for i in items)
+
+
+def test_drilldown_sorts_by_engagement(api):
+    d = _get(api, D, period="7d", sort="engagement", limit=3)
+    assert len(d["items"]) == 3 and all(i["engagement"] for i in d["items"])
+
+
+def test_competitors_only_when_asked(api):
+    x = _get(api, E, period="7d", entity_type=["brand", "competitor"])
+    assert x["kpis"]["volume"]["value"] == 7          # 6 Djezzy + 1 Ooredoo
+    d = _get(api, D, period="7d", entity_type=["competitor"])
+    assert d["total"] == 1 and d["items"][0]["entity_name"] == "Ooredoo"
+
+
+def test_custom_period_and_validation(api):
+    start = (NOW - timedelta(days=3)).isoformat()
+    end = (NOW + timedelta(hours=1)).isoformat()
+    x = _get(api, E, start=start, end=end)
+    assert x["period"]["granularity"] == "day" and x["kpis"]["volume"]["value"] == 7
+    assert api.get(E, params={"start": start}).status_code == 400
+    assert api.get(E, params={"start": end, "end": start}).status_code == 400
+    assert api.get(E, params={"period": "1y"}).status_code == 422
+
+
+def test_isolation(api, make_user):
+    other = make_user()
+    x = _get(other, E, period="7d")
+    assert x["kpis"]["volume"]["value"] == 0
+    assert x["presence"]["available"] is False
+    assert _get(other, D, period="7d")["total"] == 0
+    assert other.get(E, params={"brand_id": api.brand_id}).status_code == 404
