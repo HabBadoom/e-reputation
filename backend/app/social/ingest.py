@@ -202,7 +202,8 @@ class Ingestor:
             parent_mention_id=parent.id if parent is not None else None,
             engagement=item.engagement or None,
             author_external_id=(item.author_id or None) and item.author_id[:200],
-            author_url=(item.author_url or None) and item.author_url[:500])
+            author_url=(item.author_url or None) and item.author_url[:500],
+            author_followers=item.author_followers)
         try:
             with self.db.begin_nested():
                 self.db.add(m)

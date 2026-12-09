@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Reporting & Analytics, phase P6, data enrichment (migration 0024):
+  - **Estimated reach.** Views when the network reports them, else the author's public followers (TikTok, Instagram profile items). The KPI shows the share of mentions it covers.
+  - **Hashtags and emojis.** Generated columns computed by Postgres, for every collector and for existing rows. They are new analytics dimensions and drill-downs.
+  - **Mention tags** (`/tags`, `PUT/DELETE /mentions/{id}/tags/{tag}`, RLS). Tags can be added, created or removed from the drill-down panel and used as a page filter.
+  - **Event annotations** (`/analytics/events`, RLS). They can be added on the timeline card and are drawn next to crises.
+
 ## 0.16.0 — Crisis & real time tab (2026-12-09)
 
 ### Added

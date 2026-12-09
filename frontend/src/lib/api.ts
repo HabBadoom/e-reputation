@@ -149,6 +149,7 @@ export interface Mention {
   analysis: Analysis; connector: string; platform: SocialPlatform | null;
   content_type: "post" | "video" | "comment" | "reply" | null; parent_mention_id: string | null;
   engagement: Record<string, number> | null; author_url: string | null;
+  tags?: { id: string; name: string; color: string }[];
 }
 export type CollectionMethod = "search_api" | "news_api" | "rss" | "page_fetch" | "scanner" | "platform_api" | "third_party_provider" | "social";
 export type SocialPlatform = "facebook" | "instagram" | "tiktok" | "linkedin" | "reddit" | "youtube" | "x";

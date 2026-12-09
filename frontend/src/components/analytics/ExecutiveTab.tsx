@@ -3,10 +3,11 @@
 // Tab 1 — executive view: 5 KPIs, mentions and engagement over time (#1), Presence Score (#2),
 // sentiment (#3), NSS (#4), growth contribution by channel (#5). Every number comes from
 // GET /analytics/executive; every clickable point opens its mentions.
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { EChartsCoreOption } from "echarts/core";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useI18n } from "@/components/providers";
+import { ErrorBanner } from "@/components/ui";
 import { growthDrill, sentimentDrill, timelineDrill, type Drilldown } from "@/lib/analytics/drilldown";
 import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
 import { fmtBucket, fmtNumber, fmtPercent } from "@/lib/analytics/format";
@@ -53,7 +54,9 @@ export function ExecutiveTab({ filters, onDrill }: {
       const at = Date.parse(e.t);
       let i = 0;
       while (i + 1 < times.length && times[i + 1] <= at) i++;
-      return { xAxis: i, label: { formatter: t("an.crisisMark") } };
+      const crisis = e.kind === "crisis";
+      return { xAxis: i, lineStyle: { color: crisis ? COLORS.negative : COLORS.info, type: "dashed" },
+               label: { formatter: crisis ? t("an.crisisMark") : (e.label ?? ""), color: crisis ? COLORS.negative : COLORS.info } };
     });
     return {
       grid: { left: 48, right: 56, top: 40, bottom: 28 },
@@ -67,8 +70,7 @@ export function ExecutiveTab({ filters, onDrill }: {
       series: [
         { type: "bar", name: t("an.k.volume"), data: x.timeline.map((b) => b.volume),
           itemStyle: { color: COLORS.brand, borderRadius: [2, 2, 0, 0] }, barMaxWidth: 28,
-          markLine: marks.length ? { symbol: "none", silent: true, data: marks,
-            lineStyle: { color: COLORS.negative, type: "dashed" }, label: { color: COLORS.negative } } : undefined },
+          markLine: marks.length ? { symbol: "none", silent: true, data: marks } : undefined },
         { type: "line", name: t("an.k.engagement"), yAxisIndex: 1, smooth: true, symbol: "none",
           data: x.timeline.map((b) => b.engagement), lineStyle: { color: COLORS.info, width: 2 },
           itemStyle: { color: COLORS.info } },
@@ -177,7 +179,7 @@ export function ExecutiveTab({ filters, onDrill }: {
     <div className="space-y-4" aria-busy={q.isFetching}>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <KpiCard label={t("an.k.volume")} info={t("an.i.volume")} kpi={x.kpis.volume} display={n} compare={compare} />
-        <KpiCard label={t("an.k.reach")} info={t("an.i.reach")} kpi={x.kpis.reach} display={n} compare={compare} />
+        <KpiCard label={t("an.k.reach")} info={t("an.i.reach")} kpi={x.kpis.reach} display={(v) => fmtNumber(v, locale, true)} compare={compare} />
         <KpiCard label={t("an.k.engagement")} info={t("an.i.engagement")} kpi={x.kpis.engagement} display={(v) => fmtNumber(v, locale, true)} compare={compare} />
         <KpiCard label={t("an.k.nss")} info={t("an.i.nss")} kpi={x.kpis.nss} display={(v) => (v > 0 ? `+${pct(v)}` : pct(v))} compare={compare} />
         <KpiCard label={t("an.k.presence")} info={t("an.i.presence")} kpi={x.kpis.presence} display={pct} compare={compare} />
@@ -193,6 +195,7 @@ export function ExecutiveTab({ filters, onDrill }: {
                     if (b?.volume) onDrill(timelineDrill(b, x.period.granularity), `${t("an.c1")} — ${fmtBucket(b.t, x.period.granularity, locale, x.period.timezone)}`);
                   }} />
         ) : <ChartState kind="empty" height={320} />}
+        <Annotations filters={filters} events={x.events.filter((e) => e.kind === "annotation")} />
       </ChartCard>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -292,6 +295,47 @@ export function ExecutiveTab({ filters, onDrill }: {
                   }} />
         ) : <ChartState kind="empty" height={300} />}
       </ChartCard>
+    </div>
+  );
+}
+
+/** Dated annotations ("campaign launch") drawn on the timeline: list, add, delete. */
+function Annotations({ filters, events }: { filters: PageFilters; events: Executive["events"] }) {
+  const { t, fmtDate } = useI18n();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
+  const [text, setText] = useState("");
+  const done = () => void qc.invalidateQueries({ queryKey: ["analytics"] });
+  const add = useMutation({
+    mutationFn: () => api.post("/analytics/events", {
+      occurred_at: new Date(`${day}T12:00:00`).toISOString(), label: text.trim(), brand_id: filters.brand,
+    }),
+    onSuccess: () => { setText(""); setOpen(false); done(); },
+  });
+  const del = useMutation({ mutationFn: (id: string) => api.del(`/analytics/events/${id}`), onSuccess: done });
+  return (
+    <div className="mt-3 border-t border-line pt-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium uppercase tracking-wide text-ink-mute">{t("an.events")}</span>
+        {events.map((e) => (
+          <span key={e.id} className="flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800">
+            {fmtDate(e.t)} · {e.label}
+            <button type="button" aria-label={t("an.deleteEvent", { label: e.label ?? "" })} onClick={() => del.mutate(e.id)}>×</button>
+          </span>
+        ))}
+        {!open && <button type="button" className="text-xs text-brand hover:underline" onClick={() => setOpen(true)}>{t("an.addEvent")}</button>}
+      </div>
+      {open && (
+        <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.mutate(); }}>
+          <input type="date" className="field w-auto py-1" value={day} onChange={(e) => setDay(e.target.value)} aria-label={t("an.d.day")} />
+          <input className="field w-64 py-1" maxLength={120} placeholder={t("an.eventLabel")} value={text}
+                 onChange={(e) => setText(e.target.value)} aria-label={t("an.eventLabel")} />
+          <button type="submit" className="text-sm text-brand hover:underline" disabled={!text.trim() || add.isPending}>{t("common.save")}</button>
+          <button type="button" className="text-sm text-ink-mute" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
+        </form>
+      )}
+      <ErrorBanner error={add.error ?? del.error} />
     </div>
   );
 }

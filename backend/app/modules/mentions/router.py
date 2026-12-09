@@ -65,6 +65,7 @@ class MentionOut(BaseModel):
     engagement: dict[str, int] | None = None     # as returned: interactions, not people
     author_url: str | None = None
     analysis: dict[str, Any]
+    tags: list[dict[str, str]] = []      # analytics drill-down only (0024)
 
 
 class MentionDetail(MentionOut):

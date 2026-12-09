@@ -24,6 +24,7 @@ class SocialItem:
     author_name: str | None = None
     author_id: str | None = None
     author_url: str | None = None
+    author_followers: int | None = None        # public follower count, when reported
     published_at: datetime | None = None
     engagement: dict[str, int] = field(default_factory=dict)
     comments_count: int | None = None

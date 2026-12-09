@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Computed,
     Date,
     DateTime,
     ForeignKey,
@@ -497,6 +498,42 @@ class Mention(Base):
     engagement: Mapped[dict | None] = mapped_column(JSONB)
     author_external_id: Mapped[str | None] = mapped_column(String(200))
     author_url: Mapped[str | None] = mapped_column(String(500))
+    # 0024: followers when the collector reports them; hashtags and emojis computed by Postgres
+    author_followers: Mapped[int | None] = mapped_column(BigInteger)
+    hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text), Computed(
+        "extract_hashtags(coalesce(title, '') || ' ' || coalesce(original_text, ''))"))
+    emojis: Mapped[list[str]] = mapped_column(ARRAY(Text), Computed(
+        "extract_emojis(coalesce(title, '') || ' ' || coalesce(original_text, ''))"))
+
+
+class MentionTag(Base):
+    __tablename__ = "mention_tags"
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(40))
+    color: Mapped[str] = mapped_column(String(16), default="slate")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _created()
+
+
+class MentionTagLink(Base):
+    __tablename__ = "mention_tag_links"
+    mention_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tag_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _created()
+
+
+class AnalyticsEvent(Base):
+    __tablename__ = "analytics_events"
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    brand_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    label: Mapped[str] = mapped_column(String(120))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _created()
 
 
 # ---------------------------------------------------------------- Milestone 4

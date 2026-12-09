@@ -50,6 +50,12 @@ FINISHED_WITH_DATA = ("SUCCEEDED", "TIMED-OUT", "ABORTED")
 
 
 @lru_cache
+
+def _followers(d: Any, *paths: str) -> int | None:
+    """The author's public follower count when the actor reports it (docs/analytics.md)."""
+    n = to_int(pick(d, *paths))
+    return n if n is not None and n >= 0 else None
+
 def apify_client() -> httpx.Client:
     return httpx.Client(timeout=30.0)
 
@@ -291,6 +297,7 @@ def _tiktok(d: dict[str, Any]) -> SocialItem | None:
         author_name=text_of(pick(d, "authorMeta.nickName", "authorMeta.name")) or None,
         author_id=text_of(pick(d, "authorMeta.id")) or None,
         author_url=text_of(pick(d, "authorMeta.profileUrl")) or None,
+        author_followers=_followers(d, "authorMeta.fans", "authorMeta.followers"),
         published_at=to_datetime(pick(d, "createTimeISO", "createTime")),
         engagement=counts(d, likes=("diggCount",), comments=("commentCount",),
                           shares=("shareCount",), views=("playCount",), saves=("collectCount",)),
@@ -391,6 +398,7 @@ def _instagram_post(d: dict[str, Any]) -> SocialItem | None:
         author_name=text_of(pick(d, "ownerFullName", "ownerUsername")) or None,
         author_id=text_of(d.get("ownerId")) or None,
         author_url=f"https://www.instagram.com/{handle}/" if handle else None,
+        author_followers=_followers(d, "ownerFollowersCount", "owner.followersCount"),
         published_at=to_datetime(d.get("timestamp")),
         engagement=counts(d, likes=("likesCount",),    # -1 (likes hidden) is dropped
                           comments=("commentsCount",),

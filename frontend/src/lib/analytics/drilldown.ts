@@ -11,6 +11,9 @@ export interface Drilldown {
   emotion?: string;
   topic?: string;
   intent?: string;
+  hashtag?: string;
+  emoji?: string;
+  tag?: string;          // tag id
   entity?: string;
   entity_type?: "brand" | "product" | "competitor";
   source?: string;
@@ -24,7 +27,7 @@ export interface Drilldown {
 
 export type DrillKey = keyof Drilldown;
 export const DRILL_KEYS: DrillKey[] = ["channel", "sentiment", "language", "content", "emotion", "topic",
-  "intent", "entity", "entity_type", "source", "day", "hour", "weekday"];
+  "intent", "hashtag", "emoji", "tag", "entity", "entity_type", "source", "day", "hour", "weekday"];
 
 /** API query parameters of a drill-down (`d_<key>`). */
 export function drillQuery(d: Drilldown): URLSearchParams {

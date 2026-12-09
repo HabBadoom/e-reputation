@@ -27,8 +27,13 @@ export interface Kpi {
   series: (number | null)[];
 }
 
-export interface Bucket { t: string; volume: number; engagement: number }
-export interface ChartEvent { t: string; kind: "crisis"; severity: string; status: string; id: string }
+export interface Bucket { t: string; volume: number; engagement: number; reach: number }
+export interface ChartEvent {
+  t: string; kind: "crisis" | "annotation"; id: string;
+  severity: string | null; status: string | null; label: string | null;
+}
+export interface Tag { id: string; name: string; color: string; mentions?: number }
+export interface AnnotationItem { id: string; occurred_at: string; label: string; brand_id: string | null }
 export interface Compared {
   entity: string; score: number | null; volume: number; engagement: number; channels: number;
   nss: number | null; is_brand: boolean;

@@ -18,7 +18,15 @@ from app.analytics import metrics as mx
 from app.api.deps import AuthContext, require
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
-from app.db.models import Brand, CrisisEvent, Mention, MentionAnalysis
+from app.db.models import (
+    AnalyticsEvent,
+    Brand,
+    CrisisEvent,
+    Mention,
+    MentionAnalysis,
+    MentionTag,
+    MentionTagLink,
+)
 from app.db.session import get_db
 from app.modules.mentions.router import MentionOut, _out
 
@@ -49,13 +57,14 @@ class Params:
                  content: list[Literal["post", "comment", "article"]] = Query(default=[]),
                  emotion: list[str] = Query(default=[], max_length=20),
                  topic: list[str] = Query(default=[], max_length=20),
-                 intent: list[str] = Query(default=[], max_length=20)) -> None:
+                 intent: list[str] = Query(default=[], max_length=20),
+                 tag: list[uuid.UUID] = Query(default=[], max_length=20)) -> None:
         self.period, self.start, self.end = period, start, end
         self.brand_id, self.project_id = brand_id, project_id
         self.entity_type = tuple(entity_type)
         self.lists = {"entities": entity, "channels": channel, "sentiments": sentiment,
                       "languages": language, "contents": content, "emotions": emotion,
-                      "topics": topic, "intents": intent}
+                      "topics": topic, "intents": intent, "tags": [str(x) for x in tag]}
 
 
 class PointParams:
@@ -68,6 +77,9 @@ class PointParams:
                  d_emotion: list[str] = Query(default=[], max_length=20),
                  d_topic: list[str] = Query(default=[], max_length=20),
                  d_intent: list[str] = Query(default=[], max_length=20),
+                 d_hashtag: list[str] = Query(default=[], max_length=20),
+                 d_emoji: list[str] = Query(default=[], max_length=20),
+                 d_tag: list[uuid.UUID] = Query(default=[], max_length=20),
                  d_entity: str | None = Query(default=None, max_length=200),
                  d_entity_type: Literal["brand", "product", "competitor"] | None = None,
                  d_source: str | None = Query(default=None, max_length=500),
@@ -78,6 +90,8 @@ class PointParams:
             channels=tuple(d_channel), sentiments=tuple(d_sentiment),
             languages=tuple(d_language), contents=tuple(d_content),
             emotions=tuple(d_emotion), topics=tuple(d_topic), intents=tuple(d_intent),
+            hashtags=tuple(h.lower() for h in d_hashtag), emojis=tuple(d_emoji),
+            tags=tuple(str(x) for x in d_tag),
             entity=d_entity, entity_type=d_entity_type, source=d_source, day=d_day,
             hour=d_hour, weekday=d_weekday)
 
@@ -131,14 +145,16 @@ class Bucket(BaseModel):
     t: datetime
     volume: int
     engagement: int
+    reach: int = 0
 
 
 class EventOut(BaseModel):
     t: datetime
-    kind: Literal["crisis"]
-    severity: str
-    status: str
+    kind: Literal["crisis", "annotation"]
     id: uuid.UUID
+    severity: str | None = None         # crisis
+    status: str | None = None           # crisis
+    label: str | None = None            # annotation
 
 
 class PresenceOut(BaseModel):
@@ -198,10 +214,12 @@ def _totals(db: Session, f: af.AnalyticsFilters) -> dict[str, int]:
     r = db.execute(text(f"""
         SELECT count(*) AS volume,
                coalesce(sum({af.ENGAGEMENT}), 0) AS engagement,
-               count({af.ENGAGEMENT}) AS with_engagement
+               count({af.ENGAGEMENT}) AS with_engagement,
+               coalesce(sum({af.REACH}), 0) AS reach, count({af.REACH}) AS with_reach
         {sql}"""), params).one()
     return {"volume": int(r.volume), "engagement": int(r.engagement),
-            "with_engagement": int(r.with_engagement)}
+            "with_engagement": int(r.with_engagement), "reach": int(r.reach),
+            "with_reach": int(r.with_reach)}
 
 
 def _timeline(db: Session, f: af.AnalyticsFilters, unit: str) -> list[Bucket]:
@@ -209,9 +227,10 @@ def _timeline(db: Session, f: af.AnalyticsFilters, unit: str) -> list[Bucket]:
     sql, params = af.where(f)
     rows = db.execute(text(f"""
         SELECT date_trunc('{unit}', {af.LOCAL}) AS b, count(*) AS volume,
-               coalesce(sum({af.ENGAGEMENT}), 0) AS engagement
+               coalesce(sum({af.ENGAGEMENT}), 0) AS engagement,
+               coalesce(sum({af.REACH}), 0) AS reach
         {sql} GROUP BY 1"""), params)
-    got = {r.b: (int(r.volume), int(r.engagement)) for r in rows}
+    got = {r.b: (int(r.volume), int(r.engagement), int(r.reach)) for r in rows}
     tz = ZoneInfo(params["tz"])
     step = timedelta(hours=1) if unit == "hour" else timedelta(days=1)
     local = f.start.astimezone(tz).replace(tzinfo=None, minute=0, second=0, microsecond=0)
@@ -220,8 +239,8 @@ def _timeline(db: Session, f: af.AnalyticsFilters, unit: str) -> list[Bucket]:
     last = f.end.astimezone(tz).replace(tzinfo=None)
     out = []
     while local < last:
-        v, e = got.get(local, (0, 0))
-        out.append(Bucket(t=local.replace(tzinfo=tz), volume=v, engagement=e))
+        v, e, rc = got.get(local, (0, 0, 0))
+        out.append(Bucket(t=local.replace(tzinfo=tz), volume=v, engagement=e, reach=rc))
         local += step
     return out
 
@@ -311,6 +330,12 @@ def executive(ctx: AuthContext = Depends(require("mentions:read")),
         CrisisEvent.started_at < f.end,
         *([CrisisEvent.brand_id == f.brand_id] if f.brand_id else []))
         .order_by(CrisisEvent.started_at).limit(50)).all()
+    notes = db.scalars(select(AnalyticsEvent).where(
+        AnalyticsEvent.tenant_id == ctx.tenant_id, AnalyticsEvent.occurred_at >= f.start,
+        AnalyticsEvent.occurred_at < f.end,
+        *([(AnalyticsEvent.brand_id == f.brand_id) | AnalyticsEvent.brand_id.is_(None)]
+          if f.brand_id else []))
+        .order_by(AnalyticsEvent.occurred_at).limit(50)).all()
 
     coverage = round(cur_t["with_engagement"] / cur_t["volume"], 3) if cur_t["volume"] else None
     kpis = {
@@ -323,15 +348,21 @@ def executive(ctx: AuthContext = Depends(require("mentions:read")),
                     sample=mx.analysed(sent)),
         "presence": _kpi(presence.value, presence.previous, available=presence.available,
                          reason=presence.reason),
-        "reach": Kpi(value=None, previous=None, change=None, available=False,
-                     reason="not_collected_yet"),
+        "reach": (_kpi(cur_t["reach"], prev_t["reach"],
+                       coverage=round(cur_t["with_reach"] / cur_t["volume"], 3),
+                       series=[b.reach for b in timeline])
+                  if cur_t["with_reach"] else
+                  Kpi(value=None, previous=None, change=None, available=False,
+                      reason="not_collected_yet")),
     }
     return Executive(
         period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
                          granularity=unit, timezone=s.analytics_timezone),
         kpis=kpis, timeline=timeline,
-        events=[EventOut(t=c.started_at, kind="crisis", severity=c.severity, status=c.status,
-                         id=c.id) for c in crises],
+        events=sorted([EventOut(t=c.started_at, kind="crisis", severity=c.severity,
+                                status=c.status, id=c.id) for c in crises]
+                      + [EventOut(t=n.occurred_at, kind="annotation", label=n.label, id=n.id)
+                         for n in notes], key=lambda e: e.t),
         presence=presence,
         sentiment=SentimentOut(counts=sent, total=cur_t["volume"], analysed=mx.analysed(sent)),
         nss=NssOut(value=nss, previous=prev_nss, sample=mx.analysed(sent),
@@ -709,5 +740,16 @@ def drilldown(ctx: AuthContext = Depends(require("mentions:read")),
         .join(Brand, Brand.id == Mention.brand_id)
         .outerjoin(MentionAnalysis, MentionAnalysis.mention_id == Mention.id)
         .where(Mention.tenant_id == ctx.tenant_id, Mention.id.in_(ids)))}
-    return DrilldownPage(total=total, limit=limit, offset=offset,
-                         items=[_out(*rows[i]) for i in ids if i in rows])
+    tags: dict[uuid.UUID, list[dict[str, str]]] = {}
+    for mid, tid, name, color in db.execute(
+            select(MentionTagLink.mention_id, MentionTag.id, MentionTag.name, MentionTag.color)
+            .join(MentionTag, MentionTag.id == MentionTagLink.tag_id)
+            .where(MentionTagLink.mention_id.in_(ids)).order_by(MentionTag.name)):
+        tags.setdefault(mid, []).append({"id": str(tid), "name": name, "color": color})
+    items = []
+    for i in ids:
+        if i in rows:
+            out = _out(*rows[i])
+            out.tags = tags.get(i, [])
+            items.append(out)
+    return DrilldownPage(total=total, limit=limit, offset=offset, items=items)

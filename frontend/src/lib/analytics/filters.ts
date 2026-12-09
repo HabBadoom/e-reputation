@@ -13,6 +13,7 @@ export interface PageFilters {
   sentiments: string[];
   languages: string[];
   contents: string[];
+  tags: string[];              // tag ids (the organization's own tags)
 }
 
 export type ListKey = "channels" | "sentiments" | "languages" | "contents";
@@ -27,10 +28,11 @@ const LIST_PARAM: Record<ListKey, string> = {
 
 export const DEFAULTS: PageFilters = {
   tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null,
-  channels: [], sentiments: [], languages: [], contents: [],
+  channels: [], sentiments: [], languages: [], contents: [], tags: [],
 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface ParamsLike { get(name: string): string | null; getAll(name: string): string[] }
 
@@ -52,6 +54,7 @@ export function parseFilters(sp: ParamsLike): PageFilters {
     compare: sp.get("compare") !== "0",
     brand: sp.get("brand") || null,
     channels: list("channels"), sentiments: list("sentiments"), languages: list("languages"), contents: list("contents"),
+    tags: Array.from(new Set(sp.getAll("tag").filter((v) => UUID.test(v)))).slice(0, 20),
   };
 }
 
@@ -65,6 +68,7 @@ export function toSearch(f: PageFilters): string {
   if (!f.compare) p.set("compare", "0");
   if (f.brand) p.set("brand", f.brand);
   for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
+  for (const v of f.tags) p.append("tag", v);
   return p.toString();
 }
 
@@ -87,11 +91,12 @@ export function toApiQuery(f: PageFilters): URLSearchParams {
   }
   if (f.brand) p.set("brand_id", f.brand);
   for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
+  for (const v of f.tags) p.append("tag", v);
   return p;
 }
 
 export function activeCount(f: PageFilters): number {
-  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + (f.brand ? 1 : 0);
+  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + f.tags.length + (f.brand ? 1 : 0);
 }
 
 export function resetFilters(f: PageFilters): PageFilters {

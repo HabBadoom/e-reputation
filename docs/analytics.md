@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 to P5 done**: framing, API, interface foundations, and the Executive view, Sentiment & emotions, Competition, and Crisis & real time tabs. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 to P6 done**: framing, API, interface foundations, the Executive view, Sentiment & emotions, Competition, and Crisis & real time tabs, and data enrichment. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -38,6 +38,8 @@ These are shared with the rest of AynPulse (docs/REPUTATION_METHODOLOGY.md):
 | `day`, `hour`, `weekday` | local date, 0–23, 1 (Monday) … 7 (Sunday) | from the mention's time in the analytics timezone |
 | `emotion` | anger, frustration, joy, satisfaction, disappointment, fear, sadness, surprise, trust | `mention_analysis.emotions` (list) |
 | `topic` | free topics from the analysis | `mention_analysis.topics` (list) |
+| `hashtag`, `emoji` | lower-cased hashtags (any script), emoji pictographs | generated columns (0024) |
+| `tag` | tag ids | `mention_tag_links` |
 | `intent` | complaint, praise, recommendation, purchase_intent, boycott_intent, support_dissatisfaction, escalation_threat, question, information, comparison | corrected intents, else model intents (list) |
 
 A mention counts once under **each** value of a list dimension (emotion, topic, intent), and the drill-down of a value returns exactly those mentions.
@@ -68,10 +70,11 @@ A mention counts once under **each** value of a list dimension (emotion, topic, 
 | Views | YouTube, TikTok, some Facebook | `engagement.views` |
 | Crises and emerging topics | yes | `crisis_events`, `trend_events` (chart markers) |
 | Authors | id and URL only | `author_external_id`, `author_url` |
-| **Author followers → reach, influencers** | no | phase 6: read them from the collectors' outputs when public |
-| **Mention tags** | no | phase 6: tenant tags (table, API, RLS) |
-| **Event annotations** | no | phase 6: manual events; crises already usable |
-| **Hashtags, emojis** | not extracted | phase 6: extracted from the text at ingestion |
+| Author followers → reach, influencers | partly (P6) | `mentions.author_followers` when the collector reports it: TikTok (`authorMeta.fans`), Instagram profile items (`ownerFollowersCount`). Facebook, YouTube channels and Reddit report none yet |
+| Estimated reach | partly (P6) | views when reported, else followers; the KPI shows the share of mentions it covers |
+| Mention tags | yes (P6) | `mention_tags`, `mention_tag_links` (RLS); `/tags`, `PUT/DELETE /mentions/{id}/tags/{tag}`; filter `tag=` and dimension `tag` |
+| Event annotations | yes (P6) | `analytics_events` (RLS); `/analytics/events`; drawn on the timeline with crises |
+| Hashtags, emojis | yes (P6) | generated columns `mentions.hashtags` and `mentions.emojis`, computed by Postgres for every collector and for existing rows; dimensions `hashtag` and `emoji` |
 | **Geography (wilayas)** | no | out of scope (phase 9, from wilayas named in the text) |
 | **Propagation / patient zero** | partial (reposts, comment threads) | phase 9 |
 | X/Twitter, private groups, personal profiles, stories, private messages | not collected | listed as "not covered", never as a filter |
@@ -176,7 +179,7 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | P3 | Tab 2: sentiment, emotions, intents | done |
 | P4 | Tab 3: competition | done |
 | P5 | Tab 4: crisis and real time | done |
-| P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | |
+| P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | done |
 | P7 | Tab 5: influence, topics, audience | |
 | P8 | Exports, saved views, scheduled sending, AI summary, accessibility and performance pass | |
 | P9 | Option: propagation, geography | |

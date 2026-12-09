@@ -8,6 +8,7 @@ import { useI18n } from "@/components/providers";
 import { activeCount, LIST_OPTIONS, resetFilters, type ListKey, type PageFilters } from "@/lib/analytics/filters";
 import { PERIODS } from "@/lib/analytics/types";
 import type { MessageKey } from "@/lib/i18n";
+import { useTags } from "./DrilldownDrawer";
 import { useOptionLabel } from "./labels";
 
 export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (f: PageFilters) => void }) {
@@ -21,6 +22,8 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
   };
   const today = new Date().toISOString().slice(0, 10);
   const lists: ListKey[] = ["channels", "sentiments", "languages", "contents"];
+  const tags = useTags();
+  const tagName = (id: string) => tags.data?.find((x) => x.id === id)?.name ?? "…";
 
   return (
     <div className="sticky top-0 z-20 -mx-1 space-y-2 border-b border-line bg-paper/95 px-1 py-3 backdrop-blur">
@@ -54,6 +57,10 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
           <MultiSelect key={k} title={t(`an.f.${k}` as MessageKey)} options={LIST_OPTIONS[k]} selected={value[k]}
                        render={(o) => label(k, o)} onChange={(sel) => setList(k, sel)} />
         ))}
+        {(tags.data?.length ?? 0) > 0 && (
+          <MultiSelect title={t("an.f.tags")} options={(tags.data ?? []).map((x) => x.id)} selected={value.tags}
+                       render={tagName} onChange={(sel) => set({ tags: sel })} />
+        )}
         {activeCount(value) > 0 && (
           <button type="button" className="text-sm text-brand hover:underline" onClick={() => onChange(resetFilters(value))}>
             {t("an.reset")}
@@ -71,6 +78,15 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
               </button>
             </li>
           )))}
+          {value.tags.map((v) => (
+            <li key={`tag:${v}`}>
+              <button type="button" className="flex items-center gap-1 rounded-full border border-line bg-paper-raised px-2 py-0.5 text-xs"
+                      aria-label={t("an.removeFilter", { f: tagName(v) })}
+                      onClick={() => set({ tags: value.tags.filter((x) => x !== v) })}>
+                <span className="text-ink-mute">{t("an.f.tags")}:</span> {tagName(v)} <span aria-hidden>×</span>
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </div>
