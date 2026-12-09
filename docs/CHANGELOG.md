@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.19.0 — Analytics: exports, saved views, findings (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P8:
