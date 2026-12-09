@@ -1,0 +1,56 @@
+// Shapes of the Reporting & Analytics API (backend/app/modules/analytics/explore.py,
+// docs/analytics.md). Kept apart from lib/api.ts: this module grows tab by tab.
+import type { Mention } from "@/lib/api";
+
+export const CHANNELS = ["facebook", "instagram", "tiktok", "youtube", "linkedin", "reddit", "web", "rss"] as const;
+export type Channel = (typeof CHANNELS)[number] | "social";
+export const SENTIMENTS = ["positive", "neutral", "negative", "mixed", "uncertain", "unanalysed"] as const;
+export type SentimentKey = (typeof SENTIMENTS)[number];
+export const LANGUAGES = ["ar-DZ", "ar", "fr", "en", "kab"] as const;
+export const CONTENTS = ["post", "comment", "article"] as const;
+export type ContentKey = (typeof CONTENTS)[number];
+export const PERIODS = ["24h", "7d", "30d", "90d"] as const;
+export type PeriodKey = (typeof PERIODS)[number];
+export const TABS = ["executive", "sentiment", "competition", "crisis", "audience"] as const;
+export type TabKey = (typeof TABS)[number];
+
+export type Reason = "sample_too_small" | "choose_brand" | "not_collected_yet";
+
+export interface Kpi {
+  value: number | null;
+  previous: number | null;
+  change: number | null;
+  available: boolean;
+  reason: Reason | null;
+  sample: number | null;
+  coverage: number | null;
+  series: (number | null)[];
+}
+
+export interface Bucket { t: string; volume: number; engagement: number }
+export interface ChartEvent { t: string; kind: "crisis"; severity: string; status: string; id: string }
+export interface Compared {
+  entity: string; score: number | null; volume: number; engagement: number; channels: number;
+  nss: number | null; is_brand: boolean;
+}
+export interface Presence {
+  value: number | null; previous: number | null; available: boolean; reason: Reason | null;
+  entity: string | null; compared: Compared[]; weights: Record<string, number>;
+}
+export interface Step { key: string; base: number; value: number; delta: number }
+
+export interface Executive {
+  period: {
+    start: string; end: string; previous_start: string; previous_end: string;
+    granularity: "hour" | "day"; timezone: string;
+  };
+  kpis: Record<"volume" | "engagement" | "nss" | "presence" | "reach", Kpi>;
+  timeline: Bucket[];
+  events: ChartEvent[];
+  presence: Presence;
+  sentiment: { counts: Record<SentimentKey, number>; total: number; analysed: number };
+  nss: { value: number | null; previous: number | null; sample: number; previous_sample: number; min_sample: number };
+  growth: Step[];
+}
+
+export interface DrilldownPage { total: number; limit: number; offset: number; items: Mention[] }

@@ -1,0 +1,71 @@
+"use client";
+
+// ECharts in React: loaded on demand (never on the server), resized with its container,
+// accessible (aria description + role=img), reduced motion respected, PNG export.
+import type { EChartsCoreOption, EChartsType } from "echarts/core";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+
+export interface ChartClick {
+  componentType: string;
+  seriesIndex?: number;
+  seriesName?: string;
+  dataIndex: number;
+  name: string;
+}
+
+export interface EChartHandle {
+  toPng: () => string | null;
+}
+
+export function EChart({ option, height = 280, label, onClick, ref }: {
+  option: EChartsCoreOption;
+  height?: number;
+  label: string;
+  onClick?: (p: ChartClick) => void;
+  ref?: Ref<EChartHandle>;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const chart = useRef<EChartsType | null>(null);
+  const click = useRef(onClick);
+  click.current = onClick;
+  const latest = useRef(option);
+  latest.current = option;
+
+  useImperativeHandle(ref, () => ({
+    toPng: () => chart.current?.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: "#ffffff" }) ?? null,
+  }), []);
+
+  useEffect(() => {
+    let disposed = false;
+    let observer: ResizeObserver | null = null;
+    void import("@/lib/echarts").then(({ echarts, THEME }) => {
+      if (disposed || !el.current) return;
+      const c = echarts.init(el.current, THEME, { renderer: "canvas" });
+      chart.current = c;
+      c.setOption(withDefaults(latest.current), { notMerge: true });
+      c.on("click", (p: unknown) => click.current?.(p as ChartClick));
+      observer = new ResizeObserver(() => c.resize());
+      observer.observe(el.current);
+    });
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      chart.current?.dispose();
+      chart.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    chart.current?.setOption(withDefaults(option), { notMerge: true, lazyUpdate: true });
+  }, [option]);
+
+  return (
+    <div ref={el} role="img" aria-label={label} style={{ height, width: "100%" }}
+         className={onClick ? "cursor-pointer" : undefined} />
+  );
+}
+
+function withDefaults(option: EChartsCoreOption): EChartsCoreOption {
+  const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  return { aria: { enabled: true }, animation: !reduced, ...option };
+}

@@ -1,0 +1,98 @@
+// Page filters live in the URL (shareable views, print/export friendly). Pure functions:
+// URL ⇄ state ⇄ API query string.
+import { CHANNELS, CONTENTS, LANGUAGES, PERIODS, SENTIMENTS, TABS, type PeriodKey, type TabKey } from "./types";
+
+export interface PageFilters {
+  tab: TabKey;
+  period: PeriodKey | "custom";
+  start: string | null;        // YYYY-MM-DD, custom period only (inclusive)
+  end: string | null;          // YYYY-MM-DD, inclusive
+  compare: boolean;            // show N-1
+  brand: string | null;
+  channels: string[];
+  sentiments: string[];
+  languages: string[];
+  contents: string[];
+}
+
+export type ListKey = "channels" | "sentiments" | "languages" | "contents";
+export const LIST_OPTIONS: Record<ListKey, readonly string[]> = {
+  channels: CHANNELS, sentiments: SENTIMENTS, languages: LANGUAGES, contents: CONTENTS,
+};
+// URL key and API key of each list filter
+const LIST_PARAM: Record<ListKey, string> = {
+  channels: "channel", sentiments: "sentiment", languages: "language", contents: "content",
+};
+
+export const DEFAULTS: PageFilters = {
+  tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null,
+  channels: [], sentiments: [], languages: [], contents: [],
+};
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+interface ParamsLike { get(name: string): string | null; getAll(name: string): string[] }
+
+export function parseFilters(sp: ParamsLike): PageFilters {
+  const tab = sp.get("tab");
+  const period = sp.get("period");
+  const start = sp.get("start");
+  const end = sp.get("end");
+  const custom = period === "custom" && !!start && !!end && DATE.test(start) && DATE.test(end) && start <= end;
+  const list = (k: ListKey) => {
+    const allowed = LIST_OPTIONS[k];
+    return Array.from(new Set(sp.getAll(LIST_PARAM[k]).filter((v) => allowed.includes(v))));
+  };
+  return {
+    tab: (TABS as readonly string[]).includes(tab ?? "") ? (tab as TabKey) : DEFAULTS.tab,
+    period: custom ? "custom" : (PERIODS as readonly string[]).includes(period ?? "") ? (period as PeriodKey) : DEFAULTS.period,
+    start: custom ? start : null,
+    end: custom ? end : null,
+    compare: sp.get("compare") !== "0",
+    brand: sp.get("brand") || null,
+    channels: list("channels"), sentiments: list("sentiments"), languages: list("languages"), contents: list("contents"),
+  };
+}
+
+/** URL query of the page (defaults left out, so a plain link stays short). */
+export function toSearch(f: PageFilters): string {
+  const p = new URLSearchParams();
+  if (f.tab !== DEFAULTS.tab) p.set("tab", f.tab);
+  if (f.period === "custom" && f.start && f.end) {
+    p.set("period", "custom"); p.set("start", f.start); p.set("end", f.end);
+  } else if (f.period !== DEFAULTS.period) p.set("period", f.period);
+  if (!f.compare) p.set("compare", "0");
+  if (f.brand) p.set("brand", f.brand);
+  for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
+  return p.toString();
+}
+
+/** The day after an inclusive YYYY-MM-DD end date (the API period end is exclusive). */
+export function nextDay(d: string): string {
+  const [y, m, day] = d.split("-").map(Number);
+  const n = new Date(Date.UTC(y, m - 1, day + 1));
+  return n.toISOString().slice(0, 10);
+}
+
+/** Query string for the API: the global filters only (the tab is in the path). Custom dates
+ *  are local days of the analytics timezone; the server reads naive times in that zone. */
+export function toApiQuery(f: PageFilters): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.period === "custom" && f.start && f.end) {
+    p.set("start", `${f.start}T00:00:00`);
+    p.set("end", `${nextDay(f.end)}T00:00:00`);
+  } else {
+    p.set("period", f.period === "custom" ? DEFAULTS.period : f.period);
+  }
+  if (f.brand) p.set("brand_id", f.brand);
+  for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
+  return p;
+}
+
+export function activeCount(f: PageFilters): number {
+  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + (f.brand ? 1 : 0);
+}
+
+export function resetFilters(f: PageFilters): PageFilters {
+  return { ...DEFAULTS, tab: f.tab };
+}

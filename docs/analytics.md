@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 (framing) and P1 (API of tab 1 and drill-down) done**. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 (framing), P1 (API of tab 1 and drill-down) and P2 (interface foundations and tab 1) done**. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -129,13 +129,26 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | 23 | Day × hour heatmap | `weekday` + `hour` |
 | 24 | Top sources and media | `source` |
 
+## Frontend (P2)
+
+- `src/lib/echarts.ts` is the only ECharts import. It registers only the charts and components in use (tree-shaken `echarts/core`) and holds the AynPulse theme (semantic sentiment colours, categorical palette, dark tooltip).
+- `src/components/analytics/`:
+  - `EChart`: loaded on demand, never on the server; resize; aria; reduced motion; PNG export.
+  - `ChartCard`: methodology "?", menu with PNG, raw data table and CSV, full screen.
+  - `KpiCard`: change shown as arrow plus signed text, sparkline, reason when a value is missing.
+  - `FilterBar`: sticky; period presets or custom days; N-1; brand; channels, sentiment, languages, content; chips; reset.
+  - `DrilldownDrawer`: chips of the point's filter, total, paginated list, sort, sentiment correction; Escape, focus trap, focus restored.
+  - `ExecutiveTab`: charts #1 to #5 and the 5 KPIs.
+- `src/lib/analytics/`: `filters.ts` (URL ⇄ state ⇄ API query), `drilldown.ts` (one pure `…Drill` function per chart), `format.ts` (Intl, CSV with BOM). Covered by Vitest (`npm test`, run in CI).
+- The filter state is the URL (`/analytics?tab=…&period=…&channel=…`), so a view can be shared as a link. The previous analytics page stays at `/analytics/overview` until its content has moved into the tabs.
+
 ## Phases
 
 | Phase | Content | Status |
 |---|---|---|
 | P0 | Framing: this document, `metrics.py`, `filters.py`, tests | done |
 | P1 | API of tab 1 and drill-down | done |
-| P2 | Frontend foundations (ECharts, URL filters, cards, drawer) and tab 1 | |
+| P2 | Frontend foundations (ECharts, URL filters, cards, drawer) and tab 1 | done |
 | P3 | Tab 2: sentiment, emotions, intents | |
 | P4 | Tab 3: competition | |
 | P5 | Tab 4: crisis and real time | |
