@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Reporting & Analytics, phase P0 (framing, no interface yet): `docs/analytics.md` (counting rules, dimensions, formulas, data inventory, API contract, chart → drill-down table, phase plan); `app/analytics/metrics.py` (NSS, change vs N-1, Share of Voice adding up to 100, engagement, Presence Score, waterfall, hourly anomalies) and `app/analytics/filters.py` (one filter layer for charts, drill-downs and exports; channels without provider names), with tests that every breakdown key drills down to the same count.
+
 ### Changed
 - PostgreSQL image pinned to `pgvector/pgvector:0.8.7-pg16-trixie` (compose, production, CI): the floating `pg16` tag moved to a newer Debian, whose C library changes collation versions under an existing database.
 

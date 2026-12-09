@@ -1,0 +1,133 @@
+# Reporting & Analytics module
+
+Status: **P0 (framing) done**. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+
+The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
+
+## Principles
+
+- **Real data only.** Numbers come from the database through the API. Fake data sets exist only in tests. When a piece of data does not exist yet, the chart says so; it never simulates it.
+- **Server-side aggregation** (FastAPI, PostgreSQL, RLS). The browser receives aggregates and pages of mentions, never the raw history.
+- **One filter layer** (`backend/app/analytics/filters.py`) for charts, drill-downs and exports. A point and its drill-down count exactly the same mentions; this is tested for every dimension.
+- **Providers stay invisible.** Channels are what the client recognises: Facebook, Instagram, TikTok, YouTube, LinkedIn, Reddit, Web, RSS. Scanner deliveries count under their network. Drill-down lists go through `client_view`.
+- **Honest statistics.** Sample sizes are shown. Below `REPINTEL_REPUTATION_MIN_SAMPLE` (10) analysed mentions, NSS and Presence Score are `null` ("sample too small"). `uncertain` and `unanalysed` are always counted and visible.
+
+## Counting rules
+
+These are shared with the rest of AynPulse (docs/REPUTATION_METHODOLOGY.md):
+
+| Rule | Implementation |
+|---|---|
+| A story counts once | reposts (`duplicate_of IS NOT NULL`) are excluded |
+| Homonyms are excluded | `about_target = 'no'` (human correction first) is excluded |
+| Humans before the model | sentiment = `corrected_sentiment` else `sentiment` |
+| Time of a mention | `published_at`, else `collected_at`, in the analytics timezone (`REPINTEL_ANALYTICS_TIMEZONE`, default `Africa/Algiers`) |
+| Whose mentions | by default the brand and its products (`entity_type` brand, product); competitors only where compared (Competition tab, Share of Voice) |
+| Period | `[start, end)`; N-1 = the period of the same length just before |
+
+## Dimensions (breakdown keys = drill-down filters)
+
+| Dimension | Values | SQL source |
+|---|---|---|
+| `channel` | facebook, instagram, tiktok, youtube, linkedin, reddit, web, rss (social without a known network: `social`) | social methods: `platform`, or `raw.scanner.platform` for Scanner; `connector = rss` → rss; otherwise web |
+| `sentiment` | positive, negative, neutral, mixed, uncertain, unanalysed | analysis not `done` → unanalysed |
+| `language` | `ar-DZ` (Darija), `ar`, `fr`, `en`, `kab`, `mixed`, `other`, `UNCERTAIN`, `unknown` | analysis language, else heuristic, else the mention's own |
+| `content` | post, comment, article | `content_type = comment` → comment; social → post; web → article |
+| `entity`, `entity_type` | brand, product or competitor name / type | `mentions.entity_name`, `entity_type` |
+| `source` | social account (author id or URL) or web site (domain) | the author on social networks, the domain on the web |
+| `day`, `hour`, `weekday` | local date, 0–23, 1 (Monday) … 7 (Sunday) | from the mention's time in the analytics timezone |
+| `emotion` | anger, frustration, joy, satisfaction, disappointment, fear, sadness, surprise, trust | `mention_analysis.emotions` (list) |
+| `topic` | free topics from the analysis | `mention_analysis.topics` (list) |
+| `intent` | complaint, praise, recommendation, purchase_intent, boycott_intent, support_dissatisfaction, escalation_threat, question, information, comparison | corrected intents, else model intents (list) |
+
+A mention counts once under **each** value of a list dimension (emotion, topic, intent), and the drill-down of a value returns exactly those mentions.
+
+## Formulas (`backend/app/analytics/metrics.py`)
+
+| Metric | Definition |
+|---|---|
+| Analysed | positive + negative + neutral + mixed (uncertain and unanalysed excluded) |
+| **NSS** | (positive − negative) / analysed × 100, bounded to [−100, +100]; `null` below the minimum sample. Reputation index = 50 + NSS / 2 |
+| **Change vs N-1** | (current − previous) / previous; `null` when previous = 0 (shown as "new") |
+| **Share of Voice** | entity value / sum over the brand and its followed competitors, in %. Largest-remainder rounding: the shares always add up to exactly 100 |
+| **Engagement** | reactions (or likes, or Reddit score) + comments (or replies) + shares, as reported by the source. `null` when the source reports none (web articles): unknown is not 0. Views are reach, not engagement |
+| **Engagement rate** | engagement / reach; shown only when reach is known (phase 6) |
+| **Presence Score (0–100)** | 30 % volume + 30 % engagement + 20 % channel diversity + 20 % NSS. Volume and engagement are relative to the best of the compared entities (no reliable sector average exists for Algeria); diversity = channels used / channels available; NSS mapped from [−100, 100] to [0, 1]. `null` when the NSS is `null`. Weights live in `PRESENCE_WEIGHTS` |
+| **Growth contribution** | waterfall: N-1 total → change per channel (largest first) → current total; previous + Σ changes = current |
+| **Hourly anomaly** | baseline = mean and standard deviation of the same hour over the previous 7 days; anomalous when value > mean + 2σ **and** ≥ 5 mentions |
+| **Granularity** | hourly up to 48 h, daily beyond |
+
+## Data inventory
+
+| Need | Available today | Notes |
+|---|---|---|
+| Volume, time, channel, content type, entity | yes | every mention |
+| Sentiment (with corrections), language/Darija, sarcasm, about-target | yes | `mention_analysis` |
+| Emotions (9), intents (10), topics | yes | `mention_analysis` |
+| Engagement | social only | `mentions.engagement`: reactions/likes, comments/replies, shares, views depending on the network |
+| Views | YouTube, TikTok, some Facebook | `engagement.views` |
+| Crises and emerging topics | yes | `crisis_events`, `trend_events` (chart markers) |
+| Authors | id and URL only | `author_external_id`, `author_url` |
+| **Author followers → reach, influencers** | no | phase 6: read them from the collectors' outputs when public |
+| **Mention tags** | no | phase 6: tenant tags (table, API, RLS) |
+| **Event annotations** | no | phase 6: manual events; crises already usable |
+| **Hashtags, emojis** | not extracted | phase 6: extracted from the text at ingestion |
+| **Geography (wilayas)** | no | out of scope (phase 9, from wilayas named in the text) |
+| **Propagation / patient zero** | partial (reposts, comment threads) | phase 9 |
+| X/Twitter, private groups, personal profiles, stories, private messages | not collected | listed as "not covered", never as a filter |
+
+## API contract (from P1)
+
+All endpoints require `mentions:read` and are tenant-scoped.
+
+- `GET /api/v1/analytics/{tab}`: aggregates of one tab. Tabs: `executive`, `sentiment`, `competition`, `crisis`, `audience`. Query parameters:
+  - `start`, `end` (ISO), or `period` = `24h` | `7d` | `30d` | `90d`;
+  - `compare=true` (N-1);
+  - `brand_id`, `project_id`;
+  - `entity_type[]`, `entity[]`, `channel[]`, `sentiment[]`, `language[]`, `content[]`, `emotion[]`, `topic[]`, `intent[]`.
+
+  Each chart block carries its own sample size and an `available` flag with a reason.
+- `GET /api/v1/analytics/drilldown`: the same parameters plus the point's filter (`d_channel`, `d_sentiment`, `d_language`, `d_content`, `d_emotion`, `d_topic`, `d_intent`, `d_entity`, `d_entity_type`, `d_source`, `d_day`, `d_hour`, `d_weekday`), `sort=recent|engagement`, `limit`, `offset`. It returns `{total, items}`, the items being mentions as `client_view` shows them.
+- `GET /api/v1/analytics/{tab}.csv` and `/drilldown.csv`: UTF-8 with BOM, configurable separator (P8).
+
+## Chart → drill-down filter
+
+Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the filter below; the global filters always apply too.
+
+| # | Chart | Filter produced by a click |
+|---|---|---|
+| 1 | Mentions and engagement over time | `day` (or `day` + `hour` in hourly mode) |
+| 3 | Sentiment donut | `sentiment` |
+| 5 | Growth contribution | `channel` |
+| 6 | Sentiment by channel | `channel` + `sentiment` |
+| 7 | Sentiment over time | `day` + `sentiment` |
+| 8 | Emotions | `emotion` |
+| 9 | Intents | `intent` |
+| 10 | Sankey channel → topic → sentiment | node: `channel` / `topic` / `sentiment`; link: both ends |
+| 11 | Share of Voice | `entity` |
+| 12 | Share of Voice over time | `entity` + `day` |
+| 13 | Positioning matrix | `entity` |
+| 14 | Sentiment by competitor | `entity` + `sentiment` |
+| 15 | Topics compared | `entity` + `topic` |
+| 16 | Hourly velocity and anomalies | `day` + `hour` |
+| 17 | Detractors | `source` + `sentiment = negative` |
+| 20 | Topic treemap | `topic` |
+| 23 | Day × hour heatmap | `weekday` + `hour` |
+| 24 | Top sources and media | `source` |
+
+## Phases
+
+| Phase | Content | Status |
+|---|---|---|
+| P0 | Framing: this document, `metrics.py`, `filters.py`, tests | done |
+| P1 | API of tab 1 and drill-down | |
+| P2 | Frontend foundations (ECharts, URL filters, cards, drawer) and tab 1 | |
+| P3 | Tab 2: sentiment, emotions, intents | |
+| P4 | Tab 3: competition | |
+| P5 | Tab 4: crisis and real time | |
+| P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | |
+| P7 | Tab 5: influence, topics, audience | |
+| P8 | Exports, saved views, scheduled sending, AI summary, accessibility and performance pass | |
+| P9 | Option: propagation, geography | |
+
+How to plug another data source later (for example OpenSearch): keep `filters.py` as the single definition of filters and dimensions, and implement the same `count`, `breakdown` and `mention_ids` signatures on the new store.

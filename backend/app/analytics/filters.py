@@ -1,0 +1,212 @@
+"""One filter layer for the Reporting & Analytics module (docs/analytics.md).
+
+Every chart, every drill-down list and every export builds its SQL `WHERE` here, so a point
+in a chart and the drill-down opened from it count exactly the same mentions.
+
+- `AnalyticsFilters`: the global filters of the page (period, brand, entities, channels…).
+- `Drilldown`: the extra filter carried by a clicked point (a channel, a day, an hour…),
+  always combined with the global filters (AND).
+- Dimensions (`DIMENSIONS`): the SQL expression of each breakdown key, the same expression
+  the drill-down uses to filter on that key.
+
+Shared counting rules (docs/REPUTATION_METHODOLOGY.md): reposts (`duplicate_of`) count once,
+mentions judged not about the target are excluded (human correction first), the effective
+sentiment is the correction if any, a mention's time is its publication time, else its
+collection time. Raw SQL with bound parameters only; RLS applies on top of the explicit
+tenant filter. Collection providers never appear: channels are what the client recognises.
+"""
+
+import uuid
+from dataclasses import dataclass, fields
+from datetime import date, datetime
+from typing import Any, Literal
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+
+SOCIAL_METHODS = ("scanner", "third_party_provider", "platform_api")
+_SOCIAL = "m.collection_method IN ('scanner','third_party_provider','platform_api')"
+
+TIME = "coalesce(m.published_at, m.collected_at)"
+LOCAL = f"timezone(:tz, {TIME})"
+# Social networks by name (Scanner deliveries carry theirs in their provenance), web
+# articles as "web", feed items as "rss". Never a provider name.
+CHANNEL = (f"CASE WHEN {_SOCIAL} THEN coalesce(m.platform, m.raw->'scanner'->>'platform',"
+           " 'social') WHEN m.connector = 'rss' THEN 'rss' ELSE 'web' END")
+SENTIMENT = ("CASE WHEN a.status IS DISTINCT FROM 'done' THEN 'unanalysed' "
+             "ELSE lower(coalesce(a.corrected_sentiment, a.sentiment, 'unanalysed')) END")
+LANGUAGE = "coalesce(a.language, a.heuristic_language, m.language, 'unknown')"
+CONTENT = (f"CASE WHEN m.content_type = 'comment' THEN 'comment' WHEN {_SOCIAL} THEN 'post' "
+           "ELSE 'article' END")
+# Who published: the account on social networks, the site on the web.
+SOURCE = f"CASE WHEN {_SOCIAL} THEN coalesce(m.author_external_id, m.author_url, m.domain) " \
+         "ELSE m.domain END"
+INTENTS = "coalesce(a.corrected_intents, a.intents, '{}')"
+
+Dimension = Literal["channel", "sentiment", "language", "entity", "entity_type", "content",
+                    "source", "day", "hour", "weekday", "emotion", "topic", "intent"]
+# key → (SQL expression, is an array)
+DIMENSIONS: dict[str, tuple[str, bool]] = {
+    "channel": (CHANNEL, False),
+    "sentiment": (SENTIMENT, False),
+    "language": (LANGUAGE, False),
+    "entity": ("m.entity_name", False),
+    "entity_type": ("m.entity_type", False),
+    "content": (CONTENT, False),
+    "source": (SOURCE, False),
+    "day": (f"({LOCAL})::date", False),
+    "hour": (f"extract(hour FROM {LOCAL})::int", False),
+    "weekday": (f"extract(isodow FROM {LOCAL})::int", False),     # 1 = Monday … 7 = Sunday
+    "emotion": ("coalesce(a.emotions, '{}')", True),
+    "topic": ("coalesce(a.topics, '{}')", True),
+    "intent": (INTENTS, True),
+}
+
+EntityType = Literal["brand", "product", "competitor"]
+OWN: tuple[EntityType, ...] = ("brand", "product")
+
+
+@dataclass(frozen=True)
+class AnalyticsFilters:
+    tenant_id: uuid.UUID
+    start: datetime                      # inclusive, timezone-aware
+    end: datetime                        # exclusive
+    brand_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+    entity_types: tuple[EntityType, ...] = OWN       # competitors only when asked
+    entities: tuple[str, ...] = ()
+    channels: tuple[str, ...] = ()
+    sentiments: tuple[str, ...] = ()
+    languages: tuple[str, ...] = ()
+    contents: tuple[str, ...] = ()
+    emotions: tuple[str, ...] = ()
+    topics: tuple[str, ...] = ()
+    intents: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.start.tzinfo is None or self.end.tzinfo is None:
+            raise ValueError("start and end must be timezone-aware")
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+
+    def shifted(self, start: datetime, end: datetime) -> "AnalyticsFilters":
+        """Same filters on another period (e.g. the previous one, for N-1)."""
+        values = {f.name: getattr(self, f.name) for f in fields(self)}
+        return AnalyticsFilters(**{**values, "start": start, "end": end})
+
+
+@dataclass(frozen=True)
+class Drilldown:
+    """The filter carried by a clicked point. Empty fields filter nothing."""
+    channels: tuple[str, ...] = ()
+    sentiments: tuple[str, ...] = ()
+    languages: tuple[str, ...] = ()
+    contents: tuple[str, ...] = ()
+    emotions: tuple[str, ...] = ()
+    topics: tuple[str, ...] = ()
+    intents: tuple[str, ...] = ()
+    entity: str | None = None
+    entity_type: str | None = None
+    source: str | None = None
+    day: date | None = None
+    hour: int | None = None
+    weekday: int | None = None
+
+    @classmethod
+    def of(cls, dimension: str, key: Any) -> "Drilldown":
+        """The drill-down of one breakdown key: `Drilldown.of("channel", "tiktok")`."""
+        plural = {"channel": "channels", "sentiment": "sentiments", "language": "languages",
+                  "content": "contents", "emotion": "emotions", "topic": "topics",
+                  "intent": "intents"}
+        if dimension in plural:
+            return cls(**{plural[dimension]: (key,)})
+        if dimension in ("entity", "entity_type", "source", "day", "hour", "weekday"):
+            return cls(**{dimension: key})
+        raise ValueError(f"unknown dimension {dimension!r}")
+
+
+def _in(expr: str, name: str, values: tuple[str, ...], is_array: bool,
+        where: list[str], params: dict[str, Any]) -> None:
+    if not values:
+        return
+    params[name] = list(values)
+    where.append(f"{expr} && CAST(:{name} AS text[])" if is_array
+                 else f"{expr} = ANY(CAST(:{name} AS text[]))")
+
+
+def where(f: AnalyticsFilters, d: Drilldown | None = None) -> tuple[str, dict[str, Any]]:
+    """`FROM … WHERE …` for mentions (alias m) joined to their analysis (alias a)."""
+    params: dict[str, Any] = {
+        "tenant": f.tenant_id, "start": f.start, "end": f.end,
+        "tz": get_settings().analytics_timezone, "etypes": list(f.entity_types),
+    }
+    w = [
+        "m.tenant_id = :tenant",
+        "m.duplicate_of IS NULL",
+        "coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'",
+        f"{TIME} >= :start", f"{TIME} < :end",
+        "m.entity_type = ANY(CAST(:etypes AS text[]))",
+    ]
+    if f.brand_id:
+        params["brand"] = f.brand_id
+        w.append("m.brand_id = :brand")
+    if f.project_id:
+        params["project"] = f.project_id
+        w.append("m.project_id = :project")
+    _in("m.entity_name", "entities", f.entities, False, w, params)
+    for key, values in (("channel", f.channels), ("sentiment", f.sentiments),
+                        ("language", f.languages), ("content", f.contents),
+                        ("emotion", f.emotions), ("topic", f.topics), ("intent", f.intents)):
+        expr, arr = DIMENSIONS[key]
+        _in(expr, f"f_{key}", values, arr, w, params)
+    if d:
+        for key, values in (("channel", d.channels), ("sentiment", d.sentiments),
+                            ("language", d.languages), ("content", d.contents),
+                            ("emotion", d.emotions), ("topic", d.topics),
+                            ("intent", d.intents)):
+            expr, arr = DIMENSIONS[key]
+            _in(expr, f"d_{key}", values, arr, w, params)
+        for key in ("entity", "entity_type", "source", "day", "hour", "weekday"):
+            value = getattr(d, key)
+            if value is not None:
+                params[f"d_{key}"] = value
+                w.append(f"{DIMENSIONS[key][0]} = :d_{key}")
+    sql = ("FROM mentions m LEFT JOIN mention_analysis a ON a.mention_id = m.id "
+           "WHERE " + " AND ".join(w))
+    return sql, params
+
+
+def count(db: Session, f: AnalyticsFilters, d: Drilldown | None = None) -> int:
+    """Number of mentions matching the global filters and the drill-down."""
+    sql, params = where(f, d)
+    return int(db.scalar(text(f"SELECT count(*) {sql}"), params) or 0)
+
+
+def breakdown(db: Session, f: AnalyticsFilters, dimension: str,
+              d: Drilldown | None = None) -> dict[Any, int]:
+    """Mentions per key of one dimension. For list dimensions (emotion, topic, intent) a
+    mention counts once under each of its values, exactly like `Drilldown.of` filters."""
+    expr, is_array = DIMENSIONS[dimension]
+    sql, params = where(f, d)
+    key = f"unnest({expr})" if is_array else expr
+    rows = db.execute(text(f"SELECT {key} AS k, count(*) AS n {sql} GROUP BY 1"), params)
+    return {r.k: int(r.n) for r in rows}
+
+
+def mention_ids(db: Session, f: AnalyticsFilters, d: Drilldown | None = None, *,
+                sort: Literal["recent", "engagement"] = "recent", limit: int = 25,
+                offset: int = 0) -> list[uuid.UUID]:
+    """The drill-down page: ids of the matching mentions, newest (or most engaging) first.
+    The caller loads them and shows them through `client_view`."""
+    sql, params = where(f, d)
+    engagement = ("coalesce((m.engagement->>'reactions')::bigint, (m.engagement->>'likes')"
+                  "::bigint, (m.engagement->>'score')::bigint, 0) + coalesce((m.engagement"
+                  "->>'comments')::bigint, (m.engagement->>'replies')::bigint, 0) + "
+                  "coalesce((m.engagement->>'shares')::bigint, 0)")
+    order = f"{engagement} DESC, {TIME} DESC" if sort == "engagement" else f"{TIME} DESC"
+    params.update(limit=limit, offset=offset)
+    rows = db.execute(text(f"SELECT m.id {sql} ORDER BY {order}, m.id "
+                           "LIMIT :limit OFFSET :offset"), params)
+    return [r.id for r in rows]
