@@ -68,6 +68,8 @@ const en = {
   "brands.aliasesHint":
     "Add every way people write this brand: Arabic script, Latin, Arabizi, common misspellings.",
   "brands.aliasPlaceholder": "e.g. جازي, djezy, djiizy",
+  "brands.aliasNoQuery": "Write spellings only, one per line or separated by commas: OR, AND and brackets are not used here. Add products in the brand page and words to leave out as exclusions.",
+  "brands.aliasTooLong": "Each spelling is limited to 200 characters: put one per line or separate them with commas.",
   "brands.status": "Status",
   "brands.status.active": "Active",
   "brands.status.paused": "Paused",
@@ -1349,6 +1351,8 @@ const fr: Dict = {
   "brands.aliasesHint":
     "Ajoutez toutes les façons d'écrire la marque : arabe, latin, arabizi, fautes courantes.",
   "brands.aliasPlaceholder": "ex. جازي, djezy, djiizy",
+  "brands.aliasNoQuery": "Écrivez seulement des graphies, une par ligne ou séparées par des virgules : OR, AND et les parenthèses ne sont pas utilisés ici. Ajoutez les produits dans la fiche de la marque et les mots à écarter en exclusions.",
+  "brands.aliasTooLong": "Chaque graphie est limitée à 200 caractères : mettez-en une par ligne ou séparez-les par des virgules.",
   "brands.status": "Statut",
   "brands.status.active": "Active",
   "brands.status.paused": "En pause",
@@ -2627,6 +2631,8 @@ const ar: Dict = {
   "brands.aliases": "الأسماء البديلة والكتابات والنقحرة",
   "brands.aliasesHint": "أضف كل طرق كتابة العلامة: بالعربية واللاتينية والعربيزي والأخطاء الشائعة.",
   "brands.aliasPlaceholder": "مثال: جازي، djezy، djiizy",
+  "brands.aliasNoQuery": "اكتب طرق الكتابة فقط، واحدة في كل سطر أو مفصولة بفواصل: لا تُستعمل هنا OR وAND والأقواس. أضف المنتجات في صفحة العلامة والكلمات المستبعدة في الاستثناءات.",
+  "brands.aliasTooLong": "كل طريقة كتابة محدودة بـ200 حرف: ضع واحدة في كل سطر أو افصلها بفواصل.",
   "brands.status": "الحالة",
   "brands.status.active": "نشطة",
   "brands.status.paused": "متوقفة مؤقتًا",

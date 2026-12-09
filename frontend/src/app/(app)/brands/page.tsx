@@ -10,6 +10,9 @@ import { useCan } from "@/lib/session";
 
 const PAGE = 25;
 const splitAliases = (s: string) => s.split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
+// Spellings are plain words: a search expression (OR, AND, brackets) is not understood here.
+const looksLikeQuery = (s: string) => /(^|\s)(OR|AND|NOT)(\s|$)|[()]/.test(s);
+const ALIAS_MAX = 200;
 
 function NewBrand({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
@@ -17,6 +20,7 @@ function NewBrand({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
   const [aliases, setAliases] = useState("");
+  const [aliasError, setAliasError] = useState("");
   const m = useMutation({
     mutationFn: () => api.post<Brand>("/brands", {
       name, website: website || null, aliases: splitAliases(aliases).map((alias) => ({ alias })),
@@ -26,16 +30,28 @@ function NewBrand({ onDone }: { onDone: () => void }) {
   const fe = fieldErrors(m.error);
   return (
     <Card title={t("brands.new")}>
-      <form className="grid gap-4 md:grid-cols-2" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
-        <div className="md:col-span-2">{!Object.keys(fe).length && <ErrorBanner error={m.error} />}</div>
+      <form className="grid gap-4 md:grid-cols-2" onSubmit={(e) => {
+        e.preventDefault();
+        const list = splitAliases(aliases);
+        const err = looksLikeQuery(aliases) ? t("brands.aliasNoQuery")
+          : list.some((a) => a.length > ALIAS_MAX) ? t("brands.aliasTooLong") : "";
+        setAliasError(err);
+        if (!err) m.mutate();
+      }}>
+        <div className="md:col-span-2">
+          {!(fe.name || fe.website) && <ErrorBanner error={m.error} />}
+        </div>
         <Field label={t("brands.name")} required value={name} onChange={(e) => setName(e.target.value)} error={fe.name} />
         <Field label={t("brands.website")} type="url" dir="ltr" placeholder="https://" value={website}
                onChange={(e) => setWebsite(e.target.value)} error={fe.website} />
         <label className="block md:col-span-2">
           <span className="label">{t("brands.aliases")}</span>
           <textarea className="field min-h-20" dir="auto" placeholder={t("brands.aliasPlaceholder")}
-                    value={aliases} onChange={(e) => setAliases(e.target.value)} />
-          <span className="mt-1 block text-xs text-ink-mute">{t("brands.aliasesHint")}</span>
+                    value={aliases} aria-invalid={!!aliasError}
+                    onChange={(e) => { setAliases(e.target.value); setAliasError(""); }} />
+          {aliasError
+            ? <span className="mt-1 block text-xs text-signal-neg">{aliasError}</span>
+            : <span className="mt-1 block text-xs text-ink-mute">{t("brands.aliasesHint")}</span>}
         </label>
         <div className="flex gap-2 md:col-span-2">
           <Button type="submit" disabled={m.isPending}>{t("common.save")}</Button>

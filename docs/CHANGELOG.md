@@ -5,6 +5,7 @@
 ### Fixed
 - Deployment: `.env.production.example` no longer puts comments after values. Docker Compose kept them as part of the value, so an empty `REPINTEL_SENTRY_DSN=  # …` turned Sentry on with a bogus DSN and the API did not start.
 - `scripts/merge-env.sh` cleans existing files on every run (comments after values removed, list settings such as `REPINTEL_PLATFORM_NOTIFY_EMAILS` turned into JSON from `a@x.dz, b@x.dz`); with no argument it only cleans.
+- Brands: a new brand whose spellings were typed as a search expression (`OR`, `AND`, brackets) or as one line over 200 characters was silently not saved; the form now says why and how to enter spellings.
 - `scripts/init-env.sh`: the Contabo example uses the real endpoint (`eu2.contabostorage.com`, region `us-east-1`).
 
 ## 0.12.0 — Autonomous monitoring, Instagram, one search (2026-12-04)
