@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.2 — AI budget for operators (2026-12-09)
 
 ### Added
 - Monthly AI budget, for platform operators only (`app/nlp/budget.py`). The organisation page of the admin console shows the AI calls used out of the plan limit and how many mentions wait because the budget is used up, with a "queue them now" button (audited as `platform.ai_requeued`). The daily maintenance queues blocked mentions again as soon as there is room (new month or raised limit), and e-mails `REPINTEL_PLATFORM_NOTIFY_EMAILS` when an organisation crosses 80 % and 100 %. Clients never see the reason: the analysis `error` no longer carries `ai_quota_reached`, they only see "pending".
