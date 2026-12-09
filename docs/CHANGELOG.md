@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 — Reporting & Analytics, executive view (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P2: new `/analytics` page with 5 tabs (the executive view is complete, the other tabs arrive phase by phase). Filters live in the URL: period presets or custom days, N-1, brand, channels, sentiment, languages, content type. The executive view shows the 5 KPIs (reach marked "coming soon"), mentions and engagement over time with crisis markers, Presence Score against competitors, sentiment donut, NSS bullet with N-1, and growth waterfall by channel. Each chart card has a methodology note, PNG download, data table with CSV export and full screen. Clicking a point opens the matching mentions in a side panel, with sorting and sentiment correction. ECharts 5 is tree-shaken and loaded on demand; Vitest covers the pure functions (`npm test`, in CI). The previous page moved to `/analytics/overview`.
