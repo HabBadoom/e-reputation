@@ -128,3 +128,14 @@ export interface AudienceTab {
   influencers: { source: string; label: string; channel: string; followers: number; mentions: number;
                  engagement: number; rate: number | null; sentiment: string }[];
 }
+
+export interface Geography {
+  total: number;
+  located: number;
+  wilayas: { code: string; name_fr: string; name_ar: string; count: number; positive: number; negative: number; nss: number | null }[];
+}
+export interface Spread { source: string; label: string; channel: string; published_at: string | null; url: string }
+export interface Propagation {
+  cascades: { id: string; title: string; url: string; origin: Spread; reposts: Spread[]; hours_to_last: number | null }[];
+  conversations: { id: string; excerpt: string; url: string; channel: string; label: string; comments: number }[];
+}

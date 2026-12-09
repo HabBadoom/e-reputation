@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Reporting & Analytics, phase P9:
+  - **Wilayas named in the mentions** (migration 0026). Detection covers the 58 wilayas in French, latin and Arabic spellings, with guards for ambiguous names. A `wilaya` dimension and drill-down are added, and the Audience tab gets a ranked bar chart coloured by NSS.
+  - **Propagation** (Crisis tab):
+    - stories taken up by other sites, shown as a force graph with "patient zero" (the first publisher) highlighted, plus how long the story took to spread;
+    - the most commented posts.
+
 ## 0.19.0 — Analytics: exports, saved views, findings (2026-12-09)
 
 ### Added

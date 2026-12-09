@@ -18,6 +18,7 @@ import type { MessageKey } from "@/lib/i18n";
 import { ChartCard, ChartState } from "./ChartCard";
 import { EChart, type EChartHandle } from "./EChart";
 import { useOptionLabel } from "./labels";
+import { GeographyCard } from "./SpreadCards";
 
 const SENT: Record<string, string> = { positive: COLORS.positive, negative: COLORS.negative, neutral: COLORS.neutral, none: COLORS.mute };
 
@@ -199,6 +200,8 @@ export function AudienceTab({ filters, onDrill }: {
                   }} />
         ) : <ChartState kind="empty" height={320} />}
       </ChartCard>
+
+      <GeographyCard filters={filters} onDrill={onDrill} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title={t("an.c24")} info={t("an.i.c24")} file="top-sources"

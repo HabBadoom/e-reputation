@@ -17,6 +17,7 @@ import type { MessageKey } from "@/lib/i18n";
 import { ChartCard, ChartState } from "./ChartCard";
 import { EChart, type EChartHandle } from "./EChart";
 import { useOptionLabel } from "./labels";
+import { PropagationCard } from "./SpreadCards";
 
 const LIVE_EVERY = 60_000;
 
@@ -152,6 +153,8 @@ export function CrisisTab({ filters, onDrill }: {
           ) : <ChartState kind={live.isLoading ? "loading" : "empty"} height={200} message={t("an.noNegative")} />}
         </ChartCard>
       </div>
+
+      <PropagationCard filters={filters} />
 
       <ChartCard title={t("an.emerging")} info={t("an.i.emerging")} file="emerging-topics"
                  data={{ columns: [t("an.d.day"), t("an.col.topic"), t("an.k.volume"), t("an.usual")],

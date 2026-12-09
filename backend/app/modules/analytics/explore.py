@@ -82,6 +82,7 @@ class PointParams:
                  d_emoji: list[str] = Query(default=[], max_length=20),
                  d_tag: list[uuid.UUID] = Query(default=[], max_length=20),
                  d_word: list[str] = Query(default=[], max_length=5),
+                 d_wilaya: list[str] = Query(default=[], max_length=58),
                  d_entity: str | None = Query(default=None, max_length=200),
                  d_entity_type: Literal["brand", "product", "competitor"] | None = None,
                  d_source: str | None = Query(default=None, max_length=500),
@@ -94,6 +95,7 @@ class PointParams:
             emotions=tuple(d_emotion), topics=tuple(d_topic), intents=tuple(d_intent),
             hashtags=tuple(h.lower() for h in d_hashtag), emojis=tuple(d_emoji),
             tags=tuple(str(x) for x in d_tag), words=tuple(w.lower() for w in d_word),
+            wilayas=tuple(w.zfill(2) for w in d_wilaya),
             entity=d_entity, entity_type=d_entity_type, source=d_source, day=d_day,
             hour=d_hour, weekday=d_weekday)
 
@@ -923,6 +925,144 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
                          timezone=get_settings().analytics_timezone),
         total=total, topics=topics, words=words, hashtags=tagstats("m.hashtags"),
         emojis=tagstats("m.emojis"), heatmap=heat, sources=sources, influencers=influencers)
+
+
+# --- P9: geography and propagation ----------------------------------------------------------
+
+
+class WilayaRow(BaseModel):
+    code: str
+    name_fr: str
+    name_ar: str
+    count: int
+    positive: int
+    negative: int
+    nss: float | None
+
+
+class Geography(BaseModel):
+    period: PeriodOut
+    total: int
+    located: int                    # mentions naming at least one wilaya
+    wilayas: list[WilayaRow]
+
+
+@router.get("/geography", response_model=Geography)
+def geography(ctx: AuthContext = Depends(require("mentions:read")),
+              db: Session = Depends(get_db), p: Params = Depends()) -> Geography:
+    f = _resolve(db, ctx, p)
+    ps, pe = mx.previous_period(f.start, f.end)
+    sql, params = af.where(f)
+    total, located = db.execute(text(f"""
+        SELECT count(*), count(*) FILTER (WHERE cardinality(m.wilayas) > 0) {sql}"""),
+        params).one()
+    cells: dict[str, dict[str, int]] = {}
+    for code, sent, n in af.cross(db, f, ["wilaya", "sentiment"]):
+        cells.setdefault(code, {}).setdefault(sent, 0)
+        cells[code][sent] += int(n)
+    names = {r.code: (r.name_fr, r.name_ar)
+             for r in db.execute(text("SELECT code, name_fr, name_ar FROM wilayas"))}
+    m = get_settings().reputation_min_sample
+    rows = [WilayaRow(code=c, name_fr=names.get(c, (c, c))[0], name_ar=names.get(c, (c, c))[1],
+                      count=sum(v.values()), positive=v.get("positive", 0),
+                      negative=v.get("negative", 0),
+                      nss=mx.nss(v.get("positive", 0), v.get("negative", 0), mx.analysed(v), m))
+            for c, v in cells.items()]
+    return Geography(
+        period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
+                         granularity=mx.granularity(f.start, f.end),
+                         timezone=get_settings().analytics_timezone),
+        total=int(total), located=int(located),
+        wilayas=sorted(rows, key=lambda r: (-r.count, r.code)))
+
+
+MAX_NODES = 150
+
+
+class Spread(BaseModel):
+    source: str
+    label: str
+    channel: str
+    published_at: datetime | None
+    url: str
+
+
+class Cascade(BaseModel):
+    id: uuid.UUID                   # the original mention
+    title: str
+    url: str
+    origin: Spread                  # "patient zero": the first to publish it
+    reposts: list[Spread]
+    hours_to_last: float | None     # spread duration
+
+
+class Conversation(BaseModel):
+    id: uuid.UUID
+    excerpt: str
+    url: str
+    channel: str
+    label: str
+    comments: int
+
+
+class Propagation(BaseModel):
+    cascades: list[Cascade]
+    conversations: list[Conversation]
+
+
+@router.get("/propagation", response_model=Propagation)
+def propagation(ctx: AuthContext = Depends(require("mentions:read")),
+                db: Session = Depends(get_db), p: Params = Depends()) -> Propagation:
+    """How stories spread: articles taken up by other sites (reposts of the same content,
+    first publisher first) and the social posts that drew the most comments."""
+    f = _resolve(db, ctx, p)
+    sql, params = af.where(f)
+    cols = (f"m.id, m.title, m.url, m.domain, m.publisher, {af.SOURCE} AS source, "
+            f"{af.CHANNEL} AS channel, {af.TIME} AS at")
+    origins = {r.id: r for r in db.execute(text(f"""
+        SELECT {cols}, (SELECT count(*) FROM mentions d WHERE d.duplicate_of = m.id) AS n
+        {sql} AND EXISTS (SELECT 1 FROM mentions d WHERE d.duplicate_of = m.id)
+        ORDER BY n DESC, at LIMIT 10"""), params)}  # noqa: S608
+    reposts: dict[uuid.UUID, list[Any]] = {}
+    if origins:
+        for r in db.execute(text(f"""
+                SELECT m.duplicate_of AS origin, {cols} FROM mentions m
+                LEFT JOIN mention_analysis a ON a.mention_id = m.id
+                WHERE m.tenant_id = :tenant AND m.duplicate_of = ANY(CAST(:ids AS uuid[]))
+                ORDER BY at LIMIT :cap"""),  # noqa: S608
+                {"tenant": ctx.tenant_id, "ids": [str(i) for i in origins], "cap": MAX_NODES,
+                 "tz": params["tz"]}):
+            reposts.setdefault(r.origin, []).append(r)
+
+    def spread(r: Any) -> Spread:
+        lbl = (r.domain or r.source) if r.channel in ("web", "rss") else (
+            r.publisher or (r.source[5:] if (r.source or "").startswith("name:") else
+                            (r.domain or r.source or "")))
+        return Spread(source=r.source or "", label=lbl or "", channel=r.channel,
+                      published_at=r.at, url=r.url)
+
+    cascades = []
+    for oid, o in origins.items():
+        rs = reposts.get(oid, [])
+        # patient zero = the earliest publication among the original and its reposts
+        everyone = sorted([o, *rs], key=lambda r: (r.at is None, r.at))
+        first, others = everyone[0], everyone[1:]
+        last = max((r.at for r in everyone if r.at), default=None)
+        hours = round((last - first.at).total_seconds() / 3600, 1) if last and first.at else None
+        cascades.append(Cascade(id=oid, title=o.title or "", url=o.url, origin=spread(first),
+                                reposts=[spread(r) for r in others], hours_to_last=hours))
+    conv = db.execute(text(f"""
+        SELECT m.id, left(coalesce(nullif(m.title, ''), m.original_text), 160) AS excerpt, m.url,
+               {af.CHANNEL} AS channel, m.publisher, m.domain, {af.SOURCE} AS source,
+               (SELECT count(*) FROM mentions c WHERE c.parent_mention_id = m.id) AS n
+        {sql} AND {af.CONTENT} = 'post'
+          AND EXISTS (SELECT 1 FROM mentions c WHERE c.parent_mention_id = m.id)
+        ORDER BY n DESC LIMIT 10"""), params)  # noqa: S608
+    conversations = [Conversation(
+        id=r.id, excerpt=r.excerpt or "", url=r.url, channel=r.channel,
+        label=r.publisher or (r.domain if r.domain != "scanner.aynpulse" else "") or "",
+        comments=int(r.n)) for r in conv]
+    return Propagation(cascades=cascades, conversations=conversations)
 
 
 @router.get("/drilldown", response_model=DrilldownPage)

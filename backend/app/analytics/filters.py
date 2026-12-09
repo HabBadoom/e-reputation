@@ -72,7 +72,7 @@ WORDS = (r"ARRAY(SELECT DISTINCT w FROM regexp_split_to_table(lower(coalesce(m.t
 
 Dimension = Literal["channel", "sentiment", "language", "entity", "entity_type", "content",
                     "source", "day", "hour", "weekday", "emotion", "topic", "intent",
-                    "hashtag", "emoji", "tag", "word"]
+                    "hashtag", "emoji", "tag", "word", "wilaya"]
 # key → (SQL expression, is an array)
 DIMENSIONS: dict[str, tuple[str, bool]] = {
     "channel": (CHANNEL, False),
@@ -92,6 +92,7 @@ DIMENSIONS: dict[str, tuple[str, bool]] = {
     "emoji": ("m.emojis", True),
     "tag": (TAGS, True),                 # tag ids (as text)
     "word": (WORDS, True),
+    "wilaya": ("m.wilayas", True),       # codes "01"…"58" of the wilayas named in the text
 }
 
 EntityType = Literal["brand", "product", "competitor"]
@@ -142,6 +143,7 @@ class Drilldown:
     emojis: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
     words: tuple[str, ...] = ()
+    wilayas: tuple[str, ...] = ()
     entity: str | None = None
     entity_type: str | None = None
     source: str | None = None
@@ -155,7 +157,7 @@ class Drilldown:
         plural = {"channel": "channels", "sentiment": "sentiments", "language": "languages",
                   "content": "contents", "emotion": "emotions", "topic": "topics",
                   "intent": "intents", "hashtag": "hashtags", "emoji": "emojis", "tag": "tags",
-                  "word": "words"}
+                  "word": "words", "wilaya": "wilayas"}
         if dimension in plural:
             return cls(**{plural[dimension]: (key,)})
         if dimension in ("entity", "entity_type", "source", "day", "hour", "weekday"):
@@ -203,7 +205,8 @@ def where(f: AnalyticsFilters, d: Drilldown | None = None) -> tuple[str, dict[st
                             ("language", d.languages), ("content", d.contents),
                             ("emotion", d.emotions), ("topic", d.topics),
                             ("intent", d.intents), ("hashtag", d.hashtags),
-                            ("emoji", d.emojis), ("tag", d.tags), ("word", d.words)):
+                            ("emoji", d.emojis), ("tag", d.tags), ("word", d.words),
+                            ("wilaya", d.wilayas)):
             expr, arr = DIMENSIONS[key]
             _in(expr, f"d_{key}", values, arr, w, params)
         for key in ("entity", "entity_type", "source", "day", "hour", "weekday"):

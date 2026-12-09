@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  wilayaDrill,
   emojiDrill, hashtagDrill, heatDrill, sourceDrill, topicDrill, wordDrill,
   detractorDrill, negativeDrill, velocityDrill,
   channelSentimentDrill, entityDrill, entitySentimentDrill, entityTimeDrill, entityTopicDrill, drillQuery, emotionDrill, growthDrill, intentDrill, isEmpty, sankeyDrill, sentimentDrill,
@@ -77,5 +78,11 @@ describe("drill-down contract, tab 5", () => {
     expect(emojiDrill("😡")).toEqual({ emoji: "😡" });
     expect(drillQuery(heatDrill(1, 0)).toString()).toBe("d_hour=0&d_weekday=1");
     expect(sourceDrill("name:Ali")).toEqual({ source: "name:Ali" });
+  });
+});
+
+describe("drill-down contract, P9", () => {
+  it("wilayas", () => {
+    expect(drillQuery(wilayaDrill("31")).toString()).toBe("d_wilaya=31");
   });
 });

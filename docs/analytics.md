@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 to P8 done**. The module is complete; P9 (propagation, geography) is optional. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 to P9 done**. The module is complete. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -40,6 +40,7 @@ These are shared with the rest of AynPulse (docs/REPUTATION_METHODOLOGY.md):
 | `topic` | free topics from the analysis | `mention_analysis.topics` (list) |
 | `hashtag`, `emoji` | lower-cased hashtags (any script), emoji pictographs | generated columns (0024) |
 | `tag` | tag ids | `mention_tag_links` |
+| `wilaya` | `01` … `58` | generated column `mentions.wilayas` (0026) |
 | `word` | words of the title and text, lower-cased, 3+ characters, any script | `filters.WORDS`: the word cloud and its drill-down split the text the same way |
 | `intent` | complaint, praise, recommendation, purchase_intent, boycott_intent, support_dissatisfaction, escalation_threat, question, information, comparison | corrected intents, else model intents (list) |
 
@@ -76,8 +77,8 @@ A mention counts once under **each** value of a list dimension (emotion, topic, 
 | Mention tags | yes (P6) | `mention_tags`, `mention_tag_links` (RLS); `/tags`, `PUT/DELETE /mentions/{id}/tags/{tag}`; filter `tag=` and dimension `tag` |
 | Event annotations | yes (P6) | `analytics_events` (RLS); `/analytics/events`; drawn on the timeline with crises |
 | Hashtags, emojis | yes (P6) | generated columns `mentions.hashtags` and `mentions.emojis`, computed by Postgres for every collector and for existing rows; dimensions `hashtag` and `emoji` |
-| **Geography (wilayas)** | no | out of scope (phase 9, from wilayas named in the text) |
-| **Propagation / patient zero** | partial (reposts, comment threads) | phase 9 |
+| Geography (wilayas) | yes (P9), wilayas *named in the text* | migration 0026: `wilayas` reference table (58, 2019 division) and generated column `mentions.wilayas` (`detect_wilayas()`, French, latin and Arabic spellings; ambiguous names need "wilaya de" / "ولاية"; "الجزائر" alone is Algeria, not Algiers). Not the author's location. Shown as ranked bars; a choropleth map needs a licensed GeoJSON of the wilayas embedded in the repository |
+| Propagation / patient zero | yes (P9) | reposts (`duplicate_of`): the earliest publication of a story is patient zero; comment threads (`parent_mention_id`): most commented posts. Not a drill-down: reposts are excluded from counts by design, so the cards link to the articles themselves |
 | X/Twitter, private groups, personal profiles, stories, private messages | not collected | listed as "not covered", never as a filter |
 
 ## API contract
@@ -125,6 +126,8 @@ The live feed of negative mentions is the drill-down endpoint itself (`d_sentime
 - `heatmap`: weekday × hour.
 - `sources`: the top 15 accounts or sites, with volume, engagement and NSS.
 - `influencers`: accounts with a public follower count, with followers, mentions, engagement, rate (average engagement per mention / followers) and dominant sentiment.
+
+`geography` (P9) returns the total, the number of mentions naming a wilaya, and per wilaya the count, positive, negative and NSS. `propagation` (P9) returns up to 10 stories taken up by other sites (origin, reposts in order, hours to the last) and the 10 most commented posts.
 
 Specification for the other tabs:
 
@@ -197,6 +200,6 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | done |
 | P7 | Tab 5: influence, topics, audience | done |
 | P8 | Exports, saved views, scheduled sending, findings, accessibility and performance pass | done |
-| P9 | Option: propagation, geography | |
+| P9 | Propagation, geography | done |
 
 How to plug another data source later (for example OpenSearch): keep `filters.py` as the single definition of filters and dimensions, and implement the same `count`, `breakdown` and `mention_ids` signatures on the new store.

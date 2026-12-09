@@ -504,6 +504,9 @@ class Mention(Base):
         "extract_hashtags(coalesce(title, '') || ' ' || coalesce(original_text, ''))"))
     emojis: Mapped[list[str]] = mapped_column(ARRAY(Text), Computed(
         "extract_emojis(coalesce(title, '') || ' ' || coalesce(original_text, ''))"))
+    # 0026: wilayas named in the text (not the author's location)
+    wilayas: Mapped[list[str]] = mapped_column(ARRAY(Text), Computed(
+        "detect_wilayas(coalesce(title, '') || ' ' || coalesce(original_text, ''))"))
 
 
 class MentionTag(Base):

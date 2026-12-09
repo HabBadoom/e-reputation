@@ -15,6 +15,7 @@ export interface Drilldown {
   emoji?: string;
   tag?: string;          // tag id
   word?: string;
+  wilaya?: string;       // "01"…"58"
   entity?: string;
   entity_type?: "brand" | "product" | "competitor";
   source?: string;
@@ -28,7 +29,7 @@ export interface Drilldown {
 
 export type DrillKey = keyof Drilldown;
 export const DRILL_KEYS: DrillKey[] = ["channel", "sentiment", "language", "content", "emotion", "topic",
-  "intent", "hashtag", "emoji", "tag", "word", "entity", "entity_type", "source", "day", "hour", "weekday"];
+  "intent", "hashtag", "emoji", "tag", "word", "wilaya", "entity", "entity_type", "source", "day", "hour", "weekday"];
 
 /** API query parameters of a drill-down (`d_<key>`). */
 export function drillQuery(d: Drilldown): URLSearchParams {
@@ -165,4 +166,11 @@ export function heatDrill(weekday: number, hour: number): Drilldown {
 /** #24 top sources, #25 influencers: one account or site. */
 export function sourceDrill(source: string): Drilldown {
   return { source };
+}
+
+// --- per chart (P9) ------------------------------------------------------------------------
+
+/** Geography: the mentions naming a wilaya. */
+export function wilayaDrill(code: string): Drilldown {
+  return { wilaya: code };
 }
