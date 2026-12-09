@@ -37,6 +37,7 @@ from app.db.models import (
 from app.db.session import get_db, set_context
 from app.modules.audit.service import record
 from app.modules.billing.entitlements import KEYS
+from app.nlp import budget as ai_budget
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -135,6 +136,7 @@ def tenant_detail(tenant_id: uuid.UUID, ctx: AuthContext = Depends(require_platf
         "billing_account": _account_out(acct),
         "missing_billing_fields": inv_svc.missing_buyer_fields(acct),
         "usage_month": month_summary(db),
+        "ai_budget": ai_budget.summary(db, tenant_id),
         "invoices": [_invoice_out(db, i) for i in db.scalars(
             select(Invoice).where(Invoice.tenant_id == tenant_id)
             .order_by(Invoice.created_at.desc()))],
@@ -147,6 +149,20 @@ def tenant_detail(tenant_id: uuid.UUID, ctx: AuthContext = Depends(require_platf
     }
     _leave(db, ctx)
     return out
+
+
+@router.post("/tenants/{tenant_id}/ai-requeue")
+def ai_requeue(tenant_id: uuid.UUID, request: Request,
+               ctx: AuthContext = Depends(require_platform_admin),
+               db: Session = Depends(get_db)) -> dict[str, int]:
+    """Queue the mentions blocked by the AI budget now (as far as the budget allows)."""
+    _enter(db, ctx, tenant_id)
+    n = ai_budget.requeue(db, tenant_id)
+    record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
+           action="platform.ai_requeued", target_type="tenant", target_id=tenant_id,
+           meta={"queued": n}, request=request)
+    db.commit()
+    return {"queued": n}
 
 
 class SubscriptionPatch(BaseModel):

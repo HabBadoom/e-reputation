@@ -155,7 +155,9 @@ def effective(a: MentionAnalysis | None) -> dict[str, Any]:
         "emotions": list(a.emotions or []), "topics": list(a.topics or []),
         "translation_fr": a.translation_fr, "agreement": a.agreement,
         "arbitration_used": a.arbitration_used, "corrected": a.corrected_at is not None,
-        "analysed_at": a.analysed_at, "error": a.error,
+        "analysed_at": a.analysed_at,
+        # the AI budget is the operator's business: clients only see "pending"
+        "error": None if a.error == "ai_quota_reached" else a.error,
     }
 
 

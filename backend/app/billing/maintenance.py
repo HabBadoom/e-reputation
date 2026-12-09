@@ -3,6 +3,8 @@
 - data retention: each organization's mentions, reports and browser traces older than its
   plan's `max_retention_days` (capped by REPINTEL_RETENTION_MAX_DAYS) are deleted;
 - old usage events are pruned (kept 400 days for billing history);
+- AI budget (`app.nlp.budget`): mentions blocked by the monthly AI budget are queued again
+  when there is room, and the platform operators are e-mailed at 80 % and 100 %;
 - Scanner retention (`app.scanner.retention`): sent images and abandoned collections."""
 
 import logging
@@ -91,6 +93,10 @@ def run_daily(now: datetime | None = None) -> dict[str, Any]:
                 if tid in expired:
                     stats["emails"] += _notify_expired(db, tid)
                 res = purge_tenant(db, tid, now)
+                from app.nlp import budget
+                ai = budget.daily(db, tid, now)
+                if ai["requeued"] or ai["notified"]:
+                    stats.setdefault("ai_budget", {})[str(tid)] = ai
                 if any(v for k, v in res.items() if k != "retention_days"):
                     stats["purged"][str(tid)] = res
         except Exception:

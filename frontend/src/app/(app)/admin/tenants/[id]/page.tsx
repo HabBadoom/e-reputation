@@ -16,6 +16,45 @@ const METHODS = ["bank_transfer", "ccp", "cheque", "cash", "card", "other"] as c
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 const toIso = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : null);
 
+// Operators only: the client never sees the AI budget nor why an analysis waits.
+function AiBudgetCard({ d }: { d: AdminTenantDetail }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const b = d.ai_budget;
+  const m = useMutation({
+    mutationFn: () => api.post<{ queued: number }>(`/admin/tenants/${d.id}/ai-requeue`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "tenant", d.id] }),
+  });
+  const pct = b.share === null ? null : Math.min(100, Math.round(b.share * 100));
+  const tone = pct === null ? "bg-brand" : pct >= 100 ? "bg-signal-neg" : pct >= 80 ? "bg-signal-warn" : "bg-brand";
+  return (
+    <Card title={t("adm.ai.title")}>
+      <div className="space-y-3 text-sm">
+        <p className="tabular-nums">
+          <span className="text-lg font-semibold">{b.used.toLocaleString()}</span>
+          {" / "}{b.limit === null ? t("adm.ai.unlimited") : b.limit.toLocaleString()} {t("adm.ai.calls")}
+          {pct !== null && <span className="ms-2 text-ink-mute">({pct} %)</span>}
+        </p>
+        {pct !== null && (
+          <div className="h-2 w-full rounded bg-paper-sunk" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className={`h-2 rounded ${tone}`} style={{ width: `${pct}%` }} />
+          </div>
+        )}
+        <p className="text-xs text-ink-mute">{t("adm.ai.cost", { n: b.cost_per_mention })}</p>
+        {b.blocked > 0 ? (
+          <div className="flex flex-wrap items-center gap-3 rounded border border-signal-warn/40 bg-signal-warn/10 px-3 py-2">
+            <span>{t("adm.ai.blocked", { n: b.blocked })}</span>
+            <Button variant="ghost" onClick={() => m.mutate()} disabled={m.isPending}>{t("adm.ai.requeue")}</Button>
+            {m.data && <span className="text-xs text-ink-mute">{m.data.queued ? t("adm.ai.queued", { n: m.data.queued }) : t("adm.ai.noRoom")}</span>}
+          </div>
+        ) : <p className="text-xs text-ink-mute">{t("adm.ai.none")}</p>}
+        <ErrorBanner error={m.error} />
+        <p className="text-xs text-ink-mute">{t("adm.ai.auto")}</p>
+      </div>
+    </Card>
+  );
+}
+
 function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -274,6 +313,7 @@ export default function TenantAdminPage() {
         <p className="text-sm text-ink-mute"><code>{d.slug}</code> · {fmtDay(d.created_at, locale)}</p>
       </div>
       <SubscriptionCard id={d.id} sub={d.subscription} />
+      <AiBudgetCard d={d} />
       <RequestsCard d={d} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title={t("adm.usageMonth")}>

@@ -385,6 +385,7 @@ export interface AdminTenantDetail {
   id: string; name: string; slug: string; created_at: string; subscription: AdminSubscription;
   billing_account: Partial<BillingAccount>; missing_billing_fields: string[];
   usage_month: Record<string, number>; invoices: AdminInvoice[];
+  ai_budget: { used: number; limit: number | null; blocked: number; cost_per_mention: number; share: number | null };
   requests: { id: string; plan_key: string; billing_interval: string; message: string; status: string; created_at: string }[];
 }
 export interface AdminPlan {
