@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 — Analytics: wilayas and propagation (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P9:
