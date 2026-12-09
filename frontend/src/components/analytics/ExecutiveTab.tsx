@@ -9,7 +9,7 @@ import { useMemo, useRef } from "react";
 import { useI18n } from "@/components/providers";
 import { growthDrill, sentimentDrill, timelineDrill, type Drilldown } from "@/lib/analytics/drilldown";
 import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
-import { fmtBucket, fmtNumber } from "@/lib/analytics/format";
+import { fmtBucket, fmtNumber, fmtPercent } from "@/lib/analytics/format";
 import { SENTIMENTS, type Executive, type SentimentKey } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
 import { COLORS } from "@/lib/echarts";
@@ -19,6 +19,7 @@ import { EChart, type EChartHandle } from "./EChart";
 import { KpiCard } from "./KpiCard";
 import { useOptionLabel } from "./labels";
 
+const MAIN = ["positive", "neutral", "negative"] as const;
 const SENT_COLOR: Record<SentimentKey, string> = {
   positive: COLORS.positive, neutral: COLORS.neutral, negative: COLORS.negative,
   mixed: COLORS.mixed, uncertain: COLORS.uncertain, unanalysed: COLORS.unanalysed,
@@ -91,19 +92,22 @@ export function ExecutiveTab({ filters, onDrill }: {
     };
   }, [x, locale]);
 
-  const sentKeys = useMemo(() => (x ? SENTIMENTS.filter((k) => x.sentiment.counts[k] > 0) : []), [x]);
+  // The donut shows the three sentiments; mixed, uncertain and not-analysed mentions are
+  // reported under it (counted, not drawn).
+  const sentTotal = x ? MAIN.reduce((a, k) => a + x.sentiment.counts[k], 0) : 0;
   const sentiment = useMemo<EChartsCoreOption | null>(() => {
-    if (!x || !x.sentiment.total) return null;
+    if (!x || !sentTotal) return null;
     return {
-      tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
-      legend: { bottom: 0, type: "scroll" },
-      graphic: [{ type: "text", left: "center", top: "36%",
-                  style: { text: fmtNumber(x.sentiment.total, locale), fontSize: 22, fontWeight: 600, fill: COLORS.ink } }],
-      series: [{ type: "pie", radius: ["52%", "76%"], center: ["50%", "42%"], label: { show: false },
-                 data: sentKeys.map((k) => ({ name: label("sentiment", k), value: x.sentiment.counts[k],
-                                              itemStyle: { color: SENT_COLOR[k] } })) }],
+      tooltip: { trigger: "item", formatter: "{b} : {c} ({d} %)" },
+      graphic: [{ type: "text", left: "center", top: "middle",
+                  style: { text: fmtNumber(sentTotal, locale), fontSize: 24, fontWeight: 600, fill: COLORS.ink,
+                           textAlign: "center", textVerticalAlign: "middle" } }],
+      series: [{ type: "pie", radius: ["56%", "82%"], center: ["50%", "50%"], label: { show: false },
+                 avoidLabelOverlap: true, itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
+                 data: MAIN.map((k) => ({ name: label("sentiment", k), value: x.sentiment.counts[k],
+                                          itemStyle: { color: SENT_COLOR[k] } })) }],
     };
-  }, [x, sentKeys, locale, label]);
+  }, [x, sentTotal, locale, label]);
 
   const nss = useMemo<EChartsCoreOption | null>(() => {
     if (!x || x.nss.value === null) return null;
@@ -114,13 +118,12 @@ export function ExecutiveTab({ filters, onDrill }: {
                    label: { formatter: t("an.previousShort"), color: COLORS.mute } });
     }
     return {
-      grid: { left: 16, right: 16, top: 30, bottom: 24 },
-      xAxis: { type: "value", min: -100, max: 100, interval: 50 },
+      grid: { left: 12, right: 12, top: 18, bottom: 22 },
+      xAxis: { type: "value", min: -100, max: 100, interval: 50, axisLabel: { fontSize: 11 } },
       yAxis: { type: "category", data: ["NSS"], show: false },
       tooltip: { show: false },
-      series: [{ type: "bar", barWidth: 26, data: [{ value: v, itemStyle: { color: v >= 0 ? COLORS.positive : COLORS.negative } }],
-                 label: { show: true, position: v >= 0 ? "right" : "left", fontWeight: 600, color: COLORS.ink,
-                          formatter: () => (v > 0 ? `+${fmtNumber(v, locale)}` : fmtNumber(v, locale)) },
+      series: [{ type: "bar", barWidth: 18, data: [{ value: v, itemStyle: { color: v >= 0 ? COLORS.positive : COLORS.negative } }],
+                 showBackground: true, backgroundStyle: { color: "#f1f0eb" },
                  markLine: { symbol: "none", silent: true, data: lines } }],
     };
   }, [x, filters.compare, locale, t]);
@@ -130,7 +133,7 @@ export function ExecutiveTab({ filters, onDrill }: {
     if (!x || x.growth.length < 2 || (x.growth[0].value === 0 && x.growth[x.growth.length - 1].value === 0)) return null;
     const steps = x.growth;
     return {
-      grid: { left: 48, right: 16, top: 24, bottom: 48 },
+      grid: { left: 48, right: 16, top: 32, bottom: 40 },
       tooltip: { trigger: "item", formatter: (p: { dataIndex: number; seriesIndex: number }) => {
         const s = steps[p.dataIndex];
         return s.key === "previous" || s.key === "current"
@@ -142,10 +145,10 @@ export function ExecutiveTab({ filters, onDrill }: {
       series: [
         { type: "bar", stack: "w", silent: true, itemStyle: { color: "transparent" }, data: steps.map((s) => s.base),
           tooltip: { show: false } },
-        { type: "bar", stack: "w", barMaxWidth: 44,
+        { type: "bar", stack: "w", barMaxWidth: 72, barCategoryGap: "40%",
           data: steps.map((s) => ({ value: s.value, itemStyle: { color: s.key === "previous" || s.key === "current"
             ? COLORS.mute : s.delta > 0 ? COLORS.positive : COLORS.negative } })),
-          label: { show: true, position: "top", color: COLORS.soft, formatter: (p: { dataIndex: number }) => {
+          label: { show: true, position: "top", fontSize: 13, fontWeight: 600, color: COLORS.ink, formatter: (p: { dataIndex: number }) => {
             const s = steps[p.dataIndex];
             return s.key === "previous" || s.key === "current" ? fmtNumber(s.value, locale) : `${s.delta > 0 ? "+" : "−"}${fmtNumber(Math.abs(s.delta), locale)}`;
           } } },
@@ -214,20 +217,62 @@ export function ExecutiveTab({ filters, onDrill }: {
         <ChartCard title={t("an.c3")} info={t("an.i.c3")} chart={refs.sentiment} file="sentiment"
                    data={{ columns: [t("an.col.sentiment"), t("an.k.volume")], rows: SENTIMENTS.map((k) => [label("sentiment", k), x.sentiment.counts[k]]) }}>
           {sentiment ? (
-            <EChart ref={refs.sentiment} option={sentiment} height={260} label={t("an.c3")}
-                    onClick={(p) => {
-                      const k = sentKeys[p.dataIndex];
-                      if (k) onDrill(sentimentDrill(k), `${t("an.c3")} — ${label("sentiment", k)}`);
-                    }} />
+            <>
+              <EChart ref={refs.sentiment} option={sentiment} height={200} label={t("an.c3")}
+                      onClick={(p) => {
+                        const k = MAIN[p.dataIndex];
+                        if (k) onDrill(sentimentDrill(k), `${t("an.c3")} — ${label("sentiment", k)}`);
+                      }} />
+              <ul className="mt-3 space-y-1.5 text-sm">
+                {MAIN.map((k) => (
+                  <li key={k}>
+                    <button type="button" className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-start hover:bg-paper-sunk"
+                            onClick={() => onDrill(sentimentDrill(k), `${t("an.c3")} — ${label("sentiment", k)}`)}>
+                      <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: SENT_COLOR[k] }} aria-hidden />
+                      <span className="flex-1">{label("sentiment", k)}</span>
+                      <span className="tabular-nums text-ink-soft">{fmtNumber(x.sentiment.counts[k], locale)}</span>
+                      <span className="w-12 text-end tabular-nums font-medium">{fmtPercent(x.sentiment.counts[k] / sentTotal, locale)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {x.sentiment.total > sentTotal && (
+                <p className="mt-2 text-xs text-ink-mute">
+                  {t("an.sentOthers", {
+                    mixed: x.sentiment.counts.mixed + x.sentiment.counts.uncertain,
+                    unanalysed: x.sentiment.counts.unanalysed,
+                  })}
+                </p>
+              )}
+            </>
           ) : <ChartState kind="empty" height={260} />}
         </ChartCard>
 
         <ChartCard title={t("an.c4")} info={t("an.i.nss")} chart={refs.nss} file="nss"
                    data={{ columns: ["", "NSS", t("an.col.sample")], rows: [
                      [t("an.currentPeriod"), x.nss.value, x.nss.sample], [t("an.previousPeriod"), x.nss.previous, x.nss.previous_sample]] }}>
-          {nss ? (
+          {nss && x.nss.value !== null ? (
             <>
-              <EChart ref={refs.nss} option={nss} height={140} label={t("an.c4")} />
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className={`text-3xl font-semibold tabular-nums ${x.nss.value >= 0 ? "text-signal-pos" : "text-signal-neg"}`}>
+                    {x.nss.value > 0 ? "+" : ""}{fmtNumber(x.nss.value, locale)}
+                  </p>
+                  <p className="text-xs text-ink-mute">{t("an.currentPeriod")}</p>
+                </div>
+                {filters.compare && x.nss.previous !== null && (
+                  <div className="text-end">
+                    <p className="text-lg font-medium tabular-nums text-ink-soft">
+                      {x.nss.previous > 0 ? "+" : ""}{fmtNumber(x.nss.previous, locale)}
+                    </p>
+                    <p className="text-xs text-ink-mute">{t("an.previousPeriod")}</p>
+                  </div>
+                )}
+              </div>
+              <EChart ref={refs.nss} option={nss} height={90} label={t("an.c4")} />
+              <div dir="ltr" className="flex justify-between text-xs text-ink-mute">
+                <span>{t("an.nssNeg")}</span><span>{t("an.nssPos")}</span>
+              </div>
               <p className="mt-2 text-xs text-ink-mute">{t("an.sample", { n: fmtNumber(x.nss.sample, locale) })}</p>
             </>
           ) : <ChartState kind="unavailable" height={160}

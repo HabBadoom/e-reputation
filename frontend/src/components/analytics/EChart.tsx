@@ -30,6 +30,7 @@ export function EChart({ option, height = 280, label, onClick, ref }: {
   click.current = onClick;
   const latest = useRef(option);
   latest.current = option;
+  const font = useRef("sans-serif");
 
   useImperativeHandle(ref, () => ({
     toPng: () => chart.current?.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: "#ffffff" }) ?? null,
@@ -40,10 +41,17 @@ export function EChart({ option, height = 280, label, onClick, ref }: {
     let observer: ResizeObserver | null = null;
     void import("@/lib/echarts").then(({ echarts, THEME }) => {
       if (disposed || !el.current) return;
+      // Canvas text must use the page's real font (next/font names are generated), or
+      // ECharts measures one font and draws another: legends then overlap.
+      font.current = getComputedStyle(el.current).fontFamily || "sans-serif";
       const c = echarts.init(el.current, THEME, { renderer: "canvas" });
       chart.current = c;
-      c.setOption(withDefaults(latest.current), { notMerge: true });
+      c.setOption(withDefaults(latest.current, font.current), { notMerge: true });
       c.on("click", (p: unknown) => click.current?.(p as ChartClick));
+      // web fonts may finish loading after the first draw: lay the text out again
+      void document.fonts?.ready.then(() => {
+        if (!disposed) c.setOption(withDefaults(latest.current, font.current), { notMerge: true });
+      });
       observer = new ResizeObserver(() => c.resize());
       observer.observe(el.current);
     });
@@ -56,7 +64,7 @@ export function EChart({ option, height = 280, label, onClick, ref }: {
   }, []);
 
   useEffect(() => {
-    chart.current?.setOption(withDefaults(option), { notMerge: true, lazyUpdate: true });
+    chart.current?.setOption(withDefaults(option, font.current), { notMerge: true, lazyUpdate: true });
   }, [option]);
 
   return (
@@ -65,7 +73,7 @@ export function EChart({ option, height = 280, label, onClick, ref }: {
   );
 }
 
-function withDefaults(option: EChartsCoreOption): EChartsCoreOption {
+function withDefaults(option: EChartsCoreOption, fontFamily: string): EChartsCoreOption {
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  return { aria: { enabled: true }, animation: !reduced, ...option };
+  return { aria: { enabled: true }, animation: !reduced, textStyle: { fontFamily }, ...option };
 }

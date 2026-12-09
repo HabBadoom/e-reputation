@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Analytics charts: ECharts now draws text with the page's real font. Measuring with a different font made legends overlap.
+- The sentiment donut shows positive, neutral and negative, with a clear clickable legend (count and %). Mixed, uncertain and not-yet-analysed mentions are reported under it, not drawn.
+- The NSS card shows the current and previous values in large type above a compact bullet chart.
+- The waterfall has wider bars and bolder labels.
+
 ## 0.13.0 — Reporting & Analytics, executive view (2026-12-09)
 
 ### Added

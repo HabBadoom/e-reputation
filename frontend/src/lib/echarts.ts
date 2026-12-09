@@ -27,7 +27,7 @@ export const CATEGORICAL = ["#0d6b5c", "#2d5d8a", "#a86a10", "#7a4fa0", "#c0567a
 echarts.registerTheme(THEME, {
   color: CATEGORICAL,
   backgroundColor: "transparent",
-  textStyle: { fontFamily: "inherit", color: COLORS.soft },
+  textStyle: { color: COLORS.soft, fontSize: 12 },
   categoryAxis: {
     axisLine: { lineStyle: { color: COLORS.line } }, axisTick: { show: false },
     axisLabel: { color: COLORS.mute }, splitLine: { show: false },
