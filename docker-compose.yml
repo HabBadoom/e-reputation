@@ -49,7 +49,7 @@ x-backend-env: &backend-env
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16-trixie   # pinned: a new OS release changes collation versions
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

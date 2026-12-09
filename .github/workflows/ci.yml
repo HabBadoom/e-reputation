@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg16-trixie
         env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
@@ -119,7 +119,7 @@ jobs:
         working-directory: .
         run: |
           docker run --rm --network host -v "$PWD:/w" -w /w -e PGHOST -e PGUSER -e PGPASSWORD \
-            pgvector/pgvector:pg16 bash -euo pipefail -c '
+            pgvector/pgvector:0.8.7-pg16-trixie bash -euo pipefail -c '
               f=$(BACKUP_DIR=/tmp/backups PGDATABASE=repintel scripts/backup.sh)
               scripts/restore.sh "$f" repintel_restore
               ! scripts/restore.sh "$f" repintel_restore     # refuses a non-empty target

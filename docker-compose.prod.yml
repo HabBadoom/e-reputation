@@ -43,7 +43,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16-trixie   # pinned: a new OS release changes collation versions
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}

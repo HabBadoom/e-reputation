@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- PostgreSQL image pinned to `pgvector/pgvector:0.8.7-pg16-trixie` (compose, production, CI): the floating `pg16` tag moved to a newer Debian, whose C library changes collation versions under an existing database.
+
 ## 0.12.1 — Context words, deployment fixes (2026-12-09)
 
 ### Added
