@@ -7,7 +7,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import { useMemo, useRef } from "react";
 import { SeverityBadge } from "@/components/intel";
 import { useI18n } from "@/components/providers";
-import { drillQuery, detractorDrill, negativeDrill, velocityDrill, type Drilldown } from "@/lib/analytics/drilldown";
+import { drillQuery, detractorDrill, negativeDrill, topicDrill, velocityDrill, type Drilldown } from "@/lib/analytics/drilldown";
 import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
 import { fmtBucket, fmtNumber } from "@/lib/analytics/format";
 import type { CrisisTab as Data, DrilldownPage } from "@/lib/analytics/types";
@@ -144,7 +144,7 @@ export function CrisisTab({ filters, onDrill }: {
                   </li>
                 ))}
               </ul>
-              <button type="button" className="mt-2 text-sm text-brand hover:underline"
+              <button type="button" className="no-print mt-2 text-sm text-brand hover:underline"
                       onClick={() => onDrill(negativeDrill(), t("an.c18"))}>
                 {t("an.seeAll", { n: fmtNumber(live.data.total, locale) })}
               </button>
@@ -152,6 +152,23 @@ export function CrisisTab({ filters, onDrill }: {
           ) : <ChartState kind={live.isLoading ? "loading" : "empty"} height={200} message={t("an.noNegative")} />}
         </ChartCard>
       </div>
+
+      <ChartCard title={t("an.emerging")} info={t("an.i.emerging")} file="emerging-topics"
+                 data={{ columns: [t("an.d.day"), t("an.col.topic"), t("an.k.volume"), t("an.usual")],
+                         rows: x.emerging.map((e) => [e.day, e.topic, e.count, Math.round(e.expected * 10) / 10]) }}>
+        {x.emerging.length ? (
+          <ul className="divide-y divide-line text-sm">
+            {x.emerging.map((e) => (
+              <li key={`${e.day}:${e.topic}`} className="flex flex-wrap items-center gap-3 py-2">
+                <span className="text-ink-mute tabular-nums">{e.day}</span>
+                <button type="button" dir="auto" className="font-medium hover:underline"
+                        onClick={() => onDrill(topicDrill(e.topic), `${t("an.emerging")} — ${e.topic}`)}>{e.topic}</button>
+                <span className="text-ink-soft">{t("an.emergingCount", { n: e.count, usual: Math.round(e.expected * 10) / 10 })}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-ink-mute">{t("an.noEmerging")}</p>}
+      </ChartCard>
 
       <ChartCard title={t("an.crises")} info={t("an.i.crises")} file="crises">
         {x.crises.length ? (

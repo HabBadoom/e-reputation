@@ -14,3 +14,14 @@ body { -webkit-font-smoothing: antialiased; }
   .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-soft; }
   .card  { @apply rounded border border-line bg-paper-raised; }
 }
+
+/* Analytics printable report (/print/analytics): white label, one tab per page. */
+@media print {
+  @page { margin: 12mm; }
+  html, body { background: #ffffff !important; }
+  .no-print { display: none !important; }
+  .print-section { break-before: page; }
+  .print-section:first-of-type { break-before: auto; }
+  .print-report .card { break-inside: avoid; box-shadow: none; }
+  .print-report { padding: 0 !important; max-width: none !important; }
+}

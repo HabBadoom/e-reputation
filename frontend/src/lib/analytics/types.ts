@@ -112,6 +112,7 @@ export interface CrisisTab {
   min_count: number;
   detractors: Detractor[];
   crises: CrisisItem[];
+  emerging: { day: string; topic: string; count: number; expected: number }[];
 }
 
 export interface AudienceTab {

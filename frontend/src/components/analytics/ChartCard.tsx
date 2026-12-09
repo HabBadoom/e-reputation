@@ -73,10 +73,10 @@ export function ChartCard({ title, info, chart, data, file, className = "", chil
             {info && (
               <button type="button" aria-expanded={showInfo} aria-controls={infoId}
                       aria-label={t("an.methodology")} onClick={() => setShowInfo(!showInfo)}
-                      className="flex h-5 w-5 items-center justify-center rounded-full border border-line text-xs text-ink-mute hover:bg-paper-sunk">?</button>
+                      className="no-print flex h-5 w-5 items-center justify-center rounded-full border border-line text-xs text-ink-mute hover:bg-paper-sunk">?</button>
             )}
           </div>
-          <div className="relative" ref={menuRef}>
+          <div className="no-print relative" ref={menuRef}>
             <button type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={t("an.menu")}
                     onClick={() => setMenu(!menu)}
                     className="rounded px-2 py-0.5 text-ink-mute hover:bg-paper-sunk">⋯</button>

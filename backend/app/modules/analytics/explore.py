@@ -26,6 +26,7 @@ from app.db.models import (
     MentionAnalysis,
     MentionTag,
     MentionTagLink,
+    TrendEvent,
 )
 from app.db.session import get_db
 from app.modules.mentions.router import MentionOut, _out
@@ -651,6 +652,13 @@ class CrisisOut(BaseModel):
     peak_negative: int
 
 
+class EmergingOut(BaseModel):
+    day: date
+    topic: str
+    count: int
+    expected: float
+
+
 class CrisisTab(BaseModel):
     period: PeriodOut
     window_start: datetime
@@ -661,6 +669,7 @@ class CrisisTab(BaseModel):
     min_count: int
     detractors: list[Detractor]
     crises: list[CrisisOut]
+    emerging: list[EmergingOut] = []
 
 
 @router.get("/crisis", response_model=CrisisTab)
@@ -723,7 +732,20 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
         min_count=5, detractors=detractors,
         crises=[CrisisOut(id=c.id, started_at=c.started_at, last_detected_at=c.last_detected_at,
                           resolved_at=c.resolved_at, severity=c.severity, status=c.status,
-                          peak_negative=c.peak_negative) for c in crises])
+                          peak_negative=c.peak_negative) for c in crises],
+        emerging=[EmergingOut(day=e.day, topic=e.topic, count=e.count, expected=e.expected)
+                  for e in _emerging(db, ctx.tenant_id, f)])
+
+
+def _emerging(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters) -> list[TrendEvent]:
+    """Topics detected as unusually frequent (trend detector) during the period."""
+    tz = ZoneInfo(get_settings().analytics_timezone)
+    q = select(TrendEvent).where(TrendEvent.tenant_id == tenant_id,
+                                 TrendEvent.day >= f.start.astimezone(tz).date(),
+                                 TrendEvent.day <= f.end.astimezone(tz).date())
+    if f.brand_id:
+        q = q.where(TrendEvent.brand_id == f.brand_id)
+    return list(db.scalars(q.order_by(TrendEvent.day.desc(), TrendEvent.z.desc()).limit(20)))
 
 
 # --- tab 5: influence, topics & audience ----------------------------------------------------

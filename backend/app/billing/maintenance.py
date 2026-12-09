@@ -95,6 +95,10 @@ def run_daily(now: datetime | None = None) -> dict[str, Any]:
                 res = purge_tenant(db, tid, now)
                 from app.nlp import budget
                 ai = budget.daily(db, tid, now)
+                from app.modules.analytics.share import send_due_views
+                views_sent = send_due_views(db, tid, now)
+                if views_sent:
+                    stats.setdefault("analytics_views", {})[str(tid)] = views_sent
                 if ai["requeued"] or ai["notified"]:
                     stats.setdefault("ai_budget", {})[str(tid)] = ai
                 if any(v for k, v in res.items() if k != "retention_days"):

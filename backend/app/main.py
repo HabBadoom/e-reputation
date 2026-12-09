@@ -20,6 +20,7 @@ from app.modules.alerts.router import router as alerts_router
 from app.modules.analytics.annotations import router as annotations_router
 from app.modules.analytics.explore import router as explore_router
 from app.modules.analytics.router import router as analytics_router
+from app.modules.analytics.share import router as share_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.autonomy.router import admin_router as autonomy_admin_router
@@ -149,7 +150,8 @@ def create_app() -> FastAPI:
     v1 = APIRouter(prefix="/api/v1")
     for r in (auth_router, tenancy_router, brands_router, catalog_router, monitoring_router,
               mentions_router, sources_router, nlp_router, dashboard_router, audit_router,
-              analytics_router, explore_router, annotations_router, alerts_router, reports_router,
+              analytics_router, share_router, explore_router, annotations_router, alerts_router,
+              reports_router,
               browser_router,
               ai_router, billing_router, admin_router, social_router, autonomy_router,
               autonomy_admin_router, onboarding_router):

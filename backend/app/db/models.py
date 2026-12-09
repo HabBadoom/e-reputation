@@ -536,6 +536,20 @@ class AnalyticsEvent(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class AnalyticsView(Base):
+    __tablename__ = "analytics_views"
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str] = mapped_column(String(80))
+    query: Mapped[str] = mapped_column(String(2000), default="")
+    schedule: Mapped[str] = mapped_column(String(10), default="none")
+    recipients: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID(as_uuid=True)), default=list)
+    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _created()
+
+
 # ---------------------------------------------------------------- Milestone 4
 class MentionAnalysis(Base):
     __tablename__ = "mention_analysis"

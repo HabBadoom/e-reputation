@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Reporting & Analytics, phase P8:
+  - **CSV export** of each tab (`/analytics/export.csv`, BOM, choice of separator).
+  - **Printable PDF report in white label** (`/print/analytics`: organization name, period, the five tabs one per page).
+  - **Saved views** shared in the organization (`/analytics/views`, migration 0025, RLS), each optionally **e-mailed weekly or monthly** by the daily maintenance.
+  - A **"What to remember"** block: rule-based findings, each linked to its mentions.
+  - **Emerging topics** in the Crisis tab.
+
+### Removed
+- The previous `/analytics/overview` page: its contents now live in the tabs.
+
 ## 0.18.0 — Influence, topics & audience tab (2026-12-09)
 
 ### Added

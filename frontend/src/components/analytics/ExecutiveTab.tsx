@@ -17,6 +17,7 @@ import { COLORS } from "@/lib/echarts";
 import type { MessageKey } from "@/lib/i18n";
 import { ChartCard, ChartState } from "./ChartCard";
 import { EChart, type EChartHandle } from "./EChart";
+import { Insights } from "./Insights";
 import { KpiCard } from "./KpiCard";
 import { useOptionLabel } from "./labels";
 
@@ -177,6 +178,7 @@ export function ExecutiveTab({ filters, onDrill }: {
   const pct = (v: number) => `${fmtNumber(v, locale)}`;
   return (
     <div className="space-y-4" aria-busy={q.isFetching}>
+      <Insights filters={filters} onDrill={onDrill} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <KpiCard label={t("an.k.volume")} info={t("an.i.volume")} kpi={x.kpis.volume} display={n} compare={compare} />
         <KpiCard label={t("an.k.reach")} info={t("an.i.reach")} kpi={x.kpis.reach} display={(v) => fmtNumber(v, locale, true)} compare={compare} />
@@ -321,10 +323,10 @@ function Annotations({ filters, events }: { filters: PageFilters; events: Execut
         {events.map((e) => (
           <span key={e.id} className="flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800">
             {fmtDate(e.t)} · {e.label}
-            <button type="button" aria-label={t("an.deleteEvent", { label: e.label ?? "" })} onClick={() => del.mutate(e.id)}>×</button>
+            <button type="button" className="no-print" aria-label={t("an.deleteEvent", { label: e.label ?? "" })} onClick={() => del.mutate(e.id)}>×</button>
           </span>
         ))}
-        {!open && <button type="button" className="text-xs text-brand hover:underline" onClick={() => setOpen(true)}>{t("an.addEvent")}</button>}
+        {!open && <button type="button" className="no-print text-xs text-brand hover:underline" onClick={() => setOpen(true)}>{t("an.addEvent")}</button>}
       </div>
       {open && (
         <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add.mutate(); }}>

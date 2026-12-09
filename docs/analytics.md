@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 to P7 done**: the five tabs and the data enrichment are in place. P8 (exports, sharing, AI summary) remains. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 to P8 done**. The module is complete; P9 (propagation, geography) is optional. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -176,6 +176,12 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
   - `DrilldownDrawer`: chips of the point's filter, total, paginated list, sort, sentiment correction; Escape, focus trap, focus restored.
   - `ExecutiveTab`: charts #1 to #5 and the 5 KPIs.
 - `src/lib/analytics/`: `filters.ts` (URL ⇄ state ⇄ API query), `drilldown.ts` (one pure `…Drill` function per chart), `format.ts` (Intl, CSV with BOM). Covered by Vitest (`npm test`, run in CI).
+- Sharing (P8, `backend/app/modules/analytics/share.py`):
+  - `GET /analytics/export.csv?tab=…&sep=;|,|tab` exports every block of a tab with the page filters (UTF-8 with BOM, spreadsheet formulas neutralised).
+  - `GET /analytics/insights` returns rule-based findings: anomalies, changes of 30 % or more on a base of at least 10, NSS moves of 10 points or more, the channel bringing the largest change, a channel with at least 40 % negative mentions, boycott or escalation intents, complaints, emerging topics, the dominant emotion. Each comes with its drill-down. They are computed from the same aggregates as the charts, with no AI call: free, instant and checkable. The AI agent can later rephrase them.
+  - `/analytics/views` stores saved views (named page filters shared in the organization, at most 50). A view can be e-mailed weekly (last 7 days) or monthly (last 30 days) to members, by the daily maintenance: key figures and a link to the view.
+  - `/print/analytics` is the white-label printable report: the client's organization, the period, the five tabs one per page, without buttons or AynPulse chrome. It opens the print dialog once the charts are drawn ("Save as PDF"). It uses the browser rather than a server PDF engine, so the charts stay the same as on screen.
+- The previous `/analytics/overview` page is removed. Its contents now live in the tabs: entities in Competition, crises and emerging topics in Crisis & real time.
 - The filter state is the URL (`/analytics?tab=…&period=…&channel=…`), so a view can be shared as a link. The previous analytics page stays at `/analytics/overview` until its content has moved into the tabs.
 
 ## Phases
@@ -190,7 +196,7 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | P5 | Tab 4: crisis and real time | done |
 | P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | done |
 | P7 | Tab 5: influence, topics, audience | done |
-| P8 | Exports, saved views, scheduled sending, AI summary, accessibility and performance pass | |
+| P8 | Exports, saved views, scheduled sending, findings, accessibility and performance pass | done |
 | P9 | Option: propagation, geography | |
 
 How to plug another data source later (for example OpenSearch): keep `filters.py` as the single definition of filters and dimensions, and implement the same `count`, `breakdown` and `mention_ids` signatures on the new store.

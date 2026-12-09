@@ -2,7 +2,6 @@
 
 // Reporting & Analytics (docs/analytics.md): 5 tabs on real data, filters in the URL,
 // every chart point opens its mentions. Tabs arrive phase by phase.
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
 import { AudienceTab } from "@/components/analytics/AudienceTab";
@@ -12,6 +11,7 @@ import { DrilldownDrawer } from "@/components/analytics/DrilldownDrawer";
 import { ExecutiveTab } from "@/components/analytics/ExecutiveTab";
 import { FilterBar } from "@/components/analytics/FilterBar";
 import { SentimentTab } from "@/components/analytics/SentimentTab";
+import { ShareBar } from "@/components/analytics/ShareBar";
 import { useI18n } from "@/components/providers";
 import type { Drilldown } from "@/lib/analytics/drilldown";
 import { parseFilters, toSearch, type PageFilters } from "@/lib/analytics/filters";
@@ -49,7 +49,7 @@ function Analytics() {
           <h1 className="text-2xl font-semibold">{t("an.title")}</h1>
           <p className="mt-1 text-sm text-ink-soft">{t("an.subtitle")}</p>
         </div>
-        <Link href="/analytics/overview" className="text-sm text-brand hover:underline">{t("an.classic")}</Link>
+        <ShareBar filters={filters} onApply={(query) => router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })} />
       </div>
 
       <FilterBar value={filters} onChange={setFilters} />
@@ -69,8 +69,7 @@ function Analytics() {
           : filters.tab === "sentiment" ? <SentimentTab filters={filters} onDrill={onDrill} />
           : filters.tab === "competition" ? <CompetitionTab filters={filters} onDrill={onDrill} />
           : filters.tab === "crisis" ? <CrisisTab filters={filters} onDrill={onDrill} />
-          : filters.tab === "audience" ? <AudienceTab filters={filters} onDrill={onDrill} />
-          : <div className="card p-8 text-center text-sm text-ink-mute">{t("an.comingSoon")}</div>}
+          : <AudienceTab filters={filters} onDrill={onDrill} />}
       </div>
 
       {drill && (
