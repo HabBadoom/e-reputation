@@ -91,7 +91,7 @@ class CompetitorOut(BaseModel):
 
 class KeywordIn(BaseModel):
     expression: Name
-    kind: Literal["include", "exclude"] = "include"
+    kind: Literal["include", "exclude", "context"] = "include"
     language: str | None = Field(default=None, pattern=r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
 
 

@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.12.1 — Context words, deployment fixes (2026-12-09)
+
+### Added
+- **Context words** for a brand (brand page → Keywords → "Must also mention", or the `/start` assistant): "Cevital AND (huile OR sucre …)". Web searches carry them (`("Cevital" OR …) ("huile" OR …)`); a fetched page or a feed item, and a social post or comment matched through the brand's name, is kept only if it also names one of them. Products, competitors, the brand's own followed pages, comments under a kept post and Scanner captures are not filtered. Migration 0023 (`brand_keywords.kind` = `context`).
 
 ### Fixed
 - Deployment: `.env.production.example` no longer puts comments after values. Docker Compose kept them as part of the value, so an empty `REPINTEL_SENTRY_DSN=  # …` turned Sentry on with a bogus DSN and the API did not start.

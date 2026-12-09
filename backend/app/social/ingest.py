@@ -53,7 +53,8 @@ class IngestStats:
 
 def attribute(text: str, groups: list[QueryGroup], match_mode: str
               ) -> tuple[QueryGroup | None, list[str], bool]:
-    """(group, matched terms, excluded)."""
+    """(group, matched terms, excluded). A brand's own source (`match_mode` brand) keeps
+    everything but exclusions; matching by terms also requires the brand's context words."""
     ordered = sorted(groups, key=lambda g: PRIORITY.get(g.entity_type, 9))
     if match_mode == "brand":
         brand = next((g for g in ordered if g.entity_type == "brand"), None)
@@ -68,6 +69,9 @@ def attribute(text: str, groups: list[QueryGroup], match_mode: str
         if not hit:
             continue
         if g.exclude and find_terms(text, g.exclude):
+            excluded = True
+            continue
+        if not g.context_ok(text):        # brand named without any of its context words
             excluded = True
             continue
         return g, hit, False

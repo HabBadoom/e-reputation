@@ -156,7 +156,7 @@ def _feed_candidates(db: Session, project: MonitoringProject, plan: list[QueryGr
         for it in items:
             text = f"{it.title}\n{it.snippet}"
             for group in plan:
-                if find_terms(text, group.terms):
+                if find_terms(text, group.terms) and group.context_ok(text):
                     out.append(Candidate(group, it, conn.key, conn.version, source_id=src.id))
                     break     # first matching entity wins (brand before products/competitors)
     info["status"] = "ok"
@@ -274,6 +274,9 @@ def _process(db: Session, project: MonitoringProject, run: MonitoringRun, c: Can
         else:
             body = f"{page.title}\n{page.text}"
             if exclude and find_terms(body, exclude):
+                stats.excluded += 1
+                return
+            if not c.group.context_ok(body, listing_text):   # brand named without context
                 stats.excluded += 1
                 return
             on_page = find_terms(body, terms)

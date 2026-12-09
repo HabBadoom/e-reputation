@@ -30,6 +30,7 @@ export default function StartPage() {
   const [extra, setExtra] = useState("");
   const [competitors, setCompetitors] = useState("");
   const [exclusions, setExclusions] = useState("");
+  const [context, setContext] = useState("");
   const [languages, setLanguages] = useState<string[]>(["fr", "ar", "ar-DZ"]);
   const [progress, setProgress] = useState("");
 
@@ -60,6 +61,7 @@ export default function StartPage() {
       };
       for (const c of comps) await once(api.post(`/brands/${brand.id}/competitors`, { name: c }));
       for (const x of lines(exclusions)) await once(api.post(`/brands/${brand.id}/keywords`, { expression: x, kind: "exclude" }));
+      for (const x of lines(context)) await once(api.post(`/brands/${brand.id}/keywords`, { expression: x, kind: "context" }));
       setProgress(t("start.progress.project"));
       const project = await api.post<MonitoringProject>("/monitoring-projects", {
         name: t("start.projectName", { name: brand.name }), brand_id: brand.id, languages,
@@ -150,6 +152,11 @@ export default function StartPage() {
               <span className="label">{t("start.exclusions")}</span>
               <textarea className="field min-h-20" dir="auto" value={exclusions} onChange={(e) => setExclusions(e.target.value)} />
               <span className="mt-1 block text-xs text-ink-mute">{t("start.exclusionsHint")}</span>
+            </label>
+            <label className="block">
+              <span className="label">{t("start.context")}</span>
+              <textarea className="field min-h-20" dir="auto" value={context} onChange={(e) => setContext(e.target.value)} />
+              <span className="mt-1 block text-xs text-ink-mute">{t("start.contextHint")}</span>
             </label>
             <div className="flex justify-between">
               <Button type="button" variant="ghost" onClick={() => setStep(1)}>{t("start.back")}</Button>

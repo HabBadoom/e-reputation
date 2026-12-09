@@ -289,3 +289,27 @@ def test_viewer_can_read_but_not_add_sources(make_user, internet):
     assert viewer.get("/api/v1/sources").status_code == 200
     assert viewer.post("/api/v1/sources", json={"kind": "rss", "url": "https://www.aps.dz/rss"}
                        ).status_code == 403
+
+
+def test_context_words_keep_only_mentions_with_context(make_user, internet):
+    """0023: "Djezzy AND panne": the query carries the context; a fetched page or a feed item
+    naming the brand without a context word is dropped."""
+    api = make_user()
+    brand_id, pid = _setup(api)
+    r = api.post(f"/api/v1/brands/{brand_id}/keywords", json={"expression": "panne",
+                                                               "kind": "context"})
+    assert r.status_code == 201 and r.json()["kind"] == "context"
+    plan = api.get(f"/api/v1/monitoring-projects/{pid}/query-plan").json()["groups"]
+    assert plan[0]["context"] == ["panne"]
+    run = _run(api, pid)
+    assert run["status"] == "completed", run
+    s = run["summary"]
+    bodies = [json.loads(c.content) for c in internet["calls"]
+              if c.url.host == "google.serper.dev"]
+    assert bodies[0]["q"] == '("Djezzy" OR "جازي") ("panne") -"djezzy fc"'
+    items = api.get("/api/v1/mentions?include_reposts=true").json()["items"]
+    domains = {m["domain"] for m in items}
+    assert "tsa-algerie.com" in domains                    # page talks about the outage
+    assert "ghost.dz" not in domains                       # page without "panne"
+    assert "aps.dz" not in domains                         # feed item without "panne"
+    assert s["excluded"] == 2                              # noise.dz (exclusion) + ghost.dz

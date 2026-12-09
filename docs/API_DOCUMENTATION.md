@@ -56,7 +56,7 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | PATCH / DELETE | `/brands/{id}/products/{pid}` | `brands:write` | |
 | GET / POST | `/brands/{id}/competitors` | read / write | `{name, website, aliases[], notes}`; plan limit per brand |
 | PATCH / DELETE | `/brands/{id}/competitors/{cid}` | `brands:write` | |
-| GET / POST | `/brands/{id}/keywords` | read / write | `{expression, kind: include\|exclude, language?}` |
+| GET / POST | `/brands/{id}/keywords` | read / write | `{expression, kind: include\|exclude\|context, language?}`; `context` words narrow the brand: a mention matched through the brand name is kept only if it also names one of them; the query plan shows them in `context` |
 | DELETE | `/brands/{id}/keywords/{kid}` | `brands:write` | |
 | GET / POST | `/monitoring-projects` | `monitoring:read` / `monitoring:write` | `{name, brand_id, frequency_minutes, include_competitors, languages[], status}`; creating the project or changing `include_competitors` updates the automatic social searches (automation is a platform setting, not a client one) |
 | GET / PATCH / DELETE | `/monitoring-projects/{id}` | read / write | Pausing clears `next_run_at`; resuming schedules now |

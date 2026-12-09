@@ -41,7 +41,7 @@ Conventions: UUIDv4 primary keys, `timestamptz` everywhere, CHECK constraints fo
 | `plans`, `plan_entitlements` | global, read-only to app | NULL entitlement = unlimited |
 | `subscriptions` | tenant | one per tenant; app can read/insert, not change plan |
 | `products`, `competitors` | tenant | composite FK to brand; `aliases text[]`; unique `(brand_id, lower(name))` |
-| `brand_keywords` | tenant | `kind ∈ include/exclude`; unique `(brand_id, kind, lower(expression))` |
+| `brand_keywords` | tenant | `kind ∈ include/exclude/context` (context since 0023: brand AND one of them); unique `(brand_id, kind, lower(expression))` |
 | `monitoring_projects` | tenant | frequency 15 min–7 days; `next_run_at` NULL when paused |
 | `monitoring_runs` | tenant | `trigger ∈ schedule/manual`, `status ∈ queued/running/completed/skipped/failed`, `summary jsonb` |
 | `jobs` | system | RLS forced, **no** policy or grant: reachable only via `enqueue_job`, `claim_jobs`, `complete_job`, `fail_job`, `requeue_stale_jobs`, `schedule_due_monitoring`, `job_stats` |

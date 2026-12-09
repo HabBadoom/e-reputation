@@ -68,7 +68,7 @@ export function KeywordsCard({ brandId, canWrite }: { brandId: string; canWrite:
   const key = ["brand", brandId, "keywords"];
   const list = useQuery({ queryKey: key, queryFn: () => api.get<Keyword[]>(`/brands/${brandId}/keywords`) });
   const [expression, setExpression] = useState("");
-  const [kind, setKind] = useState<"include" | "exclude">("include");
+  const [kind, setKind] = useState<Keyword["kind"]>("include");
   const add = useMutation({
     mutationFn: () => api.post(`/brands/${brandId}/keywords`, { expression, kind }),
     onSuccess: () => { setExpression(""); qc.invalidateQueries({ queryKey: key }); },
@@ -82,11 +82,12 @@ export function KeywordsCard({ brandId, canWrite }: { brandId: string; canWrite:
   return (
     <Card title={t("catalog.keywords")}>
       <p className="mb-4 text-xs text-ink-mute">{t("catalog.keywordsHelp")}</p>
-      {(["include", "exclude"] as const).map((k) => (
+      {(["include", "context", "exclude"] as const).map((k) => (
         <div key={k} className="mb-3">
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-soft">
-            {t(k === "include" ? "catalog.include" : "catalog.exclude")}
+            {t(`catalog.${k}` as const)}
           </p>
+          {k === "context" && <p className="mb-1 text-xs text-ink-mute">{t("catalog.contextHelp")}</p>}
           <ul className="flex flex-wrap gap-2">
             {group(k).length === 0 && <li className="text-sm text-ink-mute">—</li>}
             {group(k).map((kw) => (
@@ -107,8 +108,9 @@ export function KeywordsCard({ brandId, canWrite }: { brandId: string; canWrite:
                    onChange={(e) => setExpression(e.target.value)} />
           </div>
           <select className="field w-auto" value={kind} aria-label={t("brands.kind")}
-                  onChange={(e) => setKind(e.target.value as "include" | "exclude")}>
+                  onChange={(e) => setKind(e.target.value as Keyword["kind"])}>
             <option value="include">{t("catalog.include")}</option>
+            <option value="context">{t("catalog.context")}</option>
             <option value="exclude">{t("catalog.exclude")}</option>
           </select>
           <Button type="submit" disabled={add.isPending}>{t("common.add")}</Button>

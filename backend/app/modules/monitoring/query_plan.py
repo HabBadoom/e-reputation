@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.collection.text import find_terms
 from app.db.models import Brand, BrandAlias, BrandKeyword, Competitor, MonitoringProject, Product
 
 MAX_TERMS_PER_GROUP = 40
@@ -20,12 +21,23 @@ class QueryGroup:
     entity_name: str
     terms: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
+    # Brand only: when set, an item matched through `terms` must also name one of these
+    # ("brand AND (huile OR sucre …)").
+    context: list[str] = field(default_factory=list)
 
     def as_search_string(self) -> str:
-        """Generic boolean form ("a" OR "b" -"c"); individual providers may differ."""
+        """Generic boolean form ("a" OR "b") ("x" OR "y") -"c"; providers may differ."""
         inc = " OR ".join(f'"{t}"' for t in self.terms)
+        ctx = " OR ".join(f'"{t}"' for t in self.context)
         exc = " ".join(f'-"{t}"' for t in self.exclude)
-        return f"({inc}) {exc}".strip() if self.terms else ""
+        parts = [f"({inc})", f"({ctx})" if ctx else "", exc]
+        return " ".join(p for p in parts if p) if self.terms else ""
+
+    def context_ok(self, *texts: str) -> bool:
+        """True when the group has no context words or one of the texts names one."""
+        if not self.context:
+            return True
+        return any(t and find_terms(t, self.context) for t in texts)
 
     def to_dict(self) -> dict:
         return {**asdict(self), "search_string": self.as_search_string()}
@@ -45,11 +57,12 @@ def _dedupe(items: list[str]) -> list[str]:
 def build_query_plan(*, brand_name: str, brand_aliases: list[str],
                      products: list[tuple[str, list[str]]],
                      competitors: list[tuple[str, list[str]]],
-                     include_keywords: list[str], exclude_keywords: list[str]
-                     ) -> list[QueryGroup]:
+                     include_keywords: list[str], exclude_keywords: list[str],
+                     context_keywords: list[str] | None = None) -> list[QueryGroup]:
     exclude = _dedupe(exclude_keywords)
     groups = [QueryGroup("brand", brand_name,
-                         _dedupe([brand_name, *brand_aliases, *include_keywords]), exclude)]
+                         _dedupe([brand_name, *brand_aliases, *include_keywords]), exclude,
+                         _dedupe(context_keywords or []))]
     for name, aliases in products:
         groups.append(QueryGroup("product", name, _dedupe([name, *aliases]), exclude))
     for name, aliases in competitors:
@@ -76,5 +89,6 @@ def load_query_plan(db: Session, project: MonitoringProject) -> list[QueryGroup]
         competitors=competitors,
         include_keywords=[k.expression for k in kws if k.kind == "include"],
         exclude_keywords=[k.expression for k in kws if k.kind == "exclude"],
+        context_keywords=[k.expression for k in kws if k.kind == "context"],
     )
 
