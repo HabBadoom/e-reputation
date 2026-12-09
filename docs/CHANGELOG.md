@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 — Analytics data enrichment (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P6, data enrichment (migration 0024):
