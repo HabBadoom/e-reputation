@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 to P6 done**: framing, API, interface foundations, the Executive view, Sentiment & emotions, Competition, and Crisis & real time tabs, and data enrichment. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 to P7 done**: the five tabs and the data enrichment are in place. P8 (exports, sharing, AI summary) remains. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -40,6 +40,7 @@ These are shared with the rest of AynPulse (docs/REPUTATION_METHODOLOGY.md):
 | `topic` | free topics from the analysis | `mention_analysis.topics` (list) |
 | `hashtag`, `emoji` | lower-cased hashtags (any script), emoji pictographs | generated columns (0024) |
 | `tag` | tag ids | `mention_tag_links` |
+| `word` | words of the title and text, lower-cased, 3+ characters, any script | `filters.WORDS`: the word cloud and its drill-down split the text the same way |
 | `intent` | complaint, praise, recommendation, purchase_intent, boycott_intent, support_dissatisfaction, escalation_threat, question, information, comparison | corrected intents, else model intents (list) |
 
 A mention counts once under **each** value of a list dimension (emotion, topic, intent), and the drill-down of a value returns exactly those mentions.
@@ -117,6 +118,14 @@ A Competition drill-down carries `entity_type=brand&entity_type=competitor`, so 
 
 The live feed of negative mentions is the drill-down endpoint itself (`d_sentiment=negative`, sorted by date), refreshed every minute.
 
+`audience` (P7) returns:
+- `topics`: the 30 largest, with volume, sentiments and NSS.
+- `words`: the top 60, without grammar words of French, English, Arabic or Darija (`app/analytics/stopwords.py`) and without the names and spellings of the organization's brands, products and competitors.
+- `hashtags` and `emojis`: the top 10, with average engagement.
+- `heatmap`: weekday × hour.
+- `sources`: the top 15 accounts or sites, with volume, engagement and NSS.
+- `influencers`: accounts with a public follower count, with followers, mentions, engagement, rate (average engagement per mention / followers) and dominant sentiment.
+
 Specification for the other tabs:
 
 All endpoints require `mentions:read` and are tenant-scoped.
@@ -180,7 +189,7 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | P4 | Tab 3: competition | done |
 | P5 | Tab 4: crisis and real time | done |
 | P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | done |
-| P7 | Tab 5: influence, topics, audience | |
+| P7 | Tab 5: influence, topics, audience | done |
 | P8 | Exports, saved views, scheduled sending, AI summary, accessibility and performance pass | |
 | P9 | Option: propagation, geography | |
 

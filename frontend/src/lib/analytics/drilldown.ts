@@ -14,6 +14,7 @@ export interface Drilldown {
   hashtag?: string;
   emoji?: string;
   tag?: string;          // tag id
+  word?: string;
   entity?: string;
   entity_type?: "brand" | "product" | "competitor";
   source?: string;
@@ -27,7 +28,7 @@ export interface Drilldown {
 
 export type DrillKey = keyof Drilldown;
 export const DRILL_KEYS: DrillKey[] = ["channel", "sentiment", "language", "content", "emotion", "topic",
-  "intent", "hashtag", "emoji", "tag", "entity", "entity_type", "source", "day", "hour", "weekday"];
+  "intent", "hashtag", "emoji", "tag", "word", "entity", "entity_type", "source", "day", "hour", "weekday"];
 
 /** API query parameters of a drill-down (`d_<key>`). */
 export function drillQuery(d: Drilldown): URLSearchParams {
@@ -138,4 +139,30 @@ export function detractorDrill(source: string): Drilldown {
 /** #18 live feed: all negative mentions of the period. */
 export function negativeDrill(): Drilldown {
   return { sentiment: "negative" };
+}
+
+// --- per chart (tab 5) ---------------------------------------------------------------------
+
+/** #20 topic treemap. */
+export function topicDrill(topic: string): Drilldown {
+  return { topic };
+}
+/** #21 word cloud: the mentions containing the word (split the same way as the cloud). */
+export function wordDrill(word: string): Drilldown {
+  return { word };
+}
+/** #22 top hashtags and emojis. */
+export function hashtagDrill(hashtag: string): Drilldown {
+  return { hashtag };
+}
+export function emojiDrill(emoji: string): Drilldown {
+  return { emoji };
+}
+/** #23 heatmap: a weekday (1 = Monday) and an hour. */
+export function heatDrill(weekday: number, hour: number): Drilldown {
+  return { weekday, hour };
+}
+/** #24 top sources, #25 influencers: one account or site. */
+export function sourceDrill(source: string): Drilldown {
+  return { source };
 }

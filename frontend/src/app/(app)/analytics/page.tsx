@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useMemo, useState } from "react";
+import { AudienceTab } from "@/components/analytics/AudienceTab";
 import { CompetitionTab } from "@/components/analytics/CompetitionTab";
 import { CrisisTab } from "@/components/analytics/CrisisTab";
 import { DrilldownDrawer } from "@/components/analytics/DrilldownDrawer";
@@ -68,6 +69,7 @@ function Analytics() {
           : filters.tab === "sentiment" ? <SentimentTab filters={filters} onDrill={onDrill} />
           : filters.tab === "competition" ? <CompetitionTab filters={filters} onDrill={onDrill} />
           : filters.tab === "crisis" ? <CrisisTab filters={filters} onDrill={onDrill} />
+          : filters.tab === "audience" ? <AudienceTab filters={filters} onDrill={onDrill} />
           : <div className="card p-8 text-center text-sm text-ink-mute">{t("an.comingSoon")}</div>}
       </div>
 

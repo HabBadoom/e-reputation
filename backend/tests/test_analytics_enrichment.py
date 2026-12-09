@@ -122,3 +122,17 @@ def test_collectors_report_followers():
     item = apify._tiktok({"id": "2", "webVideoUrl": "https://tiktok.com/@a/video/2", "text": "x",
                           "authorMeta": {"name": "a"}})
     assert item is not None and item.author_followers is None
+
+
+def test_audience_hashtags_and_influencers(make_user):
+    api = make_user()
+    b = _brand(api)
+    _mention(api, b, "#panne encore 😡", followers=10_000)
+    _mention(api, b, "#panne #réseau", followers=10_000)
+    x = _get(api, "/api/v1/analytics/audience", period="7d")
+    assert x["hashtags"][0] == {"key": "panne", "count": 2, "avg_engagement": 3.0}
+    assert x["emojis"][0]["key"] == "😡"
+    inf = x["influencers"]
+    assert len(inf) == 1 and inf[0]["followers"] == 10_000 and inf[0]["mentions"] == 2
+    assert inf[0]["rate"] == round(3 / 10_000, 5) and inf[0]["sentiment"] == "negative"
+    assert _get(api, D, period="7d", d_source=inf[0]["source"])["total"] == 2

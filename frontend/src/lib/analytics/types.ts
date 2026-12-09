@@ -113,3 +113,17 @@ export interface CrisisTab {
   detractors: Detractor[];
   crises: CrisisItem[];
 }
+
+export interface AudienceTab {
+  period: Executive["period"];
+  total: number;
+  topics: { topic: string; volume: number; positive: number; negative: number; nss: number | null }[];
+  words: { word: string; count: number; positive: number; negative: number; neutral: number }[];
+  hashtags: { key: string; count: number; avg_engagement: number | null }[];
+  emojis: { key: string; count: number; avg_engagement: number | null }[];
+  heatmap: { weekday: number; hour: number; count: number }[];
+  sources: { source: string; label: string; channel: string; volume: number; engagement: number;
+             positive: number; negative: number; nss: number | null }[];
+  influencers: { source: string; label: string; channel: string; followers: number; mentions: number;
+                 engagement: number; rate: number | null; sentiment: string }[];
+}

@@ -1,0 +1,249 @@
+"use client";
+
+// Tab 5 — influence, topics & audience: topic treemap (#20), word cloud (#21), top hashtags and
+// emojis (#22), day × hour heatmap (#23), top sources and media (#24), influencers (#25).
+import { useQuery } from "@tanstack/react-query";
+import type { EChartsCoreOption } from "echarts/core";
+import { useMemo, useRef } from "react";
+import { useI18n } from "@/components/providers";
+import {
+  emojiDrill, hashtagDrill, heatDrill, sourceDrill, topicDrill, wordDrill, type Drilldown,
+} from "@/lib/analytics/drilldown";
+import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
+import { fmtNumber, fmtPercent } from "@/lib/analytics/format";
+import type { AudienceTab as Data } from "@/lib/analytics/types";
+import { api } from "@/lib/api";
+import { CATEGORICAL, COLORS } from "@/lib/echarts";
+import type { MessageKey } from "@/lib/i18n";
+import { ChartCard, ChartState } from "./ChartCard";
+import { EChart, type EChartHandle } from "./EChart";
+import { useOptionLabel } from "./labels";
+
+const SENT: Record<string, string> = { positive: COLORS.positive, negative: COLORS.negative, neutral: COLORS.neutral, none: COLORS.mute };
+
+/** NSS −100…+100 → red … grey … green. */
+function nssColor(nss: number | null): string {
+  if (nss === null) return "#b8bfbc";
+  const mix = (a: string, b: string, t: number) => {
+    const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+    const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+    return `rgb(${pa.map((v, i) => Math.round(v + (pb[i] - v) * t)).join(",")})`;
+  };
+  return nss >= 0 ? mix("#9aa6a2", COLORS.positive, Math.min(1, nss / 60)) : mix("#9aa6a2", COLORS.negative, Math.min(1, -nss / 60));
+}
+
+export function AudienceTab({ filters, onDrill }: {
+  filters: PageFilters;
+  onDrill: (d: Drilldown, title: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const label = useOptionLabel();
+  const key = toApiQuery(filters).toString();
+  const q = useQuery({
+    queryKey: ["analytics", "audience", key],
+    queryFn: () => api.get<Data>(`/analytics/audience?${key}`),
+    placeholderData: (prev) => prev,
+  });
+  const x = q.data;
+  const r20 = useRef<EChartHandle>(null), r22a = useRef<EChartHandle>(null), r22b = useRef<EChartHandle>(null);
+  const r23 = useRef<EChartHandle>(null), r25 = useRef<EChartHandle>(null);
+  const n = (v: number) => fmtNumber(v, locale);
+  const days = useMemo(() => [1, 2, 3, 4, 5, 6, 7].map((d) => t(`an.wd.${d}` as MessageKey)), [t]);
+
+  const treemap = useMemo<EChartsCoreOption | null>(() => {
+    if (!x?.topics.length) return null;
+    return {
+      tooltip: { formatter: (p: { dataIndex: number; name: string }) => {
+        const c = x.topics.find((k) => k.topic === p.name);
+        return c ? `${c.topic}<br/>${t("an.k.volume")} : ${n(c.volume)}<br/>NSS : ${c.nss === null ? t("an.reason.sample_too_small") : n(c.nss)}` : p.name;
+      } },
+      series: [{ type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false },
+                 width: "100%", height: "100%", top: 0, left: 0,
+                 label: { show: true, formatter: "{b}", color: "#ffffff", fontSize: 13, fontWeight: 600 },
+                 itemStyle: { borderColor: "#ffffff", borderWidth: 2, gapWidth: 2 },
+                 data: x.topics.map((c) => ({ name: c.topic, value: c.volume, itemStyle: { color: nssColor(c.nss) } })) }],
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [x, locale, t]);
+
+  const bars = (items: Data["hashtags"], fmt: (k: string) => string, color: string): EChartsCoreOption | null => {
+    if (!items.length) return null;
+    return {
+      grid: { left: 8, right: 48, top: 8, bottom: 8, containLabel: true },
+      tooltip: { formatter: (p: { dataIndex: number }) => {
+        const e = items[p.dataIndex];
+        return `${fmt(e.key)} : ${n(e.count)}<br/>${t("an.avgEngagement")} : ${e.avg_engagement === null ? "—" : n(e.avg_engagement)}`;
+      } },
+      xAxis: { type: "value", minInterval: 1 },
+      yAxis: { type: "category", inverse: true, data: items.map((e) => fmt(e.key)), axisLabel: { fontSize: 13 } },
+      series: [{ type: "bar", barMaxWidth: 18, itemStyle: { color, borderRadius: [0, 3, 3, 0] },
+                 label: { show: true, position: "right", color: COLORS.soft }, data: items.map((e) => e.count) }],
+    };
+  };
+  const hashtags = useMemo(() => (x ? bars(x.hashtags, (k) => `#${k}`, CATEGORICAL[1]) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [x, locale]);
+  const emojis = useMemo(() => (x ? bars(x.emojis, (k) => k, CATEGORICAL[2]) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [x, locale]);
+
+  const heat = useMemo<EChartsCoreOption | null>(() => {
+    if (!x?.heatmap.length) return null;
+    const max = Math.max(...x.heatmap.map((c) => c.count));
+    return {
+      grid: { left: 8, right: 16, top: 8, bottom: 56, containLabel: true },
+      tooltip: { formatter: (p: { value: [number, number, number] }) => `${days[p.value[1]]} ${String(p.value[0]).padStart(2, "0")}:00 — ${n(p.value[2])}` },
+      xAxis: { type: "category", data: Array.from({ length: 24 }, (_, h) => `${h}h`), splitArea: { show: true } },
+      yAxis: { type: "category", data: days, inverse: true, splitArea: { show: true } },
+      visualMap: { min: 0, max, calculable: false, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120,
+                   inRange: { color: ["#f1f0eb", "#9fd3c7", COLORS.brand] }, text: [t("an.more_"), t("an.less")] },
+      series: [{ type: "heatmap", data: x.heatmap.map((c) => [c.hour, c.weekday - 1, c.count]),
+                 emphasis: { itemStyle: { borderColor: COLORS.ink, borderWidth: 1 } } }],
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [x, days, locale]);
+
+  const influencers = useMemo<EChartsCoreOption | null>(() => {
+    const items = (x?.influencers ?? []).filter((i) => i.rate !== null);
+    if (!items.length) return null;
+    return {
+      grid: { left: 56, right: 24, top: 16, bottom: 44 },
+      tooltip: { formatter: (p: { dataIndex: number }) => {
+        const i = items[p.dataIndex];
+        return `${i.label} (${label("channel", i.channel)})<br/>${t("an.followers")} : ${n(i.followers)}<br/>`
+          + `${t("an.k.volume")} : ${n(i.mentions)} · ${t("an.k.engagement")} : ${n(i.engagement)}<br/>`
+          + `${t("an.engRate")} : ${fmtPercent(i.rate, locale, 2)}`;
+      } },
+      xAxis: { type: "log", name: t("an.followers"), nameLocation: "middle", nameGap: 28, logBase: 10 },
+      yAxis: { type: "value", name: t("an.engRate"), axisLabel: { formatter: (v: number) => `${v} %` } },
+      series: [{ type: "scatter", symbolSize: (v: number[]) => 8 + Math.min(24, Math.sqrt(v[2] ?? 1) * 4),
+                 label: { show: items.length <= 12, position: "top", formatter: (p: { dataIndex: number }) => items[p.dataIndex].label, fontSize: 11 },
+                 data: items.map((i) => ({ value: [i.followers, Math.round((i.rate ?? 0) * 10000) / 100, i.mentions],
+                                           itemStyle: { color: SENT[i.sentiment] ?? COLORS.mute, opacity: 0.85 } })) }],
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [x, locale, t, label]);
+
+  if (q.isLoading) {
+    return <div className="grid gap-4 lg:grid-cols-2" aria-busy="true">
+      {[0, 1, 2, 3].map((i) => <ChartState key={i} kind="loading" height={300} />)}
+    </div>;
+  }
+  if (q.error || !x) return <ChartState kind="error" height={200} onRetry={() => void q.refetch()} />;
+  if (!x.total) return <ChartState kind="empty" height={200} />;
+
+  const maxWord = Math.max(1, ...x.words.map((w) => w.count));
+  const influencersWithRate = x.influencers.filter((i) => i.rate !== null);
+  return (
+    <div className="space-y-4" aria-busy={q.isFetching}>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard title={t("an.c20")} info={t("an.i.c20")} chart={r20} file="topics-treemap"
+                   data={{ columns: [t("an.col.topic"), t("an.k.volume"), t("an.s.positive"), t("an.s.negative"), "NSS"],
+                           rows: x.topics.map((c) => [c.topic, c.volume, c.positive, c.negative, c.nss]) }}>
+          {treemap ? (
+            <EChart ref={r20} option={treemap} height={320} label={t("an.c20")}
+                    onClick={(p) => { if (p.name) onDrill(topicDrill(p.name), `${t("an.c20")} — ${p.name}`); }} />
+          ) : <ChartState kind="empty" height={320} message={t("an.noTopics")} />}
+        </ChartCard>
+
+        <ChartCard title={t("an.c21")} info={t("an.i.c21")} file="word-cloud"
+                   data={{ columns: [t("an.col.word"), t("an.k.volume"), t("an.s.positive"), t("an.s.neutral"), t("an.s.negative")],
+                           rows: x.words.map((w) => [w.word, w.count, w.positive, w.neutral, w.negative]) }}>
+          {x.words.length ? (
+            <ul className="flex min-h-[320px] flex-wrap content-center items-center justify-center gap-x-3 gap-y-1" aria-label={t("an.c21")}>
+              {x.words.map((w) => {
+                const dom = w.negative > w.positive && w.negative >= w.neutral ? "negative"
+                  : w.positive > w.negative && w.positive >= w.neutral ? "positive" : "neutral";
+                const size = 12 + Math.round(26 * Math.sqrt(w.count / maxWord));
+                return (
+                  <li key={w.word}>
+                    <button type="button" dir="auto" title={`${w.word} : ${n(w.count)}`}
+                            onClick={() => onDrill(wordDrill(w.word), `${t("an.c21")} — ${w.word}`)}
+                            style={{ fontSize: size, color: dom === "neutral" ? COLORS.soft : SENT[dom], lineHeight: 1.2 }}
+                            className="font-semibold hover:underline">
+                      {w.word}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <ChartState kind="empty" height={320} />}
+        </ChartCard>
+
+        <ChartCard title={t("an.c22a")} info={t("an.i.c22")} chart={r22a} file="top-hashtags"
+                   data={{ columns: ["#", t("an.k.volume"), t("an.avgEngagement")], rows: x.hashtags.map((h) => [`#${h.key}`, h.count, h.avg_engagement]) }}>
+          {hashtags ? (
+            <EChart ref={r22a} option={hashtags} height={Math.max(180, 30 + x.hashtags.length * 28)} label={t("an.c22a")}
+                    onClick={(p) => { const h = x.hashtags[p.dataIndex]; if (h) onDrill(hashtagDrill(h.key), `#${h.key}`); }} />
+          ) : <ChartState kind="empty" height={200} message={t("an.noHashtag")} />}
+        </ChartCard>
+
+        <ChartCard title={t("an.c22b")} info={t("an.i.c22")} chart={r22b} file="top-emojis"
+                   data={{ columns: ["Emoji", t("an.k.volume"), t("an.avgEngagement")], rows: x.emojis.map((h) => [h.key, h.count, h.avg_engagement]) }}>
+          {emojis ? (
+            <EChart ref={r22b} option={emojis} height={Math.max(180, 30 + x.emojis.length * 28)} label={t("an.c22b")}
+                    onClick={(p) => { const h = x.emojis[p.dataIndex]; if (h) onDrill(emojiDrill(h.key), `${t("an.c22b")} — ${h.key}`); }} />
+          ) : <ChartState kind="empty" height={200} message={t("an.noEmoji")} />}
+        </ChartCard>
+      </div>
+
+      <ChartCard title={t("an.c23")} info={t("an.i.c23")} chart={r23} file="day-hour-heatmap"
+                 data={{ columns: [t("an.d.weekday"), t("an.d.hour"), t("an.k.volume")],
+                         rows: x.heatmap.map((c) => [days[c.weekday - 1], c.hour, c.count]) }}>
+        {heat ? (
+          <EChart ref={r23} option={heat} height={320} label={t("an.c23")}
+                  onClick={(p) => {
+                    const v = (p.data as { value?: number[] } | number[] | undefined);
+                    const arr = Array.isArray(v) ? v : v?.value;
+                    if (arr && arr[2]) onDrill(heatDrill(arr[1] + 1, arr[0]), `${days[arr[1]]} ${String(arr[0]).padStart(2, "0")}:00`);
+                  }} />
+        ) : <ChartState kind="empty" height={320} />}
+      </ChartCard>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ChartCard title={t("an.c24")} info={t("an.i.c24")} file="top-sources"
+                   data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.k.volume"), t("an.k.engagement"), "NSS"],
+                           rows: x.sources.map((s) => [s.label, label("channel", s.channel), s.volume, s.engagement, s.nss]) }}>
+          {x.sources.length ? (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-ink-mute">
+                  <th scope="col" className="pb-2 text-start font-medium">{t("an.col.source")}</th>
+                  <th scope="col" className="pb-2 text-end font-medium">{t("an.k.volume")}</th>
+                  <th scope="col" className="pb-2 text-end font-medium">{t("an.k.engagement")}</th>
+                  <th scope="col" className="pb-2 text-end font-medium">NSS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {x.sources.map((s) => (
+                  <tr key={s.source} className="hover:bg-paper-sunk">
+                    <td className="py-1.5">
+                      <button type="button" className="text-start hover:underline" onClick={() => onDrill(sourceDrill(s.source), `${t("an.c24")} — ${s.label}`)}>
+                        <span dir="auto" className="font-medium">{s.label}</span>
+                        <span className="ms-2 text-xs text-ink-mute">{label("channel", s.channel)}</span>
+                      </button>
+                    </td>
+                    <td className="py-1.5 text-end tabular-nums">{n(s.volume)}</td>
+                    <td className="py-1.5 text-end tabular-nums">{fmtNumber(s.engagement, locale, true)}</td>
+                    <td className={`py-1.5 text-end tabular-nums ${s.nss === null ? "text-ink-mute" : s.nss >= 0 ? "text-signal-pos" : "text-signal-neg"}`}>
+                      {s.nss === null ? "—" : `${s.nss > 0 ? "+" : ""}${n(s.nss)}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <ChartState kind="empty" height={200} />}
+        </ChartCard>
+
+        <ChartCard title={t("an.c25")} info={t("an.i.c25")} chart={r25} file="influencers"
+                   data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.followers"), t("an.k.volume"), t("an.k.engagement"), t("an.engRate")],
+                           rows: x.influencers.map((i) => [i.label, label("channel", i.channel), i.followers, i.mentions, i.engagement, i.rate === null ? null : fmtPercent(i.rate, locale, 2)]) }}>
+          {influencers ? (
+            <EChart ref={r25} option={influencers} height={320} label={t("an.c25")}
+                    onClick={(p) => { const i = influencersWithRate[p.dataIndex]; if (i) onDrill(sourceDrill(i.source), `${t("an.c25")} — ${i.label}`); }} />
+          ) : <ChartState kind="unavailable" height={300} message={t("an.noInfluencer")} />}
+        </ChartCard>
+      </div>
+    </div>
+  );
+}

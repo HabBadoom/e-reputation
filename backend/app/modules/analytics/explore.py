@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.analytics import filters as af
@@ -80,6 +80,7 @@ class PointParams:
                  d_hashtag: list[str] = Query(default=[], max_length=20),
                  d_emoji: list[str] = Query(default=[], max_length=20),
                  d_tag: list[uuid.UUID] = Query(default=[], max_length=20),
+                 d_word: list[str] = Query(default=[], max_length=5),
                  d_entity: str | None = Query(default=None, max_length=200),
                  d_entity_type: Literal["brand", "product", "competitor"] | None = None,
                  d_source: str | None = Query(default=None, max_length=500),
@@ -91,7 +92,7 @@ class PointParams:
             languages=tuple(d_language), contents=tuple(d_content),
             emotions=tuple(d_emotion), topics=tuple(d_topic), intents=tuple(d_intent),
             hashtags=tuple(h.lower() for h in d_hashtag), emojis=tuple(d_emoji),
-            tags=tuple(str(x) for x in d_tag),
+            tags=tuple(str(x) for x in d_tag), words=tuple(w.lower() for w in d_word),
             entity=d_entity, entity_type=d_entity_type, source=d_source, day=d_day,
             hour=d_hour, weekday=d_weekday)
 
@@ -723,6 +724,183 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
         crises=[CrisisOut(id=c.id, started_at=c.started_at, last_detected_at=c.last_detected_at,
                           resolved_at=c.resolved_at, severity=c.severity, status=c.status,
                           peak_negative=c.peak_negative) for c in crises])
+
+
+# --- tab 5: influence, topics & audience ----------------------------------------------------
+
+TOP_WORDS = 60
+TOP_TAGS = 10
+TOP_SOURCES = 15
+TOP_INFLUENCERS = 50
+
+
+class TopicCell(BaseModel):
+    topic: str
+    volume: int
+    positive: int
+    negative: int
+    nss: float | None
+
+
+class WordOut(BaseModel):
+    word: str
+    count: int
+    positive: int
+    negative: int
+    neutral: int
+
+
+class TagStat(BaseModel):
+    key: str
+    count: int
+    avg_engagement: float | None
+
+
+class HeatCell(BaseModel):
+    weekday: int
+    hour: int
+    count: int
+
+
+class SourceRow(BaseModel):
+    source: str
+    label: str
+    channel: str
+    volume: int
+    engagement: int
+    positive: int
+    negative: int
+    nss: float | None
+
+
+class Influencer(BaseModel):
+    source: str
+    label: str
+    channel: str
+    followers: int
+    mentions: int
+    engagement: int
+    rate: float | None          # average engagement per mention / followers
+    sentiment: str              # dominant drawn sentiment, or "none"
+
+
+class AudienceTab(BaseModel):
+    period: PeriodOut
+    total: int
+    topics: list[TopicCell]
+    words: list[WordOut]
+    hashtags: list[TagStat]
+    emojis: list[TagStat]
+    heatmap: list[HeatCell]
+    sources: list[SourceRow]
+    influencers: list[Influencer]
+
+
+def _excluded_words(db: Session, f: af.AnalyticsFilters) -> list[str]:
+    """Stop words plus the names and spellings of the brands shown: a cloud of "Djezzy" says
+    nothing."""
+    from app.analytics.stopwords import STOPWORDS
+    from app.db.models import BrandAlias, Competitor, Product
+    names: set[str] = set()
+    q = [select(Brand.name, func.array_agg(BrandAlias.alias))
+         .outerjoin(BrandAlias, BrandAlias.brand_id == Brand.id)
+         .where(Brand.tenant_id == f.tenant_id).group_by(Brand.id),
+         select(Product.name, Product.aliases).where(Product.tenant_id == f.tenant_id),
+         select(Competitor.name, Competitor.aliases).where(Competitor.tenant_id == f.tenant_id)]
+    for stmt in q:
+        for name, aliases in db.execute(stmt):
+            for term in [name, *(a for a in (aliases or []) if a)]:
+                names.update(w for w in str(term).lower().split() if w)
+    return sorted(STOPWORDS | names)
+
+
+def _label(name: str | None, domain: str | None, source: str, channel: str) -> str:
+    if channel in ("web", "rss"):
+        return domain or source
+    if name:
+        return name
+    return source[5:] if source.startswith("name:") else (domain or source)
+
+
+@router.get("/audience", response_model=AudienceTab)
+def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
+                 db: Session = Depends(get_db), p: Params = Depends()) -> AudienceTab:
+    f = _resolve(db, ctx, p)
+    ps, pe = mx.previous_period(f.start, f.end)
+    m = get_settings().reputation_min_sample
+    sql, params = af.where(f)
+    total = int(db.scalar(text(f"SELECT count(*) {sql}"), params) or 0)
+
+    tc: dict[str, dict[str, int]] = {}
+    for topic, sent, n in af.cross(db, f, ["topic", "sentiment"]):
+        if topic:
+            tc.setdefault(topic, {}).setdefault(sent, 0)
+            tc[topic][sent] += int(n)
+    topics = sorted((TopicCell(
+        topic=k, volume=sum(v.values()), positive=v.get("positive", 0),
+        negative=v.get("negative", 0),
+        nss=mx.nss(v.get("positive", 0), v.get("negative", 0), mx.analysed(v), m))
+        for k, v in tc.items()), key=lambda c: -c.volume)[:30]
+
+    params_w = {**params, "stop": _excluded_words(db, f), "top": TOP_WORDS}
+    words = [WordOut(word=r.k, count=int(r.n), positive=int(r.pos), negative=int(r.neg),
+                     neutral=int(r.neu)) for r in db.execute(text(f"""
+        SELECT k, count(*) AS n,
+               count(*) FILTER (WHERE s = 'positive') AS pos,
+               count(*) FILTER (WHERE s = 'negative') AS neg,
+               count(*) FILTER (WHERE s = 'neutral') AS neu
+        FROM (SELECT unnest({af.WORDS}) AS k, {af.SENTIMENT} AS s {sql}) x
+        WHERE k <> ALL(CAST(:stop AS text[]))
+        GROUP BY k ORDER BY n DESC, k LIMIT :top"""), params_w)]  # noqa: S608
+
+    def tagstats(col: str) -> list[TagStat]:
+        rows = db.execute(text(f"""
+            SELECT k, count(*) AS n, avg(e) AS e
+            FROM (SELECT unnest({col}) AS k, {af.ENGAGEMENT} AS e {sql}) x
+            GROUP BY k ORDER BY n DESC, k LIMIT {TOP_TAGS}"""), params)  # noqa: S608
+        return [TagStat(key=r.k, count=int(r.n),
+                        avg_engagement=round(float(r.e), 1) if r.e is not None else None)
+                for r in rows]
+
+    heat = [HeatCell(weekday=int(w), hour=int(h), count=int(n))
+            for w, h, n in af.cross(db, f, ["weekday", "hour"])]
+
+    rows = db.execute(text(f"""
+        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+               max({af.CHANNEL}) AS channel, count(*) AS volume,
+               coalesce(sum({af.ENGAGEMENT}), 0) AS engagement,
+               count(*) FILTER (WHERE {af.SENTIMENT} = 'positive') AS pos,
+               count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') AS neg,
+               count(*) FILTER (WHERE {af.SENTIMENT} IN ('positive','negative','neutral','mixed'))
+                 AS analysed,
+               max(m.author_followers) AS followers,
+               count(*) FILTER (WHERE {af.SENTIMENT} = 'neutral') AS neu
+        {sql} GROUP BY 1"""), params).all()
+    rows = [r for r in rows if r.source and r.source != "scanner.aynpulse"]
+    sources = [SourceRow(
+        source=r.source, label=_label(r.name, r.domain, r.source, r.channel), channel=r.channel,
+        volume=int(r.volume), engagement=int(r.engagement), positive=int(r.pos),
+        negative=int(r.neg), nss=mx.nss(int(r.pos), int(r.neg), int(r.analysed), m))
+        for r in sorted(rows, key=lambda r: (-int(r.volume), -int(r.engagement)))[:TOP_SOURCES]]
+    influencers = []
+    for r in sorted((r for r in rows if r.followers), key=lambda r: -int(r.followers)):
+        counts = {"positive": int(r.pos), "neutral": int(r.neu), "negative": int(r.neg)}
+        dominant = max(counts, key=lambda k: counts[k]) if any(counts.values()) else "none"
+        followers = int(r.followers)
+        rate = (int(r.engagement) / int(r.volume) / followers) if followers else None
+        influencers.append(Influencer(
+            source=r.source, label=_label(r.name, r.domain, r.source, r.channel),
+            channel=r.channel, followers=followers, mentions=int(r.volume),
+            engagement=int(r.engagement), rate=round(rate, 5) if rate is not None else None,
+            sentiment=dominant))
+        if len(influencers) >= TOP_INFLUENCERS:
+            break
+    return AudienceTab(
+        period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
+                         granularity=mx.granularity(f.start, f.end),
+                         timezone=get_settings().analytics_timezone),
+        total=total, topics=topics, words=words, hashtags=tagstats("m.hashtags"),
+        emojis=tagstats("m.emojis"), heatmap=heat, sources=sources, influencers=influencers)
 
 
 @router.get("/drilldown", response_model=DrilldownPage)

@@ -63,10 +63,16 @@ VIEWS = _n("views")
 # Estimated reach (0024): views when the source reports them, else the author's followers.
 REACH = f"coalesce({VIEWS}, m.author_followers::numeric)::bigint"
 TAGS = "ARRAY(SELECT l.tag_id::text FROM mention_tag_links l WHERE l.mention_id = m.id)"
+# Words of a mention (title + text), lower-cased, once each: letters of any script (Arabic
+# letters and diacritics included), 3 characters or more, numbers alone dropped. Used by the
+# word cloud and its drill-down, so both split the text the same way.
+WORDS = (r"ARRAY(SELECT DISTINCT w FROM regexp_split_to_table(lower(coalesce(m.title, '') || ' ' "
+         r"|| coalesce(m.original_text, '')), '[^[:alnum:]_ء-ٟٮ-ۓ]+') AS w "
+         r"WHERE length(w) >= 3 AND w !~ '^[0-9_]+$')")
 
 Dimension = Literal["channel", "sentiment", "language", "entity", "entity_type", "content",
                     "source", "day", "hour", "weekday", "emotion", "topic", "intent",
-                    "hashtag", "emoji", "tag"]
+                    "hashtag", "emoji", "tag", "word"]
 # key → (SQL expression, is an array)
 DIMENSIONS: dict[str, tuple[str, bool]] = {
     "channel": (CHANNEL, False),
@@ -85,6 +91,7 @@ DIMENSIONS: dict[str, tuple[str, bool]] = {
     "hashtag": ("m.hashtags", True),
     "emoji": ("m.emojis", True),
     "tag": (TAGS, True),                 # tag ids (as text)
+    "word": (WORDS, True),
 }
 
 EntityType = Literal["brand", "product", "competitor"]
@@ -134,6 +141,7 @@ class Drilldown:
     hashtags: tuple[str, ...] = ()
     emojis: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()
+    words: tuple[str, ...] = ()
     entity: str | None = None
     entity_type: str | None = None
     source: str | None = None
@@ -146,7 +154,8 @@ class Drilldown:
         """The drill-down of one breakdown key: `Drilldown.of("channel", "tiktok")`."""
         plural = {"channel": "channels", "sentiment": "sentiments", "language": "languages",
                   "content": "contents", "emotion": "emotions", "topic": "topics",
-                  "intent": "intents", "hashtag": "hashtags", "emoji": "emojis", "tag": "tags"}
+                  "intent": "intents", "hashtag": "hashtags", "emoji": "emojis", "tag": "tags",
+                  "word": "words"}
         if dimension in plural:
             return cls(**{plural[dimension]: (key,)})
         if dimension in ("entity", "entity_type", "source", "day", "hour", "weekday"):
@@ -194,7 +203,7 @@ def where(f: AnalyticsFilters, d: Drilldown | None = None) -> tuple[str, dict[st
                             ("language", d.languages), ("content", d.contents),
                             ("emotion", d.emotions), ("topic", d.topics),
                             ("intent", d.intents), ("hashtag", d.hashtags),
-                            ("emoji", d.emojis), ("tag", d.tags)):
+                            ("emoji", d.emojis), ("tag", d.tags), ("word", d.words)):
             expr, arr = DIMENSIONS[key]
             _in(expr, f"d_{key}", values, arr, w, params)
         for key in ("entity", "entity_type", "source", "day", "hour", "weekday"):

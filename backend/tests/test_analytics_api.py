@@ -209,3 +209,22 @@ def test_crisis_tab_velocity_and_detractors(api):
     assert x["crises"] == []
     short = _get(api, "/api/v1/analytics/crisis", period="24h")
     assert len(short["velocity"]) <= 24
+
+
+def test_audience_tab_and_drilldowns(api):
+    x = _get(api, "/api/v1/analytics/audience", period="7d")
+    assert x["total"] == 7
+    assert [w["word"] for w in x["words"]] == ["texte"]           # "Djezzy" is the brand
+    assert x["words"][0]["count"] == 7
+    assert _get(api, D, period="7d", d_word="TEXTE")["total"] == 7
+    t = {c["topic"]: c for c in x["topics"]}
+    assert t["prix"]["volume"] == 2 and t["prix"]["positive"] == 1 and t["prix"]["negative"] == 1
+    assert sum(c["count"] for c in x["heatmap"]) == 7
+    for c in x["heatmap"]:
+        assert _get(api, D, period="7d", d_weekday=c["weekday"], d_hour=c["hour"])["total"] \
+            == c["count"]
+    src = {s["source"]: s for s in x["sources"]}
+    assert src["acc-1"]["volume"] == 3 and src["x.dz"]["volume"] == 4
+    for s in x["sources"]:
+        assert _get(api, D, period="7d", d_source=s["source"])["total"] == s["volume"]
+    assert x["hashtags"] == [] and x["influencers"] == []

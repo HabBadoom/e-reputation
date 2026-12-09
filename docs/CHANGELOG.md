@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Reporting & Analytics, phase P7: the **Influence, topics & audience** tab (`GET /api/v1/analytics/audience`). It shows:
+  - a topic treemap (size = volume, colour = NSS);
+  - a word cloud in HTML, so Arabic and arabizi render natively, coloured by dominant sentiment, without grammar words or brand names;
+  - top hashtags and top emojis with average engagement;
+  - a day × hour heatmap;
+  - top sources and media;
+  - an influencer scatter (followers on a log scale × engagement rate).
+
+  The new `word` dimension makes every word drill down to exactly its mentions (tested).
+
 ## 0.17.0 — Analytics data enrichment (2026-12-09)
 
 ### Added

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  emojiDrill, hashtagDrill, heatDrill, sourceDrill, topicDrill, wordDrill,
   detractorDrill, negativeDrill, velocityDrill,
   channelSentimentDrill, entityDrill, entitySentimentDrill, entityTimeDrill, entityTopicDrill, drillQuery, emotionDrill, growthDrill, intentDrill, isEmpty, sankeyDrill, sentimentDrill,
   timelineDrill, timelineSentimentDrill, withoutKey,
@@ -65,5 +66,16 @@ describe("drill-down contract, tab 4", () => {
     expect(velocityDrill({ t: "2026-12-09T23:00:00+01:00" })).toEqual({ day: "2026-12-09", hour: 23 });
     expect(detractorDrill("name:Ali")).toEqual({ source: "name:Ali", sentiment: "negative" });
     expect(negativeDrill()).toEqual({ sentiment: "negative" });
+  });
+});
+
+describe("drill-down contract, tab 5", () => {
+  it("audience charts", () => {
+    expect(topicDrill("prix")).toEqual({ topic: "prix" });
+    expect(wordDrill("panne")).toEqual({ word: "panne" });
+    expect(hashtagDrill("djezzy")).toEqual({ hashtag: "djezzy" });
+    expect(emojiDrill("😡")).toEqual({ emoji: "😡" });
+    expect(drillQuery(heatDrill(1, 0)).toString()).toBe("d_hour=0&d_weekday=1");
+    expect(sourceDrill("name:Ali")).toEqual({ source: "name:Ali" });
   });
 });
