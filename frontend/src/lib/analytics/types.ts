@@ -90,3 +90,21 @@ export interface CompetitionTab {
   medians: { volume?: number | null; nss?: number | null };
   topics: { topic: string; counts: Record<string, number>; shares: Record<string, number | null> }[];
 }
+
+export interface VelocityPoint { t: string; value: number; mean: number; upper: number; anomalous: boolean }
+export interface Detractor { source: string; label: string; channel: string; negative: number; total: number; engagement: number; url: string | null }
+export interface CrisisItem {
+  id: string; started_at: string; last_detected_at: string; resolved_at: string | null;
+  severity: string; status: string; peak_negative: number;
+}
+export interface CrisisTab {
+  period: Executive["period"];
+  window_start: string;
+  window_end: string;
+  velocity: VelocityPoint[];
+  anomalies: number;
+  sigmas: number;
+  min_count: number;
+  detractors: Detractor[];
+  crises: CrisisItem[];
+}

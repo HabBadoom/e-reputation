@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  detractorDrill, negativeDrill, velocityDrill,
   channelSentimentDrill, entityDrill, entitySentimentDrill, entityTimeDrill, entityTopicDrill, drillQuery, emotionDrill, growthDrill, intentDrill, isEmpty, sankeyDrill, sentimentDrill,
   timelineDrill, timelineSentimentDrill, withoutKey,
 } from "./drilldown";
@@ -56,5 +57,13 @@ describe("drill-down contract, tab 3", () => {
     expect(entitySentimentDrill("Mobilis", "negative").sentiment).toBe("negative");
     expect(entityTopicDrill("Mobilis", "prix").topic).toBe("prix");
     expect(isEmpty(withoutKey(entityDrill("x"), "entity"))).toBe(true);
+  });
+});
+
+describe("drill-down contract, tab 4", () => {
+  it("crisis charts", () => {
+    expect(velocityDrill({ t: "2026-12-09T23:00:00+01:00" })).toEqual({ day: "2026-12-09", hour: 23 });
+    expect(detractorDrill("name:Ali")).toEqual({ source: "name:Ali", sentiment: "negative" });
+    expect(negativeDrill()).toEqual({ sentiment: "negative" });
   });
 });

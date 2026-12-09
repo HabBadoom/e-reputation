@@ -41,8 +41,10 @@ LANGUAGE = "coalesce(a.language, a.heuristic_language, m.language, 'unknown')"
 CONTENT = (f"CASE WHEN m.content_type = 'comment' THEN 'comment' WHEN {_SOCIAL} THEN 'post' "
            "ELSE 'article' END")
 # Who published: the account on social networks, the site on the web.
-SOURCE = f"CASE WHEN {_SOCIAL} THEN coalesce(m.author_external_id, m.author_url, m.domain) " \
-         "ELSE m.domain END"
+# Scanner deliveries carry no site of their own (an internal host): their author's name stands
+# in, and the internal host never appears.
+SOURCE = (f"CASE WHEN {_SOCIAL} THEN coalesce(m.author_external_id, m.author_url, "
+          "'name:' || m.publisher, nullif(m.domain, 'scanner.aynpulse')) ELSE m.domain END")
 INTENTS = "coalesce(a.corrected_intents, a.intents, '{}')"
 
 

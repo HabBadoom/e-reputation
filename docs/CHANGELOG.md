@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Reporting & Analytics, phase P5: the **Crisis & real time** tab (`GET /api/v1/analytics/crisis`), refreshed every minute. It shows:
+  - hourly velocity over the last 72 h, with the usual-level band (mean ± 2σ of the same hour over 7 days), red anomaly points and a counter;
+  - the detractors: the accounts or sites with the most negative mentions;
+  - a live feed of the latest negative mentions;
+  - the crises detected in the period.
+
+  Every point and line opens exactly its mentions (tested).
+
+### Fixed
+- The analytics `source` dimension never exposes the Scanner's internal host: Scanner deliveries are keyed by their author's name.
+
 ## 0.15.0 — Competition tab (2026-12-09)
 
 ### Added

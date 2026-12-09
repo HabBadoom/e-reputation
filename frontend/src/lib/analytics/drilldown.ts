@@ -121,3 +121,18 @@ export function entitySentimentDrill(entity: string, sentiment: string): Drilldo
 export function entityTopicDrill(entity: string, topic: string): Drilldown {
   return { entity, topic, entity_types: RIVALS };
 }
+
+// --- per chart (tab 4) ---------------------------------------------------------------------
+
+/** #16 velocity: one hour (local day and hour). */
+export function velocityDrill(p: Pick<Bucket, "t">): Drilldown {
+  return timelineDrill(p, "hour");
+}
+/** #17 detractors: the negative mentions of one account or site. */
+export function detractorDrill(source: string): Drilldown {
+  return { source, sentiment: "negative" };
+}
+/** #18 live feed: all negative mentions of the period. */
+export function negativeDrill(): Drilldown {
+  return { sentiment: "negative" };
+}

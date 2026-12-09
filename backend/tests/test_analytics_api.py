@@ -189,3 +189,23 @@ def test_competition_tab_numbers_and_drilldowns(api, make_user):
             if n:
                 assert total(d_entity=ent, d_day=b["t"][:10]) == n
     assert _get(make_user(), C, period="7d")["reason"] == "choose_brand"
+
+
+def test_crisis_tab_velocity_and_detractors(api):
+    x = _get(api, "/api/v1/analytics/crisis", period="7d")
+    assert len(x["velocity"]) == 72
+    assert sum(v["value"] for v in x["velocity"]) == 7
+    assert x["anomalies"] == 0 and x["min_count"] == 5      # 1 mention an hour is no surge
+    for v in x["velocity"]:
+        if v["value"]:
+            assert _get(api, D, period="7d", d_day=v["t"][:10],
+                        d_hour=int(v["t"][11:13]))["total"] == v["value"], v
+    d = x["detractors"]
+    assert d[0]["source"] == "acc-1" and d[0]["negative"] == 1 and d[0]["total"] == 3
+    assert all("scanner" not in r["source"] and "scanner" not in r["label"] for r in d)
+    for r in d:
+        got = _get(api, D, period="7d", d_source=r["source"], d_sentiment="negative")
+        assert got["total"] == r["negative"]
+    assert x["crises"] == []
+    short = _get(api, "/api/v1/analytics/crisis", period="24h")
+    assert len(short["velocity"]) <= 24

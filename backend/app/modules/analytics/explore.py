@@ -584,6 +584,116 @@ def competition_tab(ctx: AuthContext = Depends(require("mentions:read")),
         topics=topics)
 
 
+# --- tab 4: crisis & real time --------------------------------------------------------------
+
+VELOCITY_WINDOW = timedelta(hours=72)
+BASELINE_DAYS = 7
+TOP_DETRACTORS = 15
+
+
+class VelocityPoint(BaseModel):
+    t: datetime
+    value: int
+    mean: float
+    upper: float
+    anomalous: bool
+
+
+class Detractor(BaseModel):
+    source: str                 # the drill-down key
+    label: str                  # account name or site
+    channel: str
+    negative: int
+    total: int
+    engagement: int
+    url: str | None
+
+
+class CrisisOut(BaseModel):
+    id: uuid.UUID
+    started_at: datetime
+    last_detected_at: datetime
+    resolved_at: datetime | None
+    severity: str
+    status: str
+    peak_negative: int
+
+
+class CrisisTab(BaseModel):
+    period: PeriodOut
+    window_start: datetime
+    window_end: datetime
+    velocity: list[VelocityPoint]
+    anomalies: int
+    sigmas: float
+    min_count: int
+    detractors: list[Detractor]
+    crises: list[CrisisOut]
+
+
+@router.get("/crisis", response_model=CrisisTab)
+def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
+               db: Session = Depends(get_db), p: Params = Depends()) -> CrisisTab:
+    f = _resolve(db, ctx, p)
+    ps, pe = mx.previous_period(f.start, f.end)
+    tz = ZoneInfo(get_settings().analytics_timezone)
+    # Velocity: the last 72 h of the period, hour by hour, each hour against the same hour of
+    # the 7 previous days (docs/analytics.md, hourly anomaly).
+    end_local = f.end.astimezone(tz)
+    we = (end_local.replace(minute=0, second=0, microsecond=0)
+          + (timedelta(hours=1) if end_local.minute or end_local.second else timedelta()))
+    start_local = f.start.astimezone(tz)
+    first = (start_local.replace(minute=0, second=0, microsecond=0)
+             + (timedelta(hours=1) if start_local.minute or start_local.second
+                or start_local.microsecond else timedelta()))      # whole hours only
+    ws = max(first, we - VELOCITY_WINDOW)
+    hist = af.AnalyticsFilters(**{**f.__dict__, "start": ws - timedelta(days=BASELINE_DAYS),
+                                  "end": we})
+    sql, params = af.where(hist)
+    got = {r.b: int(r.n) for r in db.execute(text(
+        f"SELECT date_trunc('hour', {af.LOCAL}) AS b, count(*) AS n {sql} GROUP BY 1"), params)}
+    velocity, anomalies = [], 0
+    hour = ws.replace(tzinfo=None)
+    while hour < we.replace(tzinfo=None):
+        history = [got.get(hour - timedelta(days=i), 0) for i in range(1, BASELINE_DAYS + 1)]
+        a = mx.hourly_anomaly(got.get(hour, 0), history)
+        anomalies += a.anomalous
+        velocity.append(VelocityPoint(t=hour.replace(tzinfo=tz), value=a.value, mean=a.mean,
+                                      upper=a.upper, anomalous=a.anomalous))
+        hour += timedelta(hours=1)
+
+    sql, params = af.where(f)
+    rows = db.execute(text(f"""
+        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+               max({af.CHANNEL}) AS channel, max(m.author_url) AS url,
+               count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') AS negative,
+               count(*) AS total, coalesce(sum({af.ENGAGEMENT}), 0) AS engagement
+        {sql} GROUP BY 1
+        HAVING count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') > 0
+        ORDER BY negative DESC, engagement DESC LIMIT {TOP_DETRACTORS}"""), params).all()
+    detractors = [Detractor(
+        source=r.source, channel=r.channel, negative=int(r.negative), total=int(r.total),
+        engagement=int(r.engagement),
+        label=(r.name or r.domain or r.source) if r.channel not in ("web", "rss")
+        else (r.domain or r.source),
+        url=r.url if r.channel not in ("web", "rss") else f"https://{r.domain}" if r.domain
+        else None) for r in rows if r.source and r.source != "scanner.aynpulse"]
+    crises = db.scalars(select(CrisisEvent).where(
+        CrisisEvent.tenant_id == ctx.tenant_id, CrisisEvent.last_detected_at >= f.start,
+        CrisisEvent.started_at < f.end,
+        *([CrisisEvent.brand_id == f.brand_id] if f.brand_id else []))
+        .order_by(CrisisEvent.started_at.desc()).limit(20)).all()
+    return CrisisTab(
+        period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
+                         granularity=mx.granularity(f.start, f.end),
+                         timezone=get_settings().analytics_timezone),
+        window_start=ws, window_end=we, velocity=velocity, anomalies=anomalies, sigmas=2.0,
+        min_count=5, detractors=detractors,
+        crises=[CrisisOut(id=c.id, started_at=c.started_at, last_detected_at=c.last_detected_at,
+                          resolved_at=c.resolved_at, severity=c.severity, status=c.status,
+                          peak_negative=c.peak_negative) for c in crises])
+
+
 @router.get("/drilldown", response_model=DrilldownPage)
 def drilldown(ctx: AuthContext = Depends(require("mentions:read")),
               db: Session = Depends(get_db), p: Params = Depends(),
