@@ -49,13 +49,13 @@ RUNNING = ("READY", "RUNNING", "TIMING-OUT", "ABORTING")
 FINISHED_WITH_DATA = ("SUCCEEDED", "TIMED-OUT", "ABORTED")
 
 
-@lru_cache
-
 def _followers(d: Any, *paths: str) -> int | None:
     """The author's public follower count when the actor reports it (docs/analytics.md)."""
     n = to_int(pick(d, *paths))
     return n if n is not None and n >= 0 else None
 
+
+@lru_cache
 def apify_client() -> httpx.Client:
     return httpx.Client(timeout=30.0)
 
