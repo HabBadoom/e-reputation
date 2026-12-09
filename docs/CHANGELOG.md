@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 — Sentiment & emotions tab (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P3: the **Sentiment & emotions** tab (`GET /api/v1/analytics/sentiment`) with five charts:
