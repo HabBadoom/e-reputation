@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 — Competition tab (2026-12-09)
 
 ### Added
 - Reporting & Analytics, phase P4: the **Competition** tab (`GET /api/v1/analytics/competition`) compares the brand with its followed competitors, products apart. It shows:
