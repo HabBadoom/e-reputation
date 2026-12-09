@@ -1,6 +1,6 @@
 # Reporting & Analytics module
 
-Status: **P0 (framing), P1 (API of tab 1 and drill-down) and P2 (interface foundations and tab 1) done**. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
+Status: **P0 to P3 done**: framing, API, interface foundations, Executive view tab, and Sentiment & emotions tab. The charts arrive phase by phase (plan below). The working prompt lives in the project notes (`prompt-reporting-analytics.md`).
 
 The goal is a `/analytics` page in 5 tabs, on the level of Meltwater, Talkwalker or Brand24, built only on AynPulse's real data. Every chart point opens the mentions it counts (drill-down).
 
@@ -90,6 +90,14 @@ Implemented in P1: `GET /api/v1/analytics/executive` and `GET /api/v1/analytics/
 - `nss`: value, previous value, samples, minimum sample.
 - `growth`: waterfall steps `{key, base, value, delta}`.
 
+`sentiment` (P3) returns:
+- `total`, `analysed`, and `others` (mixed, uncertain, unanalysed). Product decision: the charts draw positive, neutral and negative; the other mentions are counted and reported under the charts.
+- `by_channel`: positive, neutral, negative and other per channel.
+- `timeline`: zero-filled buckets per sentiment.
+- `emotions`, `intents`: `{key, count, share}`, where `share` = mentions with that value / analysed mentions.
+- `sankey_nodes` and `sankey_links`: channel → topic → sentiment, on the 8 most frequent topics. A mention with several topics flows into each of them; links into mixed or uncertain are not drawn.
+- `topics_shown`, `topics_total`.
+
 Specification for the other tabs:
 
 All endpoints require `mentions:read` and are tenant-scoped.
@@ -149,7 +157,7 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | P0 | Framing: this document, `metrics.py`, `filters.py`, tests | done |
 | P1 | API of tab 1 and drill-down | done |
 | P2 | Frontend foundations (ECharts, URL filters, cards, drawer) and tab 1 | done |
-| P3 | Tab 2: sentiment, emotions, intents | |
+| P3 | Tab 2: sentiment, emotions, intents | done |
 | P4 | Tab 3: competition | |
 | P5 | Tab 4: crisis and real time | |
 | P6 | Data enrichment: followers and reach, hashtags and emojis, tags, events | |

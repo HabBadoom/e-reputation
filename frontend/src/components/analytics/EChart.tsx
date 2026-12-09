@@ -11,6 +11,8 @@ export interface ChartClick {
   seriesName?: string;
   dataIndex: number;
   name: string;
+  dataType?: "node" | "edge";
+  data?: unknown;
 }
 
 export interface EChartHandle {

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Reporting & Analytics, phase P3: the **Sentiment & emotions** tab (`GET /api/v1/analytics/sentiment`) with five charts:
+  - sentiment by channel (100 % stacked bars);
+  - sentiment over time (stacked areas);
+  - the 9 emotions;
+  - intents (complaint, praise, purchase intent, boycott threat…);
+  - a channel → topic → sentiment Sankey on the 8 most frequent topics.
+
+  Charts draw positive, neutral and negative; mixed, uncertain and not-yet-analysed mentions are counted and reported above them. The sentiment filter offers those three values. Every bar, point, node and flow opens exactly its mentions (tested). The shared filter layer gains `cross()` for cross-tabs.
+
 ## 0.13.2 — AI budget for operators (2026-12-09)
 
 ### Added

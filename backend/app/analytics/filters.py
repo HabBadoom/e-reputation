@@ -209,6 +209,23 @@ def breakdown(db: Session, f: AnalyticsFilters, dimension: str,
     return {r.k: int(r.n) for r in rows}
 
 
+def cross(db: Session, f: AnalyticsFilters, dims: list[str],
+          d: Drilldown | None = None) -> list[tuple[Any, ...]]:
+    """Mentions per combination of several dimensions: rows (key1, key2, …, count). List
+    dimensions are unnested, as in `breakdown`, so each cell drills down to its count."""
+    sql, params = where(f, d)
+    keys = []
+    for i, dim in enumerate(dims):
+        expr, is_array = DIMENSIONS[dim]
+        keys.append(f"{'unnest(' + expr + ')' if is_array else expr} AS k{i}")
+    if sum(DIMENSIONS[x][1] for x in dims) > 1:
+        raise ValueError("at most one list dimension per cross-tab")
+    group = ", ".join(str(i + 1) for i in range(len(dims)))
+    rows = db.execute(text(f"SELECT {', '.join(keys)}, count(*) AS n {sql} GROUP BY {group}"),
+                      params)
+    return [tuple(r) for r in rows]
+
+
 def mention_ids(db: Session, f: AnalyticsFilters, d: Drilldown | None = None, *,
                 sort: Literal["recent", "engagement"] = "recent", limit: int = 25,
                 offset: int = 0) -> list[uuid.UUID]:

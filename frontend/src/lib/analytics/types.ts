@@ -54,3 +54,24 @@ export interface Executive {
 }
 
 export interface DrilldownPage { total: number; limit: number; offset: number; items: Mention[] }
+
+export interface ChannelSentiment { channel: string; positive: number; neutral: number; negative: number; other: number }
+export interface SentimentBucket { t: string; positive: number; neutral: number; negative: number }
+export interface Share { key: string; count: number; share: number | null }
+export interface SankeyNode { id: string; level: "channel" | "topic" | "sentiment"; key: string; value: number }
+export interface SankeyLink { source: string; target: string; value: number }
+
+export interface SentimentTab {
+  period: Executive["period"];
+  total: number;
+  analysed: number;
+  others: { mixed: number; uncertain: number; unanalysed: number };
+  by_channel: ChannelSentiment[];
+  timeline: SentimentBucket[];
+  emotions: Share[];
+  intents: Share[];
+  sankey_nodes: SankeyNode[];
+  sankey_links: SankeyLink[];
+  topics_shown: number;
+  topics_total: number;
+}

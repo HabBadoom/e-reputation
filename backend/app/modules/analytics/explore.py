@@ -339,6 +339,133 @@ def executive(ctx: AuthContext = Depends(require("mentions:read")),
         growth=[Step(key=g.key, base=g.base, value=g.value, delta=g.delta) for g in growth])
 
 
+# --- tab 2: sentiment & emotions -----------------------------------------------------------
+
+MAIN = ("positive", "neutral", "negative")          # what the charts draw (product decision)
+TOP_TOPICS = 8
+
+
+class ChannelSentiment(BaseModel):
+    channel: str
+    positive: int
+    neutral: int
+    negative: int
+    other: int                      # mixed, uncertain, not analysed: counted, not drawn
+
+
+class SentimentBucket(BaseModel):
+    t: datetime
+    positive: int
+    neutral: int
+    negative: int
+
+
+class Share(BaseModel):
+    key: str
+    count: int
+    share: float | None             # of the analysed mentions
+
+
+class SankeyNode(BaseModel):
+    id: str                         # "channel:facebook", "topic:prix", "sentiment:negative"
+    level: Literal["channel", "topic", "sentiment"]
+    key: str
+    value: int
+
+
+class SankeyLink(BaseModel):
+    source: str
+    target: str
+    value: int
+
+
+class SentimentTab(BaseModel):
+    period: PeriodOut
+    total: int
+    analysed: int                   # with a sentiment produced by the analysis
+    others: dict[str, int]          # mixed, uncertain, unanalysed
+    by_channel: list[ChannelSentiment]
+    timeline: list[SentimentBucket]
+    emotions: list[Share]
+    intents: list[Share]
+    sankey_nodes: list[SankeyNode]
+    sankey_links: list[SankeyLink]
+    topics_shown: int
+    topics_total: int
+
+
+@router.get("/sentiment", response_model=SentimentTab)
+def sentiment_tab(ctx: AuthContext = Depends(require("mentions:read")),
+                  db: Session = Depends(get_db), p: Params = Depends()) -> SentimentTab:
+    f = _resolve(db, ctx, p)
+    ps, pe = mx.previous_period(f.start, f.end)
+    unit = mx.granularity(f.start, f.end)
+    counts = _sentiment(db, f)
+    total = sum(counts.values())
+    analysed = sum(v for k, v in counts.items() if k != "unanalysed")
+
+    chans: dict[str, dict[str, int]] = {}
+    for ch, sent, n in af.cross(db, f, ["channel", "sentiment"]):
+        row = chans.setdefault(ch, {"positive": 0, "neutral": 0, "negative": 0, "other": 0})
+        row[sent if sent in MAIN else "other"] += int(n)
+    by_channel = sorted((ChannelSentiment(channel=c, **v) for c, v in chans.items()),
+                        key=lambda r: -(r.positive + r.neutral + r.negative + r.other))
+
+    # sentiment over time, on the same zero-filled buckets as the executive timeline
+    buckets = _timeline(db, f, unit)
+    cells: dict[tuple, dict[str, int]] = {}
+    dims = ["day", "hour", "sentiment"] if unit == "hour" else ["day", "sentiment"]
+    for row in af.cross(db, f, dims):
+        *key, sent, n = row
+        if sent in MAIN:
+            cells.setdefault(tuple(key), {}).setdefault(sent, 0)
+            cells[tuple(key)][sent] += int(n)
+    timeline = []
+    for b in buckets:
+        local = b.t
+        key = (local.date(), local.hour) if unit == "hour" else (local.date(),)
+        c = cells.get(key, {})
+        timeline.append(SentimentBucket(t=b.t, **{k: c.get(k, 0) for k in MAIN}))
+
+    def shares(dim: str) -> list[Share]:
+        got = af.breakdown(db, f, dim)
+        return sorted((Share(key=k, count=v, share=round(v / analysed, 4) if analysed else None)
+                       for k, v in got.items() if k), key=lambda s: -s.count)
+
+    # Sankey channel → topic → sentiment, on the most frequent topics
+    topic_counts = af.breakdown(db, f, "topic")
+    top = [k for k, _ in sorted(topic_counts.items(), key=lambda kv: -kv[1])[:TOP_TOPICS] if k]
+    links: list[SankeyLink] = []
+    nodes: dict[str, SankeyNode] = {}
+
+    def node(level: str, key: str, n: int) -> str:
+        nid = f"{level}:{key}"
+        if nid in nodes:
+            nodes[nid].value += n
+        else:
+            nodes[nid] = SankeyNode(id=nid, level=level, key=key, value=n)  # type: ignore[arg-type]
+        return nid
+
+    if top:
+        g = af.AnalyticsFilters(**{**f.__dict__, "topics": tuple(top)})
+        for ch, topic, n in af.cross(db, g, ["channel", "topic"]):
+            if topic in top:
+                links.append(SankeyLink(source=node("channel", ch, int(n)),
+                                        target=f"topic:{topic}", value=int(n)))
+        for topic, sent, n in af.cross(db, g, ["topic", "sentiment"]):
+            if topic in top and sent in MAIN:
+                links.append(SankeyLink(source=node("topic", topic, int(n)),
+                                        target=node("sentiment", sent, int(n)), value=int(n)))
+    return SentimentTab(
+        period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
+                         granularity=unit, timezone=get_settings().analytics_timezone),
+        total=total, analysed=analysed,
+        others={k: counts[k] for k in ("mixed", "uncertain", "unanalysed")},
+        by_channel=by_channel, timeline=timeline, emotions=shares("emotion"),
+        intents=shares("intent"), sankey_nodes=list(nodes.values()), sankey_links=links,
+        topics_shown=len(top), topics_total=len([k for k in topic_counts if k]))
+
+
 @router.get("/drilldown", response_model=DrilldownPage)
 def drilldown(ctx: AuthContext = Depends(require("mentions:read")),
               db: Session = Depends(get_db), p: Params = Depends(),

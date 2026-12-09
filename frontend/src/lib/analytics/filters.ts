@@ -17,7 +17,8 @@ export interface PageFilters {
 
 export type ListKey = "channels" | "sentiments" | "languages" | "contents";
 export const LIST_OPTIONS: Record<ListKey, readonly string[]> = {
-  channels: CHANNELS, sentiments: SENTIMENTS, languages: LANGUAGES, contents: CONTENTS,
+  // positive, neutral, negative: the sentiments the charts show (product decision)
+  channels: CHANNELS, sentiments: SENTIMENTS.slice(0, 3), languages: LANGUAGES, contents: CONTENTS,
 };
 // URL key and API key of each list filter
 const LIST_PARAM: Record<ListKey, string> = {

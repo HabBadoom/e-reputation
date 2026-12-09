@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { drillQuery, growthDrill, isEmpty, sentimentDrill, timelineDrill, withoutKey } from "./drilldown";
+import {
+  channelSentimentDrill, drillQuery, emotionDrill, growthDrill, intentDrill, isEmpty, sankeyDrill, sentimentDrill,
+  timelineDrill, timelineSentimentDrill, withoutKey,
+} from "./drilldown";
 
 describe("drill-down contract", () => {
   it("timeline buckets open their local day (and hour)", () => {
@@ -21,5 +24,24 @@ describe("drill-down contract", () => {
     expect(withoutKey(d, "hour")).toEqual({ channel: "facebook", day: "2026-12-08" });
     expect(isEmpty({})).toBe(true);
     expect(isEmpty(withoutKey({ channel: "web" }, "channel"))).toBe(true);
+  });
+});
+
+describe("drill-down contract, tab 2", () => {
+  it("sentiment charts", () => {
+    expect(channelSentimentDrill("tiktok", "negative")).toEqual({ channel: "tiktok", sentiment: "negative" });
+    expect(timelineSentimentDrill({ t: "2026-12-08T00:00:00+01:00" }, "day", "positive"))
+      .toEqual({ day: "2026-12-08", sentiment: "positive" });
+    expect(emotionDrill("joy")).toEqual({ emotion: "joy" });
+    expect(intentDrill("boycott_intent")).toEqual({ intent: "boycott_intent" });
+  });
+
+  it("sankey nodes and links (topics may contain ':' or spaces)", () => {
+    expect(sankeyDrill({ id: "channel:facebook" })).toEqual({ channel: "facebook" });
+    expect(sankeyDrill({ id: "topic:service client" })).toEqual({ topic: "service client" });
+    expect(sankeyDrill({ source: "topic:prix: hausse", target: "sentiment:negative" }))
+      .toEqual({ topic: "prix: hausse", sentiment: "negative" });
+    expect(sankeyDrill({ source: "channel:web", target: "topic:prix" })).toEqual({ channel: "web", topic: "prix" });
+    expect(sankeyDrill({ id: "nothing" })).toBeNull();
   });
 });

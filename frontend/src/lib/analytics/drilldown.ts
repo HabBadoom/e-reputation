@@ -48,7 +48,7 @@ export function isEmpty(d: Drilldown): boolean {
 /** #1 timeline: a daily bucket opens that day; an hourly bucket opens that day and hour.
  *  Bucket times carry the analytics timezone's offset, so their first characters are the
  *  local date and hour. */
-export function timelineDrill(b: Bucket, granularity: "hour" | "day"): Drilldown {
+export function timelineDrill(b: Pick<Bucket, "t">, granularity: "hour" | "day"): Drilldown {
   const day = b.t.slice(0, 10);
   return granularity === "hour" ? { day, hour: Number(b.t.slice(11, 13)) } : { day };
 }
@@ -62,4 +62,37 @@ export function sentimentDrill(key: SentimentKey): Drilldown {
  *  than the page filters (null = not clickable). */
 export function growthDrill(s: Step): Drilldown | null {
   return s.key === "previous" || s.key === "current" ? null : { channel: s.key };
+}
+
+// --- per chart (tab 2) ---------------------------------------------------------------------
+
+/** #6 sentiment by channel: one channel's segment of one sentiment. */
+export function channelSentimentDrill(channel: string, sentiment: string): Drilldown {
+  return { channel, sentiment };
+}
+
+/** #7 sentiment over time: the bucket and the sentiment of the clicked area. */
+export function timelineSentimentDrill(b: Pick<Bucket, "t">, granularity: "hour" | "day", sentiment: string): Drilldown {
+  return { ...timelineDrill(b, granularity), sentiment };
+}
+
+/** #8 emotions, #9 intents. */
+export function emotionDrill(key: string): Drilldown {
+  return { emotion: key };
+}
+export function intentDrill(key: string): Drilldown {
+  return { intent: key };
+}
+
+/** #10 Sankey: a node ("level:key") opens its level; a link opens both of its ends. */
+export function sankeyDrill(item: { source?: string; target?: string; id?: string }): Drilldown | null {
+  const one = (id: string | undefined): Drilldown => {
+    if (!id) return {};
+    const i = id.indexOf(":");
+    const level = id.slice(0, i), key = id.slice(i + 1);
+    return level === "channel" ? { channel: key } : level === "topic" ? { topic: key }
+      : level === "sentiment" ? { sentiment: key } : {};
+  };
+  const d = item.source && item.target ? { ...one(item.source), ...one(item.target) } : one(item.id);
+  return isEmpty(d) ? null : d;
 }

@@ -112,3 +112,42 @@ def test_isolation(api, make_user):
     assert x["presence"]["available"] is False
     assert _get(other, D, period="7d")["total"] == 0
     assert other.get(E, params={"brand_id": api.brand_id}).status_code == 404
+
+
+def test_sentiment_tab_numbers_and_drilldowns(api):
+    x = _get(api, "/api/v1/analytics/sentiment", period="7d")
+    assert x["total"] == 7 and x["analysed"] == 6
+    assert x["others"] == {"mixed": 1, "uncertain": 1, "unanalysed": 1}
+    ch = {r["channel"]: r for r in x["by_channel"]}
+    assert ch["facebook"] == {"channel": "facebook", "positive": 1, "neutral": 0,
+                              "negative": 1, "other": 0}
+    assert ch["web"]["other"] == 2 and ch["rss"]["other"] == 1
+    drawn = sum(b["positive"] + b["neutral"] + b["negative"] for b in x["timeline"])
+    assert drawn == 4
+    em = {e["key"]: e for e in x["emotions"]}
+    assert em["joy"]["count"] == 2 and em["joy"]["share"] == round(2 / 6, 4)
+    it = {e["key"]: e["count"] for e in x["intents"]}
+    assert it == {"complaint": 2, "praise": 1}
+    assert x["topics_shown"] == 3 and x["topics_total"] == 3
+
+    def total(**point):
+        return _get(api, D, period="7d", **point)["total"]
+
+    for r in x["by_channel"]:
+        for s in ("positive", "neutral", "negative"):
+            assert total(d_channel=r["channel"], d_sentiment=s) == r[s], (r, s)
+    for b in x["timeline"]:
+        for s in ("positive", "neutral", "negative"):
+            if b[s]:
+                assert total(d_day=b["t"][:10], d_sentiment=s) == b[s]
+    for e in x["emotions"]:
+        assert total(d_emotion=e["key"]) == e["count"]
+    for e in x["intents"]:
+        assert total(d_intent=e["key"]) == e["count"]
+    links = {(lk["source"], lk["target"]): lk["value"] for lk in x["sankey_links"]}
+    assert links[("channel:facebook", "topic:prix")] == 2
+    assert links[("topic:prix", "sentiment:negative")] == 1
+    assert ("topic:service client", "sentiment:mixed") not in links
+    for (src, dst), v in links.items():
+        a, b = src.split(":", 1), dst.split(":", 1)
+        assert total(**{f"d_{a[0]}": a[1], f"d_{b[0]}": b[1]}) == v, (src, dst)
