@@ -118,7 +118,7 @@ def test_set_aside_and_restore(make_user):
 def test_country_only_switch(make_user):
     api = make_user()
     b = _brand(api, "LaBelle")
-    _add(api, b, "LaBelle", "Patti LaBelle sings tonight", domain="people.com")
+    _add(api, b, "LaBelle", "Patti LaBelle sings tonight in New York", domain="people.com")
     assert _assess(api, b) == {"foreign": 1}
     r = api.patch(f"/api/v1/brands/{b}", json={"country_only": False})
     assert r.status_code == 200 and r.json()["country_only"] is False

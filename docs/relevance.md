@@ -20,8 +20,9 @@ as Morocco (it is also the evening prayer).
 `ok`, or why the mention is set aside, in this order:
 
 1. `excluded_word`: one of the brand's exclusion words is in the text.
-2. `term_not_found`: the search engine returned the page but the brand's name (or an alias,
-   product or competitor name of the catalog) is not in it. Search engines also return near
+2. `term_not_found`: a search result whose page did not show the brand (snippet only, page not
+   found, unavailable or blocked) and whose title and snippet do not contain the brand's name
+   (or an alias, product or competitor name of the catalog) either. Search engines also return near
    spellings: "La Belle" for "LaBelle".
 3. `no_context`: the brand has context words and none is in the text or was seen on the full
    page at collection (`raw.context_found`). Fixes brand names that are also first names or

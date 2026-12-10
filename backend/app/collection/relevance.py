@@ -37,6 +37,10 @@ from app.modules.monitoring.query_plan import QueryGroup, load_query_plan
 from app.nlp.detect import detect
 
 OK = "ok"
+# Search results whose page did not show the brand: the only items kept without seeing its
+# name (feeds, social posts and verified pages were matched on their own text).
+UNCONFIRMED = frozenset({"snippet_only", "not_found_on_page", "page_unavailable",
+                         "blocked_by_robots", "blocked_by_challenge"})
 REASONS = ("excluded_word", "term_not_found", "no_context", "foreign")
 GEOS = ("dz", "foreign", "unknown")
 
@@ -102,14 +106,15 @@ def geo_of(*, domain: str, text: str, wilayas: Iterable[str] = (),
 
 
 def relevance_of(*, text: str, group: QueryGroup | None, geo: str, country_only: bool,
-                 checked: bool, context_found: Iterable[str] = ()) -> str:
+                 checked: bool, context_found: Iterable[str] = (),
+                 unconfirmed: bool = True) -> str:
     """`checked` False for items the rules do not apply to (Scanner, comments, own pages).
     `context_found`: context words seen on the full page at collection (only an excerpt of
     the page is stored)."""
     if checked and group is not None:
         if group.exclude and find_terms(text, group.exclude):
             return "excluded_word"
-        if not find_terms(text, group.terms):
+        if unconfirmed and not find_terms(text, group.terms):
             return "term_not_found"
         seen = {normalize_for_match(w) for w in context_found}
         if not group.context_ok(text) and not any(
@@ -157,7 +162,8 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
                    and m.verification_status != "pending_render")
         group = groups.get((m.entity_type, m.entity_name))
         rel = relevance_of(text=body, group=group, geo=geo, country_only=country_only,
-                           checked=checked, context_found=(m.raw or {}).get("context_found") or ())
+                           checked=checked, context_found=(m.raw or {}).get("context_found") or (),
+                           unconfirmed=m.verification_status in UNCONFIRMED)
         if (m.geo, m.relevance) != (geo, rel) or m.relevance_checked_at is None:
             m.geo, m.relevance, m.relevance_checked_at = geo, rel, now
         counts[rel] = counts.get(rel, 0) + 1
