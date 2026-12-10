@@ -154,6 +154,7 @@ def eval_negative_mention(db: Session, rule: AlertRule, brands: list[Brand], sin
         WHERE m.tenant_id = :t AND m.duplicate_of IS NULL AND a.status = 'done'
           AND m.entity_type = 'brand' AND m.brand_id = ANY(:brands)
           AND {q.SENT} = 'negative'
+          AND (m.relevance = 'ok' OR a.corrected_about_target = 'yes')
           AND coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'
           AND coalesce(a.corrected_at, a.analysed_at) > :since
           AND (m.published_at IS NULL OR m.published_at > now() - make_interval(days => :age))

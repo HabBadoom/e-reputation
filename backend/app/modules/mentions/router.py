@@ -11,7 +11,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, func, or_, select, text
+from sqlalchemy import Select, and_, func, not_, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
@@ -64,6 +64,9 @@ class MentionOut(BaseModel):
     parent_mention_id: uuid.UUID | None = None
     engagement: dict[str, int] | None = None     # as returned: interactions, not people
     author_url: str | None = None
+    geo: str = "unknown"                 # dz | foreign | unknown
+    relevance: str = "ok"                # ok, or why it was set aside (relevance.py)
+    set_aside: bool = False              # hidden from counts (rule or human decision)
     analysis: dict[str, Any]
     tags: list[dict[str, str]] = []      # analytics drill-down only (0024)
 
@@ -97,12 +100,24 @@ def _base(ctx: AuthContext) -> Select:
 
 _sent = func.coalesce(MentionAnalysis.corrected_sentiment, MentionAnalysis.sentiment)
 _about = func.coalesce(MentionAnalysis.corrected_about_target, MentionAnalysis.about_target)
+# Set aside by relevance.py unless a human restored it, or hidden by a human. (The AI's own
+# "not about the brand" stays listed, labelled, as before; analytics leaves it out.)
+_human = func.coalesce(MentionAnalysis.corrected_about_target, "")
+_visible = and_(or_(Mention.relevance == "ok", _human == "yes"), _human != "no")
 
 
 def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification, domain,  # noqa: ANN001
               since, until, q, include_reposts, sentiment=None, language=None,
-              about_target=None) -> Select:
+              about_target=None, status="kept", zone=None) -> Select:
     stmt = _base(ctx)
+    if about_target == "no" and status == "kept":
+        status = "all"          # asking for "not about the brand" means the hidden ones
+    if status == "kept":
+        stmt = stmt.where(_visible)
+    elif status == "set_aside":
+        stmt = stmt.where(not_(_visible))
+    if zone:
+        stmt = stmt.where(Mention.geo == zone)
     if sentiment:
         stmt = stmt.where(_sent == sentiment)
     if language:
@@ -150,7 +165,13 @@ def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None) -> Menti
         analysed=bool(a and a.status == "done"), analysis=effective(a),
         connector=v["connector"], platform=v["platform"], content_type=m.content_type,
         parent_mention_id=m.parent_mention_id, engagement=m.engagement,
-        author_url=m.author_url)
+        author_url=m.author_url, geo=m.geo, relevance=m.relevance,
+        set_aside=_is_set_aside(m, a))
+
+
+def _is_set_aside(m: Mention, a: MentionAnalysis | None) -> bool:
+    human = a.corrected_about_target if a else None
+    return (m.relevance != "ok" and human != "yes") or human == "no"
 
 
 class Filters:
@@ -165,9 +186,11 @@ class Filters:
                                     "UNCERTAIN"] | None = None,
                  language: Literal["ar-DZ", "ar", "fr", "en", "kab", "mixed", "other",
                                    "UNCERTAIN"] | None = None,
-                 about_target: Literal["yes", "no", "UNCERTAIN"] | None = None) -> None:
+                 about_target: Literal["yes", "no", "UNCERTAIN"] | None = None,
+                 status: Literal["kept", "set_aside", "all"] = "kept",
+                 zone: Literal["dz", "unknown", "foreign"] | None = None) -> None:
         self.args = (brand_id, project_id, entity_type, verification, domain, since, until, q,
-                     include_reposts, sentiment, language, about_target)
+                     include_reposts, sentiment, language, about_target, status, zone)
 
 
 @router.get("", response_model=MentionPage)
@@ -264,6 +287,10 @@ def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request
         setattr(a, f"corrected_{k}", v)
     a.corrected_by, a.corrected_at = ctx.user_id, datetime.now(UTC)
     db.flush()
+    if body.about_target == "yes" and a.status != "done":
+        # Restored by a human: analyse it now (it was skipped while set aside).
+        enqueue(db, "nlp.analyze", {"mention_ids": [str(m.id)]}, tenant_id=ctx.tenant_id,
+                max_attempts=3)
     eff = effective(a)
     labels = {k: eff[k] for k in ("sentiment", "sarcasm", "about_target", "intents")}
     db.execute(text("SELECT corpus_add_correction(:m, CAST(:l AS jsonb))"),

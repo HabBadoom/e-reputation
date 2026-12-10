@@ -76,9 +76,12 @@ export interface Me {
   tenant: TenantSummary; permissions: string[]; tenants: TenantSummary[];
 }
 export interface Alias { id: string; alias: string; script: string; kind: string; created_at: string }
+export type MentionGeo = "dz" | "foreign" | "unknown";
+export type Relevance = "ok" | "excluded_word" | "term_not_found" | "no_context" | "foreign";
+
 export interface Brand {
   id: string; name: string; description: string; website: string | null; country: string;
-  primary_language: string; status: "active" | "paused" | "archived";
+  country_only: boolean; primary_language: string; status: "active" | "paused" | "archived";
   response_tone: "neutral" | "formal" | "friendly"; response_guidelines: string;
   created_at: string; updated_at: string; aliases: Alias[];
 }
@@ -149,6 +152,7 @@ export interface Mention {
   analysis: Analysis; connector: string; platform: SocialPlatform | null;
   content_type: "post" | "video" | "comment" | "reply" | null; parent_mention_id: string | null;
   engagement: Record<string, number> | null; author_url: string | null;
+  geo: MentionGeo; relevance: Relevance; set_aside: boolean;
   tags?: { id: string; name: string; color: string }[];
 }
 export type CollectionMethod = "search_api" | "news_api" | "rss" | "page_fetch" | "scanner" | "platform_api" | "third_party_provider" | "social";

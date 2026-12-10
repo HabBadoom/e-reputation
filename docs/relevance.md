@@ -1,0 +1,49 @@
+# Relevance and zone of mentions
+
+Code: `backend/app/collection/relevance.py` (migration 0028). Deterministic, no AI call: it keeps
+working when the AI budget is used up, and runs before the AI analysis, so mentions set aside
+cost no AI call.
+
+## Zone (`mentions.geo`)
+
+| Value | When |
+|---|---|
+| `dz` | at least one Algerian sign: a `.dz` site or a known Algerian title (TSA, El Watan, Echorouk…), a site whose name says *algerie/dz*, a source registered as Algerian, "Algérie / algérien / الجزائر / جزائري", a wilaya named (0026/0027), a price in DA / دج / dinars, +213, Darija detected |
+| `foreign` | no Algerian sign and a foreign one: a foreign country-code site (`.fr`, `.ma`, `.co.uk`…), a source registered in another country, another country or foreign city named (Maroc, Tunisie, Ghana, Paris…), English text |
+| `unknown` | neither (most social posts and comments) |
+
+An Algerian sign always wins ("Match Algérie – Maroc" is `dz`). "المغرب" alone is not counted
+as Morocco (it is also the evening prayer).
+
+## Relevance (`mentions.relevance`)
+
+`ok`, or why the mention is set aside, in this order:
+
+1. `excluded_word`: one of the brand's exclusion words is in the text.
+2. `term_not_found`: the search engine returned the page but the brand's name (or an alias,
+   product or competitor name of the catalog) is not in it. Search engines also return near
+   spellings: "La Belle" for "LaBelle".
+3. `no_context`: the brand has context words and none is in the text or was seen on the full
+   page at collection (`raw.context_found`). Fixes brand names that are also first names or
+   common words ("Afia").
+4. `foreign`: the brand watches Algeria only (`brands.country_only`, default on, brand country
+   DZ) and the zone is `foreign`.
+
+Not checked (always `ok`, zone still computed): Scanner deliveries, comments (they answer a
+post that named the brand), mentions from the brand's own pages and accounts, pages waiting
+for the browser (checked again once rendered).
+
+## Human decisions win
+
+"Not the brand" (`corrected_about_target = no`) hides a mention; "Restore" (`yes`) brings a
+set-aside one back and queues its AI analysis. The AI's own "not about the target" stays as
+before: listed with its label, left out of analytics.
+
+## Where it applies
+
+- Mentions page: "Kept mentions" (default), "Set aside", "All"; zone filter; reason badge.
+- Analytics, dashboards, alerts, reports, agents: set-aside mentions are not counted
+  (`filters.VISIBLE`). Analytics has a "Zone" filter and a `zone` dimension / drill-down.
+- Re-checked: when a mention is analysed for the first time, after a browser render, and for
+  the whole brand (`relevance.assess` job) when its names, aliases, products, competitors,
+  keywords or zone setting change. Migration 0028 queues one job per brand.

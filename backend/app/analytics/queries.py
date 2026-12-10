@@ -25,7 +25,8 @@ BASE = """
 FROM mentions m
 LEFT JOIN mention_analysis a ON a.mention_id = m.id
 WHERE m.tenant_id = :tenant AND m.duplicate_of IS NULL
-  AND coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'
+  AND (m.relevance = 'ok' OR a.corrected_about_target = 'yes')
+          AND coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'
   AND (CAST(:brand AS uuid) IS NULL OR m.brand_id = CAST(:brand AS uuid))
   AND m.entity_type = ANY(CAST(:etypes AS text[]))
   AND (CAST(:entity AS text) IS NULL OR m.entity_name = CAST(:entity AS text))
@@ -106,7 +107,8 @@ def topic_series(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID | None,
           FROM mentions m JOIN mention_analysis a ON a.mention_id = m.id
           CROSS JOIN LATERAL unnest(a.topics) AS tp
           WHERE m.tenant_id = :tenant AND m.duplicate_of IS NULL AND a.status = 'done'
-            AND coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'
+            AND (m.relevance = 'ok' OR a.corrected_about_target = 'yes')
+          AND coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'
             AND (CAST(:brand AS uuid) IS NULL OR m.brand_id = CAST(:brand AS uuid))
             AND m.entity_type = 'brand'
             AND (NOT CAST(:dated AS boolean) OR m.published_at IS NOT NULL))

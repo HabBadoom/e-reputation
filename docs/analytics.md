@@ -41,6 +41,7 @@ These are shared with the rest of AynPulse (docs/REPUTATION_METHODOLOGY.md):
 | `hashtag`, `emoji` | lower-cased hashtags (any script), emoji pictographs | generated columns (0024) |
 | `tag` | tag ids | `mention_tag_links` |
 | `wilaya` | `01` … `69` | generated column `mentions.wilayas` (0026, 0027) |
+| `zone` | `dz`, `unknown`, `foreign` | `mentions.geo` (0028, `docs/relevance.md`); also a page filter (`zone=`) |
 | `word` | words of the title and text, lower-cased, 3+ characters, any script | `filters.WORDS`: the word cloud and its drill-down split the text the same way |
 | `intent` | complaint, praise, recommendation, purchase_intent, boycott_intent, support_dissatisfaction, escalation_threat, question, information, comparison | corrected intents, else model intents (list) |
 

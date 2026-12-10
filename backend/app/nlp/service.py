@@ -61,6 +61,13 @@ def _gate(db: Session) -> tuple[str | None, str]:
 
 # ---------------------------------------------------------------- mentions
 def analyze_mentions(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.UUID]) -> dict:
+    # New mentions are checked first (relevance.py): those set aside cost no AI call.
+    from app.collection.relevance import assess
+    unchecked = db.execute(select(Mention.brand_id, Mention.id).where(
+        Mention.tenant_id == tenant_id, Mention.id.in_(mention_ids),
+        Mention.relevance_checked_at.is_(None))).all()
+    for brand_id in {b for b, _ in unchecked}:
+        assess(db, tenant_id, brand_id, [i for b, i in unchecked if b == brand_id])
     rows = db.execute(select(Mention, Brand.name).join(Brand, Brand.id == Mention.brand_id)
                       .where(Mention.tenant_id == tenant_id, Mention.id.in_(mention_ids))).all()
     from app.billing import usage
@@ -92,6 +99,10 @@ def analyze_mentions(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.U
         if blocked or stop:
             a.status = blocked or "pending"
             a.error = note if blocked else stop
+            stats["skipped"] += 1
+            continue
+        if m.relevance != "ok" and a.corrected_about_target != "yes":
+            a.status, a.error = "pending", "set_aside"     # analysed if a human restores it
             stats["skipped"] += 1
             continue
         try:

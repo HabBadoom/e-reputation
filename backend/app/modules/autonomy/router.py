@@ -92,7 +92,8 @@ def _coverage(db: Session, p: MonitoringProject) -> AdminCoverageOut:
         (m, pl): n for m, pl, n in db.execute(
             select(Mention.collection_method, platform, func.count())
             .where(Mention.tenant_id == p.tenant_id, Mention.brand_id == p.brand_id,
-                   Mention.collected_at >= since, Mention.duplicate_of.is_(None))
+                   Mention.collected_at >= since, Mention.duplicate_of.is_(None),
+                   Mention.relevance == "ok")
             .group_by(Mention.collection_method, platform))}
     srcs = list(db.scalars(select(Source).where(Source.tenant_id == p.tenant_id,
                                                 Source.project_id == p.id)))

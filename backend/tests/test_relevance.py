@@ -1,0 +1,125 @@
+"""Relevance and country of mentions (app/collection/relevance.py, migration 0028)."""
+
+import hashlib
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from app.collection.relevance import assess, geo_of, relevance_of
+from app.db.models import Mention
+from app.db.session import session_scope, set_context
+from app.modules.monitoring.query_plan import QueryGroup
+
+NOW = datetime.now(UTC)
+
+
+def test_geo_signals():
+    assert geo_of(domain="facebook.com", text="Huile LaBelle à 450 DA") == "dz"
+    assert geo_of(domain="tsa-algerie.com", text="Cevital annonce") == "dz"
+    assert geo_of(domain="facebook.com", text="Afia rani nchri men hna") == "dz"      # Darija
+    assert geo_of(domain="facebook.com", text="زيت عافية", wilayas=["31"]) == "dz"
+    assert geo_of(domain="people.com", text="Patti LaBelle sings at the gala") == "foreign"
+    assert geo_of(domain="lemonde.fr", text="La Belle au bois dormant") == "foreign"
+    assert geo_of(domain="x.com", text="Afia Schwarzenegger à Accra, Ghana") == "foreign"
+    assert geo_of(domain="facebook.com", text="Afia est une belle fille") == "unknown"
+    # "Algérie" wins over another country named in the same text.
+    assert geo_of(domain="x.com", text="Match Algérie - Maroc : Afia sponsor") == "dz"
+    # The evening prayer (المغرب) is not Morocco.
+    assert geo_of(domain="facebook.com", text="بعد صلاة المغرب شريت زيت عافية") == "unknown"
+
+
+def test_relevance_rules():
+    afia = QueryGroup("brand", "Afia", ["Afia"], ["Schwarzenegger"], ["huile", "زيت", "oil"])
+    labelle = QueryGroup("brand", "LaBelle", ["LaBelle"], [], [])
+
+    def rel(text, group, geo="unknown", **kw):
+        return relevance_of(text=text, group=group, geo=geo, country_only=True,
+                            checked=kw.pop("checked", True), **kw)
+
+    assert rel("Huile Afia 5L en promo", afia) == "ok"
+    assert rel("Afia Schwarzenegger huile", afia) == "excluded_word"
+    assert rel("Joyeux anniversaire Afia !", afia) == "no_context"
+    assert rel("Afia ma voisine", afia, context_found=["Huile"]) == "ok"   # seen on the page
+    assert rel("La Belle époque", labelle) == "term_not_found"           # near spelling
+    assert rel("LaBelle à Paris", labelle, geo="foreign") == "foreign"
+    assert relevance_of(text="LaBelle à Paris", group=labelle, geo="foreign",
+                        country_only=False, checked=True) == "ok"
+    # Scanner deliveries, comments, the brand's own pages: not checked.
+    assert rel("La Belle époque", labelle, geo="foreign", checked=False) == "ok"
+
+
+def _brand(api, name):
+    r = api.post("/api/v1/brands", json={"name": name})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _add(api, brand_id, name, text, *, domain="facebook.com"):
+    tenant = uuid.UUID(api.tenant_id)
+    url = f"https://{domain}/{uuid.uuid4().hex[:10]}"
+    mid = uuid.uuid4()
+    with session_scope() as db:
+        set_context(db, tenant_id=tenant, user_id=None)
+        db.add(Mention(id=mid, tenant_id=tenant, brand_id=uuid.UUID(brand_id),
+                       entity_type="brand", entity_name=name, url=url, canonical_url=url,
+                       domain=domain, title="", original_text=text, snippet="",
+                       published_at=NOW - timedelta(hours=2),
+                       published_at_source="page_metadata", collection_method="search_api",
+                       connector="serper", connector_version="1",
+                       verification_status="snippet_only",
+                       content_hash=hashlib.sha256(url.encode()).hexdigest()))
+    return mid
+
+
+def _assess(api, brand_id):
+    tenant = uuid.UUID(api.tenant_id)
+    with session_scope() as db:
+        set_context(db, tenant_id=tenant, user_id=None)
+        return assess(db, tenant, uuid.UUID(brand_id))
+
+
+def test_set_aside_and_restore(make_user):
+    api = make_user()
+    b = _brand(api, "Afia")
+    r = api.post(f"/api/v1/brands/{b}/keywords", json={"expression": "huile", "kind": "context"})
+    assert r.status_code == 201, r.text
+    good = _add(api, b, "Afia", "Huile Afia à 650 DA à Oran")
+    name = _add(api, b, "Afia", "Joyeux anniversaire Afia !")
+    abroad = _add(api, b, "Afia", "Huile Afia vendue à Accra, Ghana")
+    near = _add(api, b, "Afia", "Huile Afiaa ?")
+    counts = _assess(api, b)
+    assert counts == {"ok": 1, "no_context": 1, "foreign": 1, "term_not_found": 1}
+
+    kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
+    assert [m["id"] for m in kept["items"]] == [str(good)]
+    assert kept["items"][0]["geo"] == "dz" and not kept["items"][0]["set_aside"]
+    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    reasons = {m["id"]: m["relevance"] for m in aside["items"]}
+    assert reasons == {str(name): "no_context", str(abroad): "foreign",
+                       str(near): "term_not_found"}
+    assert all(m["set_aside"] for m in aside["items"])
+    total = api.get("/api/v1/analytics/drilldown", params={"period": "7d", "brand_id": b})
+    assert total.json()["total"] == 1
+
+    # A human restores one: it counts again, everywhere.
+    r = api.patch(f"/api/v1/mentions/{name}/analysis", json={"about_target": "yes"})
+    assert r.status_code == 200, r.text
+    assert r.json()["set_aside"] is False
+    kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
+    assert {m["id"] for m in kept["items"]} == {str(good), str(name)}
+    total = api.get("/api/v1/analytics/drilldown", params={"period": "7d", "brand_id": b})
+    assert total.json()["total"] == 2
+
+    # Zone filter: Algeria confirmed only.
+    dz = api.get("/api/v1/analytics/drilldown",
+                 params={"period": "7d", "brand_id": b, "zone": "dz"}).json()
+    assert dz["total"] == 1
+
+
+def test_country_only_switch(make_user):
+    api = make_user()
+    b = _brand(api, "LaBelle")
+    _add(api, b, "LaBelle", "Patti LaBelle sings tonight", domain="people.com")
+    assert _assess(api, b) == {"foreign": 1}
+    r = api.patch(f"/api/v1/brands/{b}", json={"country_only": False})
+    assert r.status_code == 200 and r.json()["country_only"] is False
+    assert _assess(api, b) == {"ok": 1}

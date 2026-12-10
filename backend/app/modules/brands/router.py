@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
+from app.collection.relevance import reassess_later
 from app.core.errors import Conflict, NotFound
 from app.db.models import Brand, BrandAlias
 from app.db.session import get_db
@@ -80,6 +81,7 @@ class BrandOut(BaseModel):
     description: str
     website: str | None
     country: str
+    country_only: bool = True
     primary_language: str
     status: str
     response_tone: str
@@ -99,7 +101,8 @@ class BrandPage(BaseModel):
 def _out(b: Brand, aliases: list[BrandAlias]) -> BrandOut:
     return BrandOut(
         id=b.id, name=b.name, description=b.description, website=b.website, country=b.country,
-        primary_language=b.primary_language, status=b.status,
+        country_only=b.country_only is not False, primary_language=b.primary_language,
+        status=b.status,
         response_tone=b.response_tone or "neutral", response_guidelines=b.response_guidelines or "",
         created_at=b.created_at,
         updated_at=b.updated_at,
@@ -210,6 +213,8 @@ def update_brand(brand_id: uuid.UUID, body: BrandPatch, request: Request,
     _flush_unique(db, "A brand with this name")
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="brand.updated",
            target_type="brand", target_id=b.id, meta={"fields": sorted(changes)}, request=request)
+    if {"name", "country", "country_only"} & set(changes):
+        reassess_later(db, ctx.tenant_id, b.id)
     db.commit()
     return _out(b, _aliases(db, [b.id])[b.id])
 
@@ -237,6 +242,7 @@ def add_alias(brand_id: uuid.UUID, body: AliasIn, request: Request,
     _flush_unique(db, "This alias")
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="brand.alias_added",
            target_type="brand", target_id=b.id, meta={"alias": a.alias}, request=request)
+    reassess_later(db, ctx.tenant_id, b.id)
     db.commit()
     return AliasOut(id=a.id, alias=a.alias, script=a.script, kind=a.kind, created_at=a.created_at)
 
@@ -253,5 +259,6 @@ def delete_alias(brand_id: uuid.UUID, alias_id: uuid.UUID, request: Request,
     db.delete(a)
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="brand.alias_removed",
            target_type="brand", target_id=b.id, meta={"alias": a.alias}, request=request)
+    reassess_later(db, ctx.tenant_id, b.id)
     db.commit()
     return Response(status_code=204)

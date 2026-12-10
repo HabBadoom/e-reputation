@@ -244,6 +244,7 @@ def _process(db: Session, project: MonitoringProject, run: MonitoringRun, c: Can
     original, published, published_how = it.snippet, it.published_at, it.published_how
 
     challenge = None
+    context_found: list[str] = []
     render, fallback = False, "snippet_only"
     if it.method == "rss":
         verification = "feed_item"
@@ -279,6 +280,9 @@ def _process(db: Session, project: MonitoringProject, run: MonitoringRun, c: Can
             if not c.group.context_ok(body, listing_text):   # brand named without context
                 stats.excluded += 1
                 return
+            # Context words seen on the full page (only an excerpt is stored): relevance.py
+            # reads them when it re-checks the mention later.
+            context_found = find_terms(body, c.group.context) if c.group.context else []
             on_page = find_terms(body, terms)
             if on_page:
                 verification = "verified_on_page"
@@ -319,7 +323,8 @@ def _process(db: Session, project: MonitoringProject, run: MonitoringRun, c: Can
         collected_at=now, last_seen_at=now, collection_method=it.method,
         connector=c.connector, connector_version=c.connector_version,
         verification_status=verification, content_hash=h, duplicate_of=repost_of,
-        raw=it.raw | ({"published_raw": it.published_raw} if it.published_raw else {}),
+        raw=it.raw | ({"published_raw": it.published_raw} if it.published_raw else {})
+        | ({"context_found": context_found} if context_found else {}),
     )
     try:
         with db.begin_nested():
@@ -341,7 +346,8 @@ def _process(db: Session, project: MonitoringProject, run: MonitoringRun, c: Can
         from app.browser.missions import create_mission
         mission = create_mission(db, project.tenant_id, "render_page", it.url, mention_id=m.id,
                                  source_id=None, priority=6, robots=web.robots,
-                                 params={"terms": terms, "exclude": exclude})
+                                 params={"terms": terms, "exclude": exclude,
+                                         "context": c.group.context})
         if mission.status == "QUEUED":
             stats.render_queued += 1
         else:

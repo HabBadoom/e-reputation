@@ -15,7 +15,7 @@ export interface Drilldown {
   emoji?: string;
   tag?: string;          // tag id
   word?: string;
-  wilaya?: string;       // "01"…"58"
+  wilaya?: string;       // "01"…"69"
   entity?: string;
   entity_type?: "brand" | "product" | "competitor";
   source?: string;

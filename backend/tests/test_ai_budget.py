@@ -24,7 +24,7 @@ def _blocked(api, n=3):
             url = f"https://x.dz/{uuid.uuid4().hex[:10]}"
             m = Mention(id=uuid.uuid4(), tenant_id=tenant, brand_id=uuid.UUID(r.json()["id"]),
                         entity_type="brand", entity_name="Djezzy", url=url, canonical_url=url,
-                        domain="x.dz", title="t", original_text="texte", snippet="",
+                        domain="x.dz", title="t", original_text="Djezzy texte", snippet="",
                         collection_method="rss", connector="rss", connector_version="1",
                         verification_status="feed_item",
                         content_hash=hashlib.sha256(url.encode()).hexdigest())

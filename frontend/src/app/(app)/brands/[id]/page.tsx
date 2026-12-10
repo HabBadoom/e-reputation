@@ -47,6 +47,30 @@ function ResponseToneCard({ b, canWrite }: { b: Brand; canWrite: boolean }) {
   );
 }
 
+function ZoneCard({ b, canWrite }: { b: Brand; canWrite: boolean }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const save = useMutation({
+    mutationFn: (countryOnly: boolean) => api.patch<Brand>(`/brands/${b.id}`, { country_only: countryOnly }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["brand", b.id] }),
+  });
+  if (b.country !== "DZ") return null;
+  return (
+    <Card title={t("brands.zoneTitle")}>
+      <label className="flex items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-1" disabled={!canWrite || save.isPending} checked={b.country_only}
+               onChange={(e) => save.mutate(e.target.checked)} />
+        <span>
+          <span className="font-medium">{t("brands.zoneOnly")}</span>
+          <span className="mt-1 block text-ink-soft">{t("brands.zoneHelp")}</span>
+        </span>
+      </label>
+      {save.isSuccess && <p className="mt-2 text-sm text-signal-pos">{t("brands.zoneSaved")}</p>}
+      <ErrorBanner error={save.error} />
+    </Card>
+  );
+}
+
 export default function BrandDetail() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -138,6 +162,7 @@ export default function BrandDetail() {
         <NamedListCard brandId={id} kind="competitors" canWrite={canWrite} />
       </div>
       <KeywordsCard brandId={id} canWrite={canWrite} />
+      {q.data && <ZoneCard b={q.data} canWrite={canWrite} />}
       {q.data && <ResponseToneCard key={q.data.updated_at} b={q.data} canWrite={canWrite} />}
 
       <Card title={t("nav.settings")}>

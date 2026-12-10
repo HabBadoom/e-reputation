@@ -13,7 +13,7 @@ describe("page filters in the URL", () => {
     const f: PageFilters = {
       tab: "sentiment", period: "custom", start: "2026-11-01", end: "2026-11-30", compare: false,
       brand: "b1", channels: ["facebook", "web"], sentiments: ["negative"], languages: ["ar-DZ"],
-      contents: ["comment"], tags: ["0b0c5f2e-6a41-4c7e-9a1b-2f3c4d5e6f70"],
+      contents: ["comment"], zones: ["dz", "unknown"], tags: ["0b0c5f2e-6a41-4c7e-9a1b-2f3c4d5e6f70"],
     };
     expect(parseFilters(sp(toSearch(f)))).toEqual(f);
   });
@@ -25,6 +25,7 @@ describe("page filters in the URL", () => {
     expect(f.channels).toEqual(["facebook"]);
     expect(f.sentiments).toEqual([]);
     expect(parseFilters(sp("tag=not-a-uuid")).tags).toEqual([]);
+    expect(parseFilters(sp("zone=dz&zone=mars")).zones).toEqual(["dz"]);
     expect(parseFilters(sp("period=custom&start=2026-12-05&end=2026-12-01")).period).toBe("30d");
     expect(parseFilters(sp("period=custom&start=2026-12-01")).period).toBe("30d");
   });

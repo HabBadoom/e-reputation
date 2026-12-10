@@ -63,6 +63,32 @@ function Provenance({ id }: { id: string }) {
   );
 }
 
+function SetAside({ m }: { m: Mention }) {
+  const { t } = useI18n();
+  const canCorrect = useCan("nlp:correct");
+  const qc = useQueryClient();
+  const decide = useMutation({
+    mutationFn: (about: "yes" | "no") => api.patch(`/mentions/${m.id}/analysis`, { about_target: about }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["mentions"] }),
+  });
+  const reason = m.relevance !== "ok" ? m.relevance : "human";
+  return (
+    <>
+      {m.set_aside && (
+        <span title={t(`relevance.${reason}.help`)}>
+          <Badge tone="warn">{t("relevance.setAside")} · {t(`relevance.${reason}`)}</Badge>
+        </span>
+      )}
+      {canCorrect && (
+        <button className="text-xs text-brand hover:underline" disabled={decide.isPending}
+                onClick={() => decide.mutate(m.set_aside ? "yes" : "no")}>
+          {t(m.set_aside ? "relevance.restore" : "relevance.dismiss")}
+        </button>
+      )}
+    </>
+  );
+}
+
 function MentionCard({ m }: { m: Mention }) {
   const { t } = useI18n();
   const canCorrect = useCan("nlp:correct");
@@ -101,7 +127,9 @@ function MentionCard({ m }: { m: Mention }) {
         <Badge tone={VERIF_TONE[m.verification_status]}>{t(`verif.${m.verification_status}`)}</Badge>
         <Badge>{t(`method.${m.collection_method}`)}</Badge>
         {m.is_repost && <Badge tone="warn">{t("mentions.repost")}</Badge>}
+        {m.geo !== "unknown" && <Badge tone={m.geo === "dz" ? "brand" : "neutral"}>{t(`zone.${m.geo}`)}</Badge>}
         <AnalysisBadges a={m.analysis} />
+        <SetAside m={m} />
         <span className="ms-auto flex gap-3">
           {canAi && (
             <button className="text-xs text-brand hover:underline" disabled={draft.isPending} onClick={() => draft.mutate()}>{t("ai.draftReply")}</button>
@@ -122,7 +150,7 @@ function MentionCard({ m }: { m: Mention }) {
 
 export default function MentionsPage() {
   const { t } = useI18n();
-  const [f, setF] = useState({ brand_id: "", verification: "", entity_type: "", sentiment: "", language: "", q: "", since: "", include_reposts: false });
+  const [f, setF] = useState({ brand_id: "", verification: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", zone: "", include_reposts: false });
   const canCorrect = useCan("nlp:correct");
   const qc = useQueryClient();
   const backlog = useMutation({
@@ -184,6 +212,13 @@ export default function MentionsPage() {
           <span className="shrink-0 text-ink-soft">{t("mentions.since")}</span>
           <input className="field" type="date" value={f.since} onChange={set("since")} />
         </label>
+        <select className="field" value={f.status} onChange={set("status")} aria-label={t("relevance.view")}>
+          {(["kept", "set_aside", "all"] as const).map((v) => <option key={v} value={v}>{t(`relevance.view.${v}`)}</option>)}
+        </select>
+        <select className="field" value={f.zone} onChange={set("zone")} aria-label={t("zone.label")}>
+          <option value="">{t("zone.all")}</option>
+          {(["dz", "unknown", "foreign"] as const).map((z) => <option key={z} value={z}>{t(`zone.${z}`)}</option>)}
+        </select>
         <label className="flex items-center gap-2 text-sm md:col-span-3 lg:col-span-6">
           <input type="checkbox" checked={f.include_reposts} onChange={set("include_reposts")} />
           {t("mentions.showReposts")}

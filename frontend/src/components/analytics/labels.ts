@@ -14,6 +14,7 @@ export function useOptionLabel() {
       sentiments: `an.s.${value}`, sentiment: `an.s.${value}`,
       contents: `an.c.${value}`, content: `an.c.${value}`,
       intent: `intent.${value}`, emotion: `an.e.${value}`,
+      zones: `zone.${value}`, zone: `zone.${value}`,
     } as Record<string, string>)[kind];
     if (kind === "languages" || kind === "language") return langLabel(value, t);
     if (key && hasMessage(key)) return t(key as MessageKey);

@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
+from app.collection.relevance import reassess_later
 from app.core.errors import Conflict, NotFound
 from app.db.models import Brand, BrandKeyword, Competitor, Product
 from app.db.session import get_db
@@ -167,6 +168,7 @@ def create_product(brand_id: uuid.UUID, body: ProductIn, request: Request,
     db.add(p)
     _flush(db, "A product with this name")
     _audit(db, ctx, request, "product.created", b, name=p.name)
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return _product_out(p)
 
@@ -183,6 +185,7 @@ def update_product(brand_id: uuid.UUID, product_id: uuid.UUID, body: ProductPatc
     p.updated_at = datetime.now(UTC)
     _flush(db, "A product with this name")
     _audit(db, ctx, request, "product.updated", b, product=p.name, fields=sorted(changes))
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return _product_out(p)
 
@@ -195,6 +198,7 @@ def delete_product(brand_id: uuid.UUID, product_id: uuid.UUID, request: Request,
     p = _child(db, Product, b, product_id, "Product")
     db.delete(p)
     _audit(db, ctx, request, "product.deleted", b, name=p.name)
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return Response(status_code=204)
 
@@ -220,6 +224,7 @@ def create_competitor(brand_id: uuid.UUID, body: CompetitorIn, request: Request,
     db.add(c)
     _flush(db, "A competitor with this name")
     _audit(db, ctx, request, "competitor.created", b, name=c.name)
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return _competitor_out(c)
 
@@ -238,6 +243,7 @@ def update_competitor(brand_id: uuid.UUID, competitor_id: uuid.UUID, body: Compe
     c.updated_at = datetime.now(UTC)
     _flush(db, "A competitor with this name")
     _audit(db, ctx, request, "competitor.updated", b, competitor=c.name, fields=sorted(changes))
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return _competitor_out(c)
 
@@ -250,6 +256,7 @@ def delete_competitor(brand_id: uuid.UUID, competitor_id: uuid.UUID, request: Re
     c = _child(db, Competitor, b, competitor_id, "Competitor")
     db.delete(c)
     _audit(db, ctx, request, "competitor.deleted", b, name=c.name)
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return Response(status_code=204)
 
@@ -274,6 +281,7 @@ def create_keyword(brand_id: uuid.UUID, body: KeywordIn, request: Request,
     db.add(k)
     _flush(db, "This keyword")
     _audit(db, ctx, request, "keyword.created", b, expression=k.expression, kind=k.kind)
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return _keyword_out(k)
 
@@ -286,5 +294,6 @@ def delete_keyword(brand_id: uuid.UUID, keyword_id: uuid.UUID, request: Request,
     k = _child(db, BrandKeyword, b, keyword_id, "Keyword")
     db.delete(k)
     _audit(db, ctx, request, "keyword.deleted", b, expression=k.expression)
+    reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return Response(status_code=204)

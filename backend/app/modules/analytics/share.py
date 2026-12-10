@@ -354,7 +354,8 @@ def params_from_query(query: str, period: str) -> ex.Params:
                      sentiment=q.get("sentiment", []), language=q.get("language", []),
                      content=[c for c in q.get("content", [])
                               if c in ("post", "comment", "article")],
-                     emotion=[], topic=[], intent=[], tag=ids("tag"))
+                     emotion=[], topic=[], intent=[], tag=ids("tag"),
+                     zone=[z for z in q.get("zone", []) if z in ("dz", "unknown", "foreign")])
 
 
 def due(v: AnalyticsView, now: datetime) -> bool:

@@ -8,6 +8,8 @@ export const SENTIMENTS = ["positive", "neutral", "negative", "mixed", "uncertai
 export type SentimentKey = (typeof SENTIMENTS)[number];
 export const LANGUAGES = ["ar-DZ", "ar", "fr", "en", "kab"] as const;
 export const CONTENTS = ["post", "comment", "article"] as const;
+// Where a mention is from (backend relevance.py): Algeria, not located, abroad.
+export const ZONES = ["dz", "unknown", "foreign"] as const;
 export type ContentKey = (typeof CONTENTS)[number];
 export const PERIODS = ["24h", "7d", "30d", "90d"] as const;
 export type PeriodKey = (typeof PERIODS)[number];

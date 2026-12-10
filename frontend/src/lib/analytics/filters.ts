@@ -1,6 +1,6 @@
 // Page filters live in the URL (shareable views, print/export friendly). Pure functions:
 // URL ⇄ state ⇄ API query string.
-import { CHANNELS, CONTENTS, LANGUAGES, PERIODS, SENTIMENTS, TABS, type PeriodKey, type TabKey } from "./types";
+import { CHANNELS, CONTENTS, LANGUAGES, PERIODS, SENTIMENTS, TABS, ZONES, type PeriodKey, type TabKey } from "./types";
 
 export interface PageFilters {
   tab: TabKey;
@@ -13,22 +13,25 @@ export interface PageFilters {
   sentiments: string[];
   languages: string[];
   contents: string[];
+  zones: string[];             // dz | unknown | foreign
   tags: string[];              // tag ids (the organization's own tags)
 }
 
-export type ListKey = "channels" | "sentiments" | "languages" | "contents";
+export type ListKey = "channels" | "sentiments" | "languages" | "contents" | "zones";
 export const LIST_OPTIONS: Record<ListKey, readonly string[]> = {
   // positive, neutral, negative: the sentiments the charts show (product decision)
   channels: CHANNELS, sentiments: SENTIMENTS.slice(0, 3), languages: LANGUAGES, contents: CONTENTS,
+  zones: ZONES,
 };
 // URL key and API key of each list filter
 const LIST_PARAM: Record<ListKey, string> = {
   channels: "channel", sentiments: "sentiment", languages: "language", contents: "content",
+  zones: "zone",
 };
 
 export const DEFAULTS: PageFilters = {
   tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null,
-  channels: [], sentiments: [], languages: [], contents: [], tags: [],
+  channels: [], sentiments: [], languages: [], contents: [], zones: [], tags: [],
 };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,6 +57,7 @@ export function parseFilters(sp: ParamsLike): PageFilters {
     compare: sp.get("compare") !== "0",
     brand: sp.get("brand") || null,
     channels: list("channels"), sentiments: list("sentiments"), languages: list("languages"), contents: list("contents"),
+    zones: list("zones"),
     tags: Array.from(new Set(sp.getAll("tag").filter((v) => UUID.test(v)))).slice(0, 20),
   };
 }
@@ -96,7 +100,7 @@ export function toApiQuery(f: PageFilters): URLSearchParams {
 }
 
 export function activeCount(f: PageFilters): number {
-  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + f.tags.length + (f.brand ? 1 : 0);
+  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + f.zones.length + f.tags.length + (f.brand ? 1 : 0);
 }
 
 export function resetFilters(f: PageFilters): PageFilters {

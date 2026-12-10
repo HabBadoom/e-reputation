@@ -21,7 +21,7 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
     onChange(next);
   };
   const today = new Date().toISOString().slice(0, 10);
-  const lists: ListKey[] = ["channels", "sentiments", "languages", "contents"];
+  const lists: ListKey[] = ["channels", "sentiments", "languages", "contents", "zones"];
   const tags = useTags();
   const tagName = (id: string) => tags.data?.find((x) => x.id === id)?.name ?? "…";
 

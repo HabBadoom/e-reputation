@@ -59,13 +59,15 @@ class Params:
                  emotion: list[str] = Query(default=[], max_length=20),
                  topic: list[str] = Query(default=[], max_length=20),
                  intent: list[str] = Query(default=[], max_length=20),
-                 tag: list[uuid.UUID] = Query(default=[], max_length=20)) -> None:
+                 tag: list[uuid.UUID] = Query(default=[], max_length=20),
+                 zone: list[Literal["dz", "unknown", "foreign"]] = Query(default=[])) -> None:
         self.period, self.start, self.end = period, start, end
         self.brand_id, self.project_id = brand_id, project_id
         self.entity_type = tuple(entity_type)
         self.lists = {"entities": entity, "channels": channel, "sentiments": sentiment,
                       "languages": language, "contents": content, "emotions": emotion,
-                      "topics": topic, "intents": intent, "tags": [str(x) for x in tag]}
+                      "topics": topic, "intents": intent, "tags": [str(x) for x in tag],
+                      "zones": zone}
 
 
 class PointParams:
@@ -82,7 +84,8 @@ class PointParams:
                  d_emoji: list[str] = Query(default=[], max_length=20),
                  d_tag: list[uuid.UUID] = Query(default=[], max_length=20),
                  d_word: list[str] = Query(default=[], max_length=5),
-                 d_wilaya: list[str] = Query(default=[], max_length=58),
+                 d_wilaya: list[str] = Query(default=[], max_length=69),
+                 d_zone: list[Literal["dz", "unknown", "foreign"]] = Query(default=[]),
                  d_entity: str | None = Query(default=None, max_length=200),
                  d_entity_type: Literal["brand", "product", "competitor"] | None = None,
                  d_source: str | None = Query(default=None, max_length=500),
@@ -95,7 +98,7 @@ class PointParams:
             emotions=tuple(d_emotion), topics=tuple(d_topic), intents=tuple(d_intent),
             hashtags=tuple(h.lower() for h in d_hashtag), emojis=tuple(d_emoji),
             tags=tuple(str(x) for x in d_tag), words=tuple(w.lower() for w in d_word),
-            wilayas=tuple(w.zfill(2) for w in d_wilaya),
+            wilayas=tuple(w.zfill(2) for w in d_wilaya), zones=tuple(d_zone),
             entity=d_entity, entity_type=d_entity_type, source=d_source, day=d_day,
             hour=d_hour, weekday=d_weekday)
 

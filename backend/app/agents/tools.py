@@ -141,6 +141,7 @@ def analytics_languages(ctx: AgentContext, brand_id: uuid.UUID | None, days: int
                count(*) AS n
         FROM mentions m JOIN mention_analysis a ON a.mention_id = m.id
         WHERE m.tenant_id = :t AND m.duplicate_of IS NULL AND m.collected_at >= :s
+          AND (m.relevance = 'ok' OR a.corrected_about_target = 'yes')
           AND (CAST(:b AS uuid) IS NULL OR m.brand_id = CAST(:b AS uuid))
         GROUP BY 1, 2, 3
     """), {"t": ctx.tenant_id, "b": brand_id, "s": start}).mappings()
@@ -162,7 +163,10 @@ def analytics_about_target(ctx: AgentContext, brand_id: uuid.UUID | None, days: 
                            ) -> dict[str, int]:
     _, start, _end = _window(days)
     rows = ctx.db.execute(text("""
-        SELECT coalesce(a.corrected_about_target, a.about_target, 'unanalysed') AS v, count(*)
+        SELECT CASE WHEN m.relevance <> 'ok' AND a.corrected_about_target IS DISTINCT FROM 'yes'
+                    THEN 'no'
+                    ELSE coalesce(a.corrected_about_target, a.about_target, 'unanalysed') END AS v,
+               count(*)
         FROM mentions m LEFT JOIN mention_analysis a ON a.mention_id = m.id
         WHERE m.tenant_id = :t AND m.duplicate_of IS NULL AND m.collected_at >= :s
           AND (CAST(:b AS uuid) IS NULL OR m.brand_id = CAST(:b AS uuid))

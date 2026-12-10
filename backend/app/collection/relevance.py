@@ -1,0 +1,172 @@
+"""Is a collected item really about the brand, and is it Algerian? (docs/relevance.md)
+
+Deterministic and free: no AI call, so it keeps working when the AI budget is used up, and it
+runs before the AI analysis so items set aside cost no AI call.
+
+Each mention gets:
+- `geo`: `dz` (an Algerian signal: .dz site, Algerian source, "Algérie"/"الجزائر", a wilaya,
+  prices in DA, +213, Darija), `foreign` (no Algerian signal and a foreign one: foreign
+  country-code site, foreign source, another country named, English text), else `unknown`.
+- `relevance`: `ok`, or why it is set aside:
+  - `excluded_word`: one of the brand's exclusion words is in the text;
+  - `term_not_found`: the search engine returned it but the brand name is not in it (search
+    engines also return near spellings: "La Belle" for "LaBelle");
+  - `no_context`: the brand has context words (huile, sucre…) and none is in the text (a
+    first name or a common word that is also the brand: "Afia");
+  - `foreign`: the brand watches its country only and the item is from abroad.
+
+A human decision always wins: "about the brand: yes" restores a set-aside mention, "no" hides
+one (`MentionAnalysis.corrected_about_target`).
+
+Not checked (kept as `ok`, `geo` still computed): Scanner deliveries (attributed upstream),
+comments (they answer a post that named the brand), the brand's own pages and accounts.
+"""
+
+import re
+import uuid
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.collection.text import find_terms, normalize_for_match
+from app.db.models import Brand, Mention, Source
+from app.modules.monitoring.query_plan import QueryGroup, load_query_plan
+from app.nlp.detect import detect
+
+OK = "ok"
+REASONS = ("excluded_word", "term_not_found", "no_context", "foreign")
+GEOS = ("dz", "foreign", "unknown")
+
+# Two-letter endings that are used as generic names, not for their country.
+_GENERIC_CC = {"io", "co", "tv", "me", "ai", "fm", "gg", "cc", "ws", "to", "so", "ly", "la"}
+
+# On text normalised by normalize_for_match: lower case, no accents, أ→ا, ة→ه, ئ→ي.
+_DZ_TEXT = re.compile(
+    r"(?<![^\W_])(?:"
+    r"algerie|algerien(?:ne)?s?|algeria|algerian?s?|dzair|dzayer|bled\s+dz"
+    r"|\d[\d\s.,]*\s?(?:da|dzd|dinars?)"
+    r"|الجزاير|جزايري(?:ه|ين|ون)?|دج|دينار"
+    r")(?![^\W_])"
+    r"|\+\s?213|00\s?213|#dz\b|(?<![^\W_])dz(?![^\W_])")
+_FOREIGN_TEXT = re.compile(
+    r"(?<![^\W_])(?:"
+    r"maroc|marocaine?s?|morocco|moroccan|tunisie|tunisienne?s?|tunisia|tunisian|libye|libya"
+    r"|egypte|egypt|egyptian|ghana|ghanaian|nigeria|nigerian|senegal|cameroun|cameroon"
+    r"|cote\s+d.ivoire|ivory\s+coast|kenya|south\s+africa|etats[-\s]unis|united\s+states|usa"
+    r"|canada|canadian|quebec|belgique|suisse|espagne|spain|italie|italy|turquie|turkey"
+    r"|germany|allemagne|united\s+kingdom|england|london|new\s+york|los\s+angeles|paris"
+    r"|casablanca|rabat|marrakech|tunis|sfax|le\s+caire|cairo|dubai|qatar|saudi|arabie\s+saoudite"
+    r"|india|pakistan|philippines|indonesia|brazil|bresil|mexico|mexique"
+    r"|تونس|تونسي|مصر|مصري|ليبيا|السعوديه|الامارات|دبي|قطر|الكويت|لبنان|المملكه\s+المغربيه"
+    r")(?![^\W_])")
+
+
+# Algerian sites outside .dz: the name says so, or a known national title.
+_DZ_DOMAIN = re.compile(
+    r"(?:^|[.-])(?:algerie|algeria|algerien|dzair|dz)(?:[.-]|$)|dz\.(?:com|net)$")
+_DZ_SITES = {
+    "elwatan.com", "elwatan-dz.com", "echoroukonline.com", "ennaharonline.com", "elkhabar.com",
+    "liberte-algerie.com", "lexpressiondz.com", "lequotidien-oran.com", "lesoirdalgerie.com",
+    "algerie360.com", "algerie-eco.com", "tsa-algerie.com", "elbilad.net", "el-massa.com",
+    "elmoudjahid.com", "interlignes.com", "maghrebemergent.net", "24hdz.com", "visa-algerie.com",
+    "radioalgerie.dz", "ouedkniss.com", "jumia.dz", "algerietelecom.dz", "dzfoot.com",
+}
+
+
+def _dz_site(domain: str) -> bool:
+    d = (domain or "").lower().removeprefix("www.")
+    return d in _DZ_SITES or bool(_DZ_DOMAIN.search(d))
+
+
+def _cc(domain: str) -> str | None:
+    """The country-code ending of a site (`fr` for lemonde.fr, `uk` for bbc.co.uk)."""
+    last = (domain or "").lower().rstrip(".").rsplit(".", 1)[-1]
+    return last if len(last) == 2 and last.isalpha() else None
+
+
+def geo_of(*, domain: str, text: str, wilayas: Iterable[str] = (),
+           source_country: str | None = None) -> str:
+    cc = _cc(domain)
+    norm = normalize_for_match(text)
+    lang = detect(text).language
+    if (cc == "dz" or _dz_site(domain) or source_country == "DZ" or list(wilayas)
+            or _DZ_TEXT.search(norm) or lang == "ar-DZ"):
+        return "dz"
+    if ((cc and cc not in _GENERIC_CC) or (source_country and source_country != "DZ")
+            or _FOREIGN_TEXT.search(norm) or lang == "en"):
+        return "foreign"
+    return "unknown"
+
+
+def relevance_of(*, text: str, group: QueryGroup | None, geo: str, country_only: bool,
+                 checked: bool, context_found: Iterable[str] = ()) -> str:
+    """`checked` False for items the rules do not apply to (Scanner, comments, own pages).
+    `context_found`: context words seen on the full page at collection (only an excerpt of
+    the page is stored)."""
+    if checked and group is not None:
+        if group.exclude and find_terms(text, group.exclude):
+            return "excluded_word"
+        if not find_terms(text, group.terms):
+            return "term_not_found"
+        seen = {normalize_for_match(w) for w in context_found}
+        if not group.context_ok(text) and not any(
+                normalize_for_match(w) in seen for w in group.context):
+            return "no_context"
+    if country_only and geo == "foreign" and checked:
+        return "foreign"
+    return OK
+
+
+def _text(m: Mention) -> str:
+    parts = [m.title or "", m.snippet or "", m.original_text or ""]
+    return "\n".join(dict.fromkeys(p for p in parts if p))
+
+
+def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
+           ids: Iterable[uuid.UUID] | None = None) -> dict[str, int]:
+    """(Re)compute `geo` and `relevance` for a brand's mentions (all of them, or `ids`).
+    Returns how many mentions ended in each state."""
+    brand = db.get(Brand, brand_id)
+    if brand is None or brand.tenant_id != tenant_id:
+        return {}
+    country_only = bool(brand.country_only) and brand.country == "DZ"
+    # The brand's names and words (competitors included): the same for all its projects.
+    whole = SimpleNamespace(brand_id=brand_id, tenant_id=tenant_id, include_competitors=True)
+    groups = {(g.entity_type, g.entity_name): g
+              for g in load_query_plan(db, whole)}  # type: ignore[arg-type]
+    sources = {s.id: s for s in db.scalars(select(Source).where(Source.tenant_id == tenant_id))}
+
+    stmt = select(Mention).where(Mention.tenant_id == tenant_id, Mention.brand_id == brand_id)
+    if ids is not None:
+        id_list = list(ids)
+        if not id_list:
+            return {}
+        stmt = stmt.where(Mention.id.in_(id_list))
+    counts: dict[str, int] = {}
+    now = datetime.now(UTC)
+    for m in db.scalars(stmt.execution_options(yield_per=500)):
+        src = sources.get(m.source_id) if m.source_id else None
+        body = _text(m)
+        geo = geo_of(domain=m.domain, text=body, wilayas=m.wilayas or (),
+                     source_country=src.country if src else None)
+        checked = (m.collection_method != "scanner" and m.parent_mention_id is None
+                   and not (src is not None and src.match_mode == "brand")
+                   and m.verification_status != "pending_render")
+        group = groups.get((m.entity_type, m.entity_name))
+        rel = relevance_of(text=body, group=group, geo=geo, country_only=country_only,
+                           checked=checked, context_found=(m.raw or {}).get("context_found") or ())
+        if (m.geo, m.relevance) != (geo, rel) or m.relevance_checked_at is None:
+            m.geo, m.relevance, m.relevance_checked_at = geo, rel, now
+        counts[rel] = counts.get(rel, 0) + 1
+    db.flush()
+    return counts
+
+
+def reassess_later(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID) -> None:
+    """Re-check a brand's mentions in the background (its names, words or zone changed)."""
+    from app.jobs.queue import enqueue
+    enqueue(db, "relevance.assess", {"brand_id": str(brand_id)}, tenant_id=tenant_id,
+            max_attempts=3)

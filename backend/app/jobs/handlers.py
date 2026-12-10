@@ -174,6 +174,21 @@ def ai_task(db: Session, job: Job) -> None:
         return
 
 
+@handler("relevance.assess")
+def relevance_assess(db: Session, job: Job) -> None:
+    """Re-check a brand's mentions (after a catalog change, or once after migration 0028)."""
+    import uuid
+
+    from app.collection.relevance import assess
+    try:
+        brand_id = uuid.UUID(job.payload["brand_id"])
+    except (KeyError, ValueError, TypeError) as e:
+        raise PermanentJobError("relevance.assess needs brand_id") from e
+    if job.tenant_id is None:
+        raise PermanentJobError("relevance.assess needs a tenant")
+    log.info("relevance_assessed", extra={"counts": assess(db, job.tenant_id, brand_id)})
+
+
 @handler("platform.daily")
 def platform_daily(db: Session, job: Job) -> None:
     from app.billing.maintenance import run_daily

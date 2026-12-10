@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.21.0 — Relevance: Algeria only, homonyms set aside (2026-12-10)
+
+### Added
+- **Relevance of mentions** (migration 0028, `docs/relevance.md`). Each mention gets a zone (Algeria, abroad, not located) and is set aside when the brand name is not really in it (near spellings returned by search engines: "La Belle" for "LaBelle"), when none of the brand's context words is in it (first names and common words: "Afia"), when it contains an exclusion word, or when it comes from abroad.
+- Brand setting **"Algeria only"** (on by default).
+- Mentions page: kept / set aside / all views, zone filter, reason badge, "Restore" and "Not the brand" buttons.
+- Analytics: **Zone** filter.
+
+### Changed
+- Set-aside mentions are not counted anywhere (analytics, dashboard, alerts, reports, agents) and cost no AI call.
+
 ## 0.20.1 — Analytics: 69 wilayas (2026-12-10)
 
 ### Changed

@@ -46,6 +46,12 @@ CONTENT = (f"CASE WHEN m.content_type = 'comment' THEN 'comment' WHEN {_SOCIAL} 
 SOURCE = (f"CASE WHEN {_SOCIAL} THEN coalesce(m.author_external_id, m.author_url, "
           "'name:' || m.publisher, nullif(m.domain, 'scanner.aynpulse')) ELSE m.domain END")
 INTENTS = "coalesce(a.corrected_intents, a.intents, '{}')"
+# A mention counts unless it was set aside (relevance.py: not the brand, or from abroad) or
+# judged not about the target. A human decision wins both ways.
+VISIBLE = ("(m.relevance = 'ok' OR a.corrected_about_target = 'yes')"
+           " AND coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'")
+# Where a mention is from (relevance.py): dz, foreign or unknown.
+ZONE = "m.geo"
 
 
 def _n(key: str) -> str:
@@ -72,7 +78,7 @@ WORDS = (r"ARRAY(SELECT DISTINCT w FROM regexp_split_to_table(lower(coalesce(m.t
 
 Dimension = Literal["channel", "sentiment", "language", "entity", "entity_type", "content",
                     "source", "day", "hour", "weekday", "emotion", "topic", "intent",
-                    "hashtag", "emoji", "tag", "word", "wilaya"]
+                    "hashtag", "emoji", "tag", "word", "wilaya", "zone"]
 # key → (SQL expression, is an array)
 DIMENSIONS: dict[str, tuple[str, bool]] = {
     "channel": (CHANNEL, False),
@@ -92,7 +98,8 @@ DIMENSIONS: dict[str, tuple[str, bool]] = {
     "emoji": ("m.emojis", True),
     "tag": (TAGS, True),                 # tag ids (as text)
     "word": (WORDS, True),
-    "wilaya": ("m.wilayas", True),       # codes "01"…"58" of the wilayas named in the text
+    "wilaya": ("m.wilayas", True),       # codes "01"…"69" of the wilayas named in the text
+    "zone": (ZONE, False),               # dz | foreign | unknown (relevance.py)
 }
 
 EntityType = Literal["brand", "product", "competitor"]
@@ -116,6 +123,7 @@ class AnalyticsFilters:
     topics: tuple[str, ...] = ()
     intents: tuple[str, ...] = ()
     tags: tuple[str, ...] = ()           # tag ids
+    zones: tuple[str, ...] = ()          # dz | unknown | foreign
 
     def __post_init__(self) -> None:
         if self.start.tzinfo is None or self.end.tzinfo is None:
@@ -144,6 +152,7 @@ class Drilldown:
     tags: tuple[str, ...] = ()
     words: tuple[str, ...] = ()
     wilayas: tuple[str, ...] = ()
+    zones: tuple[str, ...] = ()
     entity: str | None = None
     entity_type: str | None = None
     source: str | None = None
@@ -157,7 +166,8 @@ class Drilldown:
         plural = {"channel": "channels", "sentiment": "sentiments", "language": "languages",
                   "content": "contents", "emotion": "emotions", "topic": "topics",
                   "intent": "intents", "hashtag": "hashtags", "emoji": "emojis", "tag": "tags",
-                  "word": "words", "wilaya": "wilayas"}
+                  "word": "words", "wilaya": "wilayas",
+                  "zone": "zones"}
         if dimension in plural:
             return cls(**{plural[dimension]: (key,)})
         if dimension in ("entity", "entity_type", "source", "day", "hour", "weekday"):
@@ -183,7 +193,7 @@ def where(f: AnalyticsFilters, d: Drilldown | None = None) -> tuple[str, dict[st
     w = [
         "m.tenant_id = :tenant",
         "m.duplicate_of IS NULL",
-        "coalesce(a.corrected_about_target, a.about_target, 'yes') <> 'no'",
+        VISIBLE,
         f"{TIME} >= :start", f"{TIME} < :end",
         "m.entity_type = ANY(CAST(:etypes AS text[]))",
     ]
@@ -197,7 +207,7 @@ def where(f: AnalyticsFilters, d: Drilldown | None = None) -> tuple[str, dict[st
     for key, values in (("channel", f.channels), ("sentiment", f.sentiments),
                         ("language", f.languages), ("content", f.contents),
                         ("emotion", f.emotions), ("topic", f.topics), ("intent", f.intents),
-                        ("tag", f.tags)):
+                        ("tag", f.tags), ("zone", f.zones)):
         expr, arr = DIMENSIONS[key]
         _in(expr, f"f_{key}", values, arr, w, params)
     if d:
@@ -206,7 +216,7 @@ def where(f: AnalyticsFilters, d: Drilldown | None = None) -> tuple[str, dict[st
                             ("emotion", d.emotions), ("topic", d.topics),
                             ("intent", d.intents), ("hashtag", d.hashtags),
                             ("emoji", d.emojis), ("tag", d.tags), ("word", d.words),
-                            ("wilaya", d.wilayas)):
+                            ("wilaya", d.wilayas), ("zone", d.zones)):
             expr, arr = DIMENSIONS[key]
             _in(expr, f"d_{key}", values, arr, w, params)
         for key in ("entity", "entity_type", "source", "day", "hour", "weekday"):

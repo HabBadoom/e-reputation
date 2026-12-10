@@ -188,6 +188,8 @@ class Brand(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     website: Mapped[str | None] = mapped_column(String(500))
     country: Mapped[str] = mapped_column(String(2), default="DZ")
+    # Keep only mentions from the brand's country (0028; Algeria only for now).
+    country_only: Mapped[bool] = mapped_column(Boolean, default=True)
     primary_language: Mapped[str] = mapped_column(String(10), default="fr")
     status: Mapped[str] = mapped_column(String(20), default="active")
     response_tone: Mapped[str] = mapped_column(String(20), default="neutral")
@@ -500,6 +502,10 @@ class Mention(Base):
     author_url: Mapped[str | None] = mapped_column(String(500))
     # 0024: followers when the collector reports them; hashtags and emojis computed by Postgres
     author_followers: Mapped[int | None] = mapped_column(BigInteger)
+    # app/collection/relevance.py (0028): dz | foreign | unknown, and ok or why set aside.
+    geo: Mapped[str] = mapped_column(String(10), default="unknown")
+    relevance: Mapped[str] = mapped_column(String(20), default="ok")
+    relevance_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hashtags: Mapped[list[str]] = mapped_column(ARRAY(Text), Computed(
         "extract_hashtags(coalesce(title, '') || ' ' || coalesce(original_text, ''))"))
     emojis: Mapped[list[str]] = mapped_column(ARRAY(Text), Computed(

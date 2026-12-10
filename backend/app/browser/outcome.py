@@ -147,6 +147,12 @@ def _apply_render(db: Any, m: BrowserMission, mention: Mention | None, source: S
     mention.content_hash = content_hash(mention.title, mention.original_text)
     if source is not None and source.kind == "website":
         source.coverage_status, source.restrictions = "AVAILABLE", ""
+    if on_page:
+        ctx = find_terms(body, m.params.get("context", []))
+        if ctx:
+            mention.raw = {**(mention.raw or {}), "context_found": ctx}
+    from app.collection.relevance import assess
+    assess(db, mention.tenant_id, mention.brand_id, [mention.id])   # no longer pending
     if mention.original_text != before:     # new text: analyse it again
         enqueue(db, "nlp.analyze", {"mention_ids": [str(mention.id)]},
                 tenant_id=m.tenant_id, max_attempts=3)

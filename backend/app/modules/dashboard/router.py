@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
@@ -138,15 +138,16 @@ def summary(ctx: AuthContext = Depends(require("brands:read")),
         return [Count(key=str(k), count=c) for k, c in rows]
 
     week_ago = func.now() - text("interval '7 days'")
+    kept = Mention.relevance == "ok"     # set aside by relevance.py: not counted
     mention_stats = MentionStats(
-        total=n(Mention, Mention.tenant_id == t),
-        last_7_days=n(Mention, Mention.tenant_id == t, Mention.collected_at >= week_ago),
-        verified_on_page=n(Mention, Mention.tenant_id == t,
+        total=n(Mention, Mention.tenant_id == t, kept),
+        last_7_days=n(Mention, Mention.tenant_id == t, kept, Mention.collected_at >= week_ago),
+        verified_on_page=n(Mention, Mention.tenant_id == t, kept,
                            Mention.verification_status == "verified_on_page"),
         reposts=n(Mention, Mention.tenant_id == t, Mention.duplicate_of.is_not(None)),
-        top_domains=grouped(Mention.domain, Mention.duplicate_of.is_(None),
+        top_domains=grouped(Mention.domain, Mention.duplicate_of.is_(None), kept,
                             Mention.domain != INTERNAL_HOST, limit=5),
-        by_entity=grouped(Mention.entity_type),
+        by_entity=grouped(Mention.entity_type, kept),
         by_method=_merge_methods(grouped(Mention.collection_method)),
     )
     cov = db.execute(select(Source.coverage_status, func.count()).where(Source.tenant_id == t)
@@ -167,7 +168,8 @@ def summary(ctx: AuthContext = Depends(require("brands:read")),
         select(sent, func.count()).select_from(MentionAnalysis)
         .join(Mention, Mention.id == MentionAnalysis.mention_id)
         .where(MentionAnalysis.tenant_id == t, MentionAnalysis.status == "done",
-               Mention.duplicate_of.is_(None), about != "no")
+               Mention.duplicate_of.is_(None), about != "no",
+               or_(Mention.relevance == "ok", MentionAnalysis.corrected_about_target == "yes"))
         .group_by(sent).order_by(func.count().desc())).all()
     v = validation_status(db)["tasks"]["sentiment"]
     sentiment_stats = SentimentStats(
