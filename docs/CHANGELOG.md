@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.1 — Analytics: 69 wilayas (2026-12-10)
+
+### Changed
+- Wilaya detection now covers the **69 wilayas** of the 2026 division (law n° 26-06 of 4 April 2026). Migration 0027 adds codes 59–69: Aflou, Barika, El Kantara, Bir El Ater, El Aricha, Ksar Chellala, Aïn Oussara, Messaad, Ksar El Boukhari, Bou Saâda and El Abiodh Sidi Cheikh. In Arabic, مسعد and القنطرة only count with "ولاية". Existing mentions are re-read, so a town that is now a wilaya is counted under its own code.
+
 ## 0.20.0 — Analytics: wilayas and propagation (2026-12-09)
 
 ### Added

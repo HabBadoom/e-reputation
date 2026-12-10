@@ -40,7 +40,7 @@ These are shared with the rest of AynPulse (docs/REPUTATION_METHODOLOGY.md):
 | `topic` | free topics from the analysis | `mention_analysis.topics` (list) |
 | `hashtag`, `emoji` | lower-cased hashtags (any script), emoji pictographs | generated columns (0024) |
 | `tag` | tag ids | `mention_tag_links` |
-| `wilaya` | `01` … `58` | generated column `mentions.wilayas` (0026) |
+| `wilaya` | `01` … `69` | generated column `mentions.wilayas` (0026, 0027) |
 | `word` | words of the title and text, lower-cased, 3+ characters, any script | `filters.WORDS`: the word cloud and its drill-down split the text the same way |
 | `intent` | complaint, praise, recommendation, purchase_intent, boycott_intent, support_dissatisfaction, escalation_threat, question, information, comparison | corrected intents, else model intents (list) |
 
@@ -77,7 +77,7 @@ A mention counts once under **each** value of a list dimension (emotion, topic, 
 | Mention tags | yes (P6) | `mention_tags`, `mention_tag_links` (RLS); `/tags`, `PUT/DELETE /mentions/{id}/tags/{tag}`; filter `tag=` and dimension `tag` |
 | Event annotations | yes (P6) | `analytics_events` (RLS); `/analytics/events`; drawn on the timeline with crises |
 | Hashtags, emojis | yes (P6) | generated columns `mentions.hashtags` and `mentions.emojis`, computed by Postgres for every collector and for existing rows; dimensions `hashtag` and `emoji` |
-| Geography (wilayas) | yes (P9), wilayas *named in the text* | migration 0026: `wilayas` reference table (58, 2019 division) and generated column `mentions.wilayas` (`detect_wilayas()`, French, latin and Arabic spellings; ambiguous names need "wilaya de" / "ولاية"; "الجزائر" alone is Algeria, not Algiers). Not the author's location. Shown as ranked bars; a choropleth map needs a licensed GeoJSON of the wilayas embedded in the repository |
+| Geography (wilayas) | yes (P9), wilayas *named in the text* | migration 0026: `wilayas` reference table (69 wilayas: 58 from the 2019 division, plus 59–69 added by migration 0027 after law n° 26-06 of 4 April 2026) and generated column `mentions.wilayas` (`detect_wilayas()`, French, latin and Arabic spellings; ambiguous names need "wilaya de" / "ولاية", including مسعد (a first name) and القنطرة ("the bridge"); "الجزائر" alone is Algeria, not Algiers). Not the author's location. Shown as ranked bars; a choropleth map needs a licensed GeoJSON of the wilayas embedded in the repository |
 | Propagation / patient zero | yes (P9) | reposts (`duplicate_of`): the earliest publication of a story is patient zero; comment threads (`parent_mention_id`): most commented posts. Not a drill-down: reposts are excluded from counts by design, so the cards link to the articles themselves |
 | X/Twitter, private groups, personal profiles, stories, private messages | not collected | listed as "not covered", never as a filter |
 

@@ -55,10 +55,12 @@ def test_wilayas_named_in_mentions(make_user):
     _add(api, b, "انقطاع الشبكة في وهران وبقسنطينة")
     _add(api, b, "La Mascara de Mila : rien à voir. L'Algérie entière.")      # no wilaya
     _add(api, b, "Réseau parfait dans la capitale, الجزائر العاصمة")
+    _add(api, b, "Coupure à Bou Saâda et à Aflou ; Massaad le chanteur")     # 2025 wilayas
     g = _get(api, "/api/v1/analytics/geography", period="7d")
-    assert g["total"] == 4 and g["located"] == 3
+    assert g["total"] == 5 and g["located"] == 4
     w = {r["code"]: r for r in g["wilayas"]}
-    assert set(w) == {"31", "15", "25", "16"}
+    assert set(w) == {"31", "15", "25", "16", "59", "68"}
+    assert w["68"]["name_fr"] == "Bou Saâda" and w["59"]["name_ar"] == "آفلو"
     assert w["31"]["count"] == 2 and w["31"]["name_fr"] == "Oran" and w["31"]["name_ar"] == "وهران"
     for r in g["wilayas"]:
         assert _get(api, D, period="7d", d_wilaya=r["code"])["total"] == r["count"]
