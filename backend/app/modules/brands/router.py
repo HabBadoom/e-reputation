@@ -73,6 +73,7 @@ class BrandPatch(BaseModel):
     status: BrandStatus | None = None
     response_tone: Literal["neutral", "formal", "friendly"] | None = None
     response_guidelines: str | None = Field(default=None, max_length=2000)
+    country_only: bool | None = None
 
 
 class BrandOut(BaseModel):
