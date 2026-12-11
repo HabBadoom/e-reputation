@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.4 — Analytics: cleaner word cloud and themes (2026-12-11)
+
+### Fixed
+- Word cloud: Scanner titles ("Commentaire de …", "Réponse de …") and the author's or page's name are no longer read as words, so "commentaire", "réponse" and commenters' first names are gone. More French, English, Arabic and Darija little words, and social-network words (abonnez, chaîne, vidéo…), are left out.
+- Themes: spellings that differ only by case or accents are merged; the brands' own names and the country ("Algérie") are no longer themes. Long themes wrap instead of being cut, and cells without enough analysed mentions are a darker grey, readable with white text.
+
 ## 0.21.3 — Relevance: context words only for doubtful cases (2026-12-11)
 
 ### Fixed

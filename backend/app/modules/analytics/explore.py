@@ -841,6 +841,31 @@ def _excluded_words(db: Session, f: af.AnalyticsFilters) -> list[str]:
     return sorted(STOPWORDS | names)
 
 
+# Not themes: the country itself (every mention is about Algeria).
+_NOT_TOPICS = {"algerie", "algeria", "algerien", "algerienne", "algeriens", "algerian", "dz",
+               "الجزاير", "جزاير", "الجزايري"}
+
+
+def _merged_topics(rows, names: set[str]) -> dict[str, dict[str, int]]:
+    """Topics as the AI wrote them, merged when they differ only by case or accents
+    ("Algérie", "algerie"), shown under their most frequent spelling. The brands' own names
+    and the country are dropped: they are what is watched, not themes."""
+    from app.collection.text import normalize_for_match
+    merged: dict[str, dict[str, int]] = {}
+    spellings: dict[str, dict[str, int]] = {}
+    for topic, sent, n in rows:
+        if not topic:
+            continue
+        key = " ".join(normalize_for_match(topic).split())
+        if not key or key in _NOT_TOPICS or key in names or topic.lower() in names:
+            continue
+        merged.setdefault(key, {}).setdefault(sent, 0)
+        merged[key][sent] += int(n)
+        spellings.setdefault(key, {}).setdefault(topic, 0)
+        spellings[key][topic] += int(n)
+    return {max(spellings[k].items(), key=lambda kv: kv[1])[0]: v for k, v in merged.items()}
+
+
 def _label(name: str | None, domain: str | None, source: str, channel: str) -> str:
     if channel in ("web", "rss"):
         return domain or source
@@ -858,18 +883,15 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
     sql, params = af.where(f)
     total = int(db.scalar(text(f"SELECT count(*) {sql}"), params) or 0)
 
-    tc: dict[str, dict[str, int]] = {}
-    for topic, sent, n in af.cross(db, f, ["topic", "sentiment"]):
-        if topic:
-            tc.setdefault(topic, {}).setdefault(sent, 0)
-            tc[topic][sent] += int(n)
+    stop = _excluded_words(db, f)
+    tc = _merged_topics(af.cross(db, f, ["topic", "sentiment"]), set(stop))
     topics = sorted((TopicCell(
         topic=k, volume=sum(v.values()), positive=v.get("positive", 0),
         negative=v.get("negative", 0),
         nss=mx.nss(v.get("positive", 0), v.get("negative", 0), mx.analysed(v), m))
         for k, v in tc.items()), key=lambda c: -c.volume)[:30]
 
-    params_w = {**params, "stop": _excluded_words(db, f), "top": TOP_WORDS}
+    params_w = {**params, "stop": stop, "top": TOP_WORDS}
     words = [WordOut(word=r.k, count=int(r.n), positive=int(r.pos), negative=int(r.neg),
                      neutral=int(r.neu)) for r in db.execute(text(f"""
         SELECT k, count(*) AS n,

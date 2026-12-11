@@ -72,9 +72,14 @@ TAGS = "ARRAY(SELECT l.tag_id::text FROM mention_tag_links l WHERE l.mention_id 
 # Words of a mention (title + text), lower-cased, once each: letters of any script (Arabic
 # letters and diacritics included), 3 characters or more, numbers alone dropped. Used by the
 # word cloud and its drill-down, so both split the text the same way.
-WORDS = (r"ARRAY(SELECT DISTINCT w FROM regexp_split_to_table(lower(coalesce(m.title, '') || ' ' "
-         r"|| coalesce(m.original_text, '')), '[^[:alnum:]_ء-ٟٮ-ۓ]+') AS w "
-         r"WHERE length(w) >= 3 AND w !~ '^[0-9_]+$')")
+# Words of the text. Scanner titles are made up ("Commentaire de <name>"), so they are left
+# out, and so are the words of the author's or page's name: a cloud of first names says
+# nothing and shows people's names.
+WORDS = (r"ARRAY(SELECT DISTINCT w FROM regexp_split_to_table(lower("
+         r"CASE WHEN m.collection_method = 'scanner' THEN '' ELSE coalesce(m.title, '') END"
+         r" || ' ' || coalesce(m.original_text, '')), '[^[:alnum:]_ء-ٟٮ-ۓ]+') AS w "
+         r"WHERE length(w) >= 3 AND w !~ '^[0-9_]+$' AND w <> ALL(regexp_split_to_array("
+         r"lower(coalesce(m.publisher, '')), '[^[:alnum:]_ء-ٟٮ-ۓ]+')))")
 
 Dimension = Literal["channel", "sentiment", "language", "entity", "entity_type", "content",
                     "source", "day", "hour", "weekday", "emotion", "topic", "intent",

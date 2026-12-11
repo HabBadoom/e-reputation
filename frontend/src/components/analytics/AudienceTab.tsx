@@ -24,7 +24,7 @@ const SENT: Record<string, string> = { positive: COLORS.positive, negative: COLO
 
 /** NSS −100…+100 → red … grey … green. */
 function nssColor(nss: number | null): string {
-  if (nss === null) return "#b8bfbc";
+  if (nss === null) return "#6f7c78";   // too few analysed: neutral, dark enough for white text
   const mix = (a: string, b: string, t: number) => {
     const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
     const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
@@ -60,7 +60,10 @@ export function AudienceTab({ filters, onDrill }: {
       } },
       series: [{ type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false },
                  width: "100%", height: "100%", top: 0, left: 0,
-                 label: { show: true, formatter: "{b}", color: "#ffffff", fontSize: 13, fontWeight: 600 },
+                 // Long topics wrap instead of being cut to "fermet…"; tiny cells keep their tooltip.
+                 label: { show: true, formatter: "{b}", color: "#ffffff", fontSize: 12, fontWeight: 600,
+                          overflow: "break", lineHeight: 15, padding: 4 },
+                 visibleMin: 400,
                  itemStyle: { borderColor: "#ffffff", borderWidth: 2, gapWidth: 2 },
                  data: x.topics.map((c) => ({ name: c.topic, value: c.volume, itemStyle: { color: nssColor(c.nss) } })) }],
     };
