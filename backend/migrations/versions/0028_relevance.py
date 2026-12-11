@@ -31,8 +31,17 @@ def upgrade() -> None:
     ALTER TABLE mentions ADD CONSTRAINT mentions_relevance_ck
       CHECK (relevance IN ('ok', 'excluded_word', 'term_not_found', 'no_context', 'foreign'));
     CREATE INDEX mentions_set_aside_idx ON mentions (brand_id, relevance) WHERE relevance <> 'ok';
-    SELECT enqueue_job('relevance.assess', jsonb_build_object('brand_id', id::text), tenant_id,
-                       NULL, 3, false) FROM brands;
+    DO $$
+    DECLARE r record;
+    BEGIN
+      -- enqueue_job only accepts the current tenant's work: set it for each brand.
+      FOR r IN SELECT id, tenant_id FROM brands LOOP
+        PERFORM set_config('app.tenant_id', r.tenant_id::text, true);
+        PERFORM enqueue_job('relevance.assess', jsonb_build_object('brand_id', r.id::text),
+                            r.tenant_id, NULL, 3, false);
+      END LOOP;
+      PERFORM set_config('app.tenant_id', '', true);
+    END $$;
     """)
 
 

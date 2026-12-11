@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.1 — Fix migration 0028 (2026-12-11)
+
+### Fixed
+- Migration 0028 failed on databases that already had brands ("cannot enqueue a job for another tenant"): the re-check jobs are now queued under each brand's own tenant.
+
 ## 0.21.0 — Relevance: Algeria only, homonyms set aside (2026-12-10)
 
 ### Added
