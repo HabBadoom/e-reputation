@@ -37,7 +37,7 @@ from app.db.models import Brand, Mention, Source
 from app.modules.monitoring.query_plan import QueryGroup, load_query_plan
 from app.nlp.detect import _DARIJA_LATIN as _DARIJA_LATIN_ALL
 from app.nlp.detect import _NUMBER_UNIT
-from app.nlp.lexicon import DARIJA_MARKERS_ARABIC, FRENCH_STOPWORDS
+from app.nlp.lexicon import DARIJA_MARKERS_ARABIC, ENGLISH_STOPWORDS, FRENCH_STOPWORDS
 
 OK = "ok"
 # Search results whose page did not show the brand: the only items kept without seeing its
@@ -114,10 +114,13 @@ def _language_signs(text: str) -> tuple[bool, bool]:
     if darija or _ARABIC_CHAR.search(text):
         return darija, False
     latin = [w for w in words if not w.isdigit()]
-    if len(latin) < 8:
-        return False, False
     french = sum(w in FRENCH_STOPWORDS or w.startswith(("l'", "d'", "j'", "c'", "qu'", "n'"))
                  for w in latin)
+    english = sum(w in ENGLISH_STOPWORDS for w in latin)
+    if len(latin) >= 5 and english >= 1 and french == 0:     # short English text
+        return False, True
+    if len(latin) < 8:
+        return False, False
     arabizi = sum(bool(_INNER_DIGIT.search(w)) and not _NUMBER_UNIT.fullmatch(w)
                   for w in latin)
     return False, french / len(latin) < 0.05 and arabizi < 2
