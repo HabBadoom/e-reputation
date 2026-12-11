@@ -3,6 +3,7 @@ lists exactly the mentions a chart point counts. Every query goes through
 `app.analytics.filters`, the shared filter layer; formulas live in `app.analytics.metrics`.
 """
 
+import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
@@ -856,7 +857,7 @@ def _merged_topics(rows, names: set[str]) -> dict[str, dict[str, int]]:
     for topic, sent, n in rows:
         if not topic:
             continue
-        key = " ".join(normalize_for_match(topic).split())
+        key = " ".join(re.sub(r"[\W_]+", " ", normalize_for_match(topic)).split())
         if not key or key in _NOT_TOPICS or key in names or topic.lower() in names:
             continue
         merged.setdefault(key, {}).setdefault(sent, 0)
