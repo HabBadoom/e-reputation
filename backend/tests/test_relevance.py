@@ -49,6 +49,8 @@ def test_relevance_rules():
     assert rel("Huile Afia 5L en promo", afia) == "ok"
     assert rel("Afia Schwarzenegger huile", afia) == "excluded_word"
     assert rel("Joyeux anniversaire Afia !", afia) == "no_context"
+    # In an Algerian text the name is enough: context words only settle doubtful cases.
+    assert rel("Afia recrute à Ghardaïa", afia, geo="dz") == "ok"
     assert rel("Afia ma voisine", afia, context_found=["Huile"]) == "ok"   # seen on the page
     assert rel("La Belle époque", labelle) == "term_not_found"           # near spelling
     assert rel("LaBelle à Paris", labelle, geo="foreign") == "foreign"

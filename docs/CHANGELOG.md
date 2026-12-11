@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.3 — Relevance: context words only for doubtful cases (2026-12-11)
+
+### Fixed
+- Algerian posts naming the brand were set aside for lack of a context word (Cevital videos about glass, hiring or its founder). Context words are now required only when the text shows no Algerian sign. Migration 0030 re-checks all mentions.
+
 ## 0.21.2 — Relevance: foreign languages, competitors (2026-12-11)
 
 ### Fixed

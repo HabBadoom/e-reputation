@@ -11,8 +11,8 @@ Each mention gets:
   - `excluded_word`: one of the brand's exclusion words is in the text;
   - `term_not_found`: the search engine returned it but the brand name is not in it (search
     engines also return near spellings: "La Belle" for "LaBelle");
-  - `no_context`: the brand has context words (huile, sucre…) and none is in the text (a
-    first name or a common word that is also the brand: "Afia");
+  - `no_context`: the brand has context words (huile, sucre…), none is in the text and the
+    text shows no Algerian sign (a first name or a common word that is also the brand: "Afia");
   - `foreign`: the brand watches its country only and the item is from abroad.
 
 A human decision always wins: "about the brand: yes" restores a set-aside mention, "no" hides
@@ -152,7 +152,9 @@ def relevance_of(*, text: str, group: QueryGroup | None, geo: str, country_only:
         if unconfirmed and not find_terms(text, group.terms):
             return "term_not_found"
         seen = {normalize_for_match(w) for w in context_found}
-        if not group.context_ok(text) and not any(
+        # Context words only settle doubtful cases: in an Algerian text, the name is the brand
+        # (a Cevital video about glass or hiring names no "huile" and is still Cevital).
+        if geo != "dz" and not group.context_ok(text) and not any(
                 normalize_for_match(w) in seen for w in group.context):
             return "no_context"
     if country_only and geo == "foreign" and checked:

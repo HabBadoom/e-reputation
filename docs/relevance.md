@@ -24,8 +24,9 @@ as Morocco (it is also the evening prayer).
    found, unavailable or blocked) and whose title and snippet do not contain the brand's name
    (or an alias, product or competitor name of the catalog) either. Search engines also return near
    spellings: "La Belle" for "LaBelle".
-3. `no_context`: the brand has context words and none is in the text or was seen on the full
-   page at collection (`raw.context_found`). Fixes brand names that are also first names or
+3. `no_context`: the brand has context words, none is in the text or was seen on the full
+   page at collection (`raw.context_found`), and the zone is not `dz`. In an Algerian text the
+   name is enough (a Cevital video about glass or hiring names no "huile" and is still Cevital). Fixes brand names that are also first names or
    common words ("Afia"). Competitors use the brand's context words (they describe the sector)
    unless they have their own.
 4. `foreign`: the brand watches Algeria only (`brands.country_only`, default on, brand country
