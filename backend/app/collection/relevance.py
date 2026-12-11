@@ -25,6 +25,7 @@ comments (they answer a post that named the brand), the brand's own pages and ac
 import re
 import uuid
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -34,7 +35,8 @@ from sqlalchemy.orm import Session
 from app.collection.text import find_terms, normalize_for_match
 from app.db.models import Brand, Mention, Source
 from app.modules.monitoring.query_plan import QueryGroup, load_query_plan
-from app.nlp.detect import detect
+from app.nlp.detect import _NUMBER_UNIT
+from app.nlp.lexicon import DARIJA_MARKERS_ARABIC, DARIJA_MARKERS_LATIN, FRENCH_STOPWORDS
 
 OK = "ok"
 # Search results whose page did not show the brand: the only items kept without seeing its
@@ -58,7 +60,7 @@ _DZ_TEXT = re.compile(
 _FOREIGN_TEXT = re.compile(
     r"(?<![^\W_])(?:"
     r"maroc|marocaine?s?|morocco|moroccan|tunisie|tunisienne?s?|tunisia|tunisian|libye|libya"
-    r"|egypte|egypt|egyptian|ghana|ghanaian|nigeria|nigerian|senegal|cameroun|cameroon"
+    r"|egypte|egypt|egyptian|ghana|ghanaian|rwanda|rwandan|uganda|tanzania|nigeria|nigerian|senegal|cameroun|cameroon"
     r"|cote\s+d.ivoire|ivory\s+coast|kenya|south\s+africa|etats[-\s]unis|united\s+states|usa"
     r"|canada|canadian|quebec|belgique|suisse|espagne|spain|italie|italy|turquie|turkey"
     r"|germany|allemagne|united\s+kingdom|england|london|new\s+york|los\s+angeles|paris"
@@ -91,16 +93,45 @@ def _cc(domain: str) -> str | None:
     return last if len(last) == 2 and last.isalpha() else None
 
 
+_WORD = re.compile(r"[^\W\d_][\w'’]*|\w*\d\w*", re.UNICODE)
+_ARABIC_CHAR = re.compile(r"[\u0600-\u06ff]")
+_INNER_DIGIT = re.compile(r"[a-z][23579][a-z]|^[23579][a-z]{2,}", re.IGNORECASE)
+# Darija words that are also common elsewhere ("win", "ki"…): not proof on their own.
+_DARIJA_LATIN = DARIJA_MARKERS_LATIN - {"win", "ki", "dir", "bla", "ida", "fih", "wla"}
+
+
+def _language_signs(text: str) -> tuple[bool, bool]:
+    """(Darija seen, written in a language not used in Algeria). Algerian texts are in Arabic,
+    French, Darija (Arabic letters or Latin letters with digits: "3lach", "sa7a") or Tamazight.
+    A long Latin-letter text with almost no French and no Darija (English, Kinyarwanda,
+    Twi…) is from elsewhere."""
+    words = [w.lower().replace("’", "'") for w in _WORD.findall(text or "")]
+    if not words:
+        return False, False
+    darija = (sum(w in DARIJA_MARKERS_ARABIC for w in words) >= 1
+              or len({w for w in words if w in _DARIJA_LATIN}) >= 2)
+    if darija or _ARABIC_CHAR.search(text):
+        return darija, False
+    latin = [w for w in words if not w.isdigit()]
+    if len(latin) < 8:
+        return False, False
+    french = sum(w in FRENCH_STOPWORDS or w.startswith(("l'", "d'", "j'", "c'", "qu'", "n'"))
+                 for w in latin)
+    arabizi = sum(bool(_INNER_DIGIT.search(w)) and not _NUMBER_UNIT.fullmatch(w)
+                  for w in latin)
+    return False, french / len(latin) < 0.05 and arabizi < 2
+
+
 def geo_of(*, domain: str, text: str, wilayas: Iterable[str] = (),
            source_country: str | None = None) -> str:
     cc = _cc(domain)
     norm = normalize_for_match(text)
-    lang = detect(text).language
+    darija, foreign_language = _language_signs(text)
     if (cc == "dz" or _dz_site(domain) or source_country == "DZ" or list(wilayas)
-            or _DZ_TEXT.search(norm) or lang == "ar-DZ"):
+            or _DZ_TEXT.search(norm) or darija):
         return "dz"
     if ((cc and cc not in _GENERIC_CC) or (source_country and source_country != "DZ")
-            or _FOREIGN_TEXT.search(norm) or lang == "en"):
+            or _FOREIGN_TEXT.search(norm) or foreign_language):
         return "foreign"
     return "unknown"
 
@@ -140,8 +171,13 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
     country_only = bool(brand.country_only) and brand.country == "DZ"
     # The brand's names and words (competitors included): the same for all its projects.
     whole = SimpleNamespace(brand_id=brand_id, tenant_id=tenant_id, include_competitors=True)
-    groups = {(g.entity_type, g.entity_name): g
-              for g in load_query_plan(db, whole)}  # type: ignore[arg-type]
+    plan = load_query_plan(db, whole)  # type: ignore[arg-type]
+    # The brand's context words describe its sector ("huile", "sucre"): competitors share it,
+    # and their names are just as often first names or common words ("Afia", "LaBelle").
+    sector = next((g.context for g in plan if g.entity_type == "brand"), [])
+    groups = {(g.entity_type, g.entity_name):
+              replace(g, context=g.context or sector) if g.entity_type == "competitor" else g
+              for g in plan}
     sources = {s.id: s for s in db.scalars(select(Source).where(Source.tenant_id == tenant_id))}
 
     stmt = select(Mention).where(Mention.tenant_id == tenant_id, Mention.brand_id == brand_id)

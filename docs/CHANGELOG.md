@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.2 — Relevance: foreign languages, competitors (2026-12-11)
+
+### Fixed
+- English, Kinyarwanda or Twi videos were tagged Algeria and Darija: numbers such as "12PM" or "29th" were read as Arabizi. Numbers with a unit or ordinal are no longer Arabizi, the Algeria zone needs real Darija words, and a long Latin-letter text with almost no French and no Darija is now "abroad".
+- Competitors use the brand's context words, so a competitor whose name is also a first name ("Afia", "LaBelle") is set aside without them.
+- Mentions page: kept / set aside / all are now tabs above the filters, with the number set aside.
+
 ## 0.21.1 — Fix migration 0028 (2026-12-11)
 
 ### Fixed

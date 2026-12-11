@@ -23,6 +23,17 @@ def test_geo_signals():
     assert geo_of(domain="facebook.com", text="Afia est une belle fille") == "unknown"
     # "Algérie" wins over another country named in the same text.
     assert geo_of(domain="x.com", text="Match Algérie - Maroc : Afia sponsor") == "dz"
+    # Not Algerian languages: English, Kinyarwanda (numbers like "12PM", "29th" are not Darija).
+    assert geo_of(domain="youtube.com", text="LIVE || NEWS FLASH WITH AFIA TWUMWAA KAAKYIRE "
+                  "AT 12PM || 09-12-2026") == "foreign"
+    assert geo_of(domain="youtube.com", text="GRWM for my 29th Birthday | Vlog Hey guys, you "
+                  "already know what type of day it is") == "foreign"
+    assert geo_of(domain="youtube.com", text="JACKY, GASHUMBA, LABELLE, JASCA na BANDAGAJE "
+                  "BAVUZE KURI BABOU! wa ISIBO TikToker ari Abanyabwenge!") == "foreign"
+    assert geo_of(domain="youtube.com", text="Franchement l'huile Afia est devenue trop chère "
+                  "ce mois-ci, je ne sais pas pourquoi") == "unknown"
+    assert geo_of(domain="youtube.com", text="rak tchouf afia wla elio, 3lach ghalia hakda "
+                  "khouya sa7a") == "dz"
     # The evening prayer (المغرب) is not Morocco.
     assert geo_of(domain="facebook.com", text="بعد صلاة المغرب شريت زيت عافية") == "unknown"
 
@@ -113,6 +124,25 @@ def test_set_aside_and_restore(make_user):
     dz = api.get("/api/v1/analytics/drilldown",
                  params={"period": "7d", "brand_id": b, "zone": "dz"}).json()
     assert dz["total"] == 1
+
+
+def test_competitors_share_the_brand_context(make_user):
+    api = make_user()
+    b = _brand(api, "Cevital")
+    api.post(f"/api/v1/brands/{b}/keywords", json={"expression": "huile", "kind": "context"})
+    assert api.post(f"/api/v1/brands/{b}/competitors", json={"name": "Afia"}).status_code == 201
+    tenant = uuid.UUID(api.tenant_id)
+    ids = {}
+    for key, text in (("oil", "Huile Afia moins chère cette semaine"),
+                      ("name", "Joyeux anniversaire Afia, ma belle !")):
+        mid = _add(api, b, "Afia", text)
+        with session_scope() as db:
+            set_context(db, tenant_id=tenant, user_id=None)
+            db.get(Mention, mid).entity_type = "competitor"
+        ids[key] = str(mid)
+    _assess(api, b)
+    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    assert {m["id"]: m["relevance"] for m in aside["items"]} == {ids["name"]: "no_context"}
 
 
 def test_country_only_switch(make_user):

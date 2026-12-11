@@ -170,6 +170,13 @@ export default function MentionsPage() {
     queryFn: () => api.get<Page<Mention>>(`/mentions?${qs}&limit=${PAGE}&offset=${offset}`),
     placeholderData: keepPreviousData,
   });
+  // How many are set aside with the same filters: shown on the "Set aside" tab.
+  const asideQs = new URLSearchParams(params);
+  asideQs.set("status", "set_aside");
+  const aside = useQuery({
+    queryKey: ["mentions", "aside-count", asideQs.toString()],
+    queryFn: () => api.get<Page<Mention>>(`/mentions?${asideQs.toString()}&limit=1`),
+  });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setOffset(0);
     setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
@@ -184,6 +191,17 @@ export default function MentionsPage() {
           {canCorrect && <Button variant="ghost" onClick={() => backlog.mutate()} disabled={backlog.isPending}>{t("nlp.analyzeBacklog")}</Button>}
           <a href={`/api/v1/mentions/export.csv?${qs}`} download><Button variant="ghost">{t("mentions.export")}</Button></a>
         </div>
+      </div>
+      <div role="tablist" aria-label={t("relevance.view")} className="flex flex-wrap gap-2 border-b border-line">
+        {(["kept", "set_aside", "all"] as const).map((v) => (
+          <button key={v} role="tab" aria-selected={f.status === v}
+                  onClick={() => { setOffset(0); setF({ ...f, status: v }); }}
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${f.status === v
+                    ? "border-brand text-brand" : "border-transparent text-ink-soft hover:text-ink"}`}>
+            {t(`relevance.view.${v}`)}
+            {v === "set_aside" && aside.data ? <span className="ms-1 tabular-nums">({aside.data.total})</span> : null}
+          </button>
+        ))}
       </div>
       <div className="card grid gap-3 p-4 md:grid-cols-3 lg:grid-cols-6">
         <input className="field md:col-span-2" type="search" dir="auto" placeholder={t("mentions.search")}
@@ -212,9 +230,6 @@ export default function MentionsPage() {
           <span className="shrink-0 text-ink-soft">{t("mentions.since")}</span>
           <input className="field" type="date" value={f.since} onChange={set("since")} />
         </label>
-        <select className="field" value={f.status} onChange={set("status")} aria-label={t("relevance.view")}>
-          {(["kept", "set_aside", "all"] as const).map((v) => <option key={v} value={v}>{t(`relevance.view.${v}`)}</option>)}
-        </select>
         <select className="field" value={f.zone} onChange={set("zone")} aria-label={t("zone.label")}>
           <option value="">{t("zone.all")}</option>
           {(["dz", "unknown", "foreign"] as const).map((z) => <option key={z} value={z}>{t(`zone.${z}`)}</option>)}

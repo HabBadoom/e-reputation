@@ -23,6 +23,10 @@ _ARABIC = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
 _TIFINAGH = re.compile(r"[ⴰ-⵿]")
 _LATIN = re.compile(r"[A-Za-zÀ-ÿ]")
 _ARABIZI_DIGIT = re.compile(r"(?<=[a-z])[23579]|[23579](?=[a-z])", re.IGNORECASE)
+# Numbers with a unit or an ordinal ("29th", "12pm", "5g", "450da") are not Arabizi.
+_NUMBER_UNIT = re.compile(
+    r"\d+(?:st|nd|rd|th|am|pm|h|min|k|m|g|gb|mb|go|mo|kg|km|cm|mm|ml|l|p|x|s|er|e|eme|ème"
+    r"|da|dzd|dt|mad|fps|hz|mp|w|v)", re.IGNORECASE)
 _VARIANTS = variant_map()
 _DARIJA_LATIN = DARIJA_MARKERS_LATIN | set(_VARIANTS)
 _AR_DIACRITICS = re.compile(r"[ً-ْـ]")
@@ -44,7 +48,8 @@ def _script_of(tok: str) -> str:
     if _ARABIC.search(tok):
         return "arabic"
     if _LATIN.search(tok):
-        return "arabizi" if _ARABIZI_DIGIT.search(tok) else "latin"
+        arabizi = _ARABIZI_DIGIT.search(tok) and not _NUMBER_UNIT.fullmatch(tok)
+        return "arabizi" if arabizi else "latin"
     return "other"
 
 

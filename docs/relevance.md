@@ -8,8 +8,8 @@ cost no AI call.
 
 | Value | When |
 |---|---|
-| `dz` | at least one Algerian sign: a `.dz` site or a known Algerian title (TSA, El Watan, Echorouk…), a site whose name says *algerie/dz*, a source registered as Algerian, "Algérie / algérien / الجزائر / جزائري", a wilaya named (0026/0027), a price in DA / دج / dinars, +213, Darija detected |
-| `foreign` | no Algerian sign and a foreign one: a foreign country-code site (`.fr`, `.ma`, `.co.uk`…), a source registered in another country, another country or foreign city named (Maroc, Tunisie, Ghana, Paris…), English text |
+| `dz` | at least one Algerian sign: a `.dz` site or a known Algerian title (TSA, El Watan, Echorouk…), a site whose name says *algerie/dz*, a source registered as Algerian, "Algérie / algérien / الجزائر / جزائري", a wilaya named (0026/0027), a price in DA / دج / dinars, +213, Darija words (one in Arabic letters, or two in Latin letters) |
+| `foreign` | no Algerian sign and a foreign one: a foreign country-code site (`.fr`, `.ma`, `.co.uk`…), a source registered in another country, another country or foreign city named (Maroc, Tunisie, Ghana, Rwanda, Paris…), or a language not used in Algeria: a Latin-letter text of 8 words or more with almost no French (under 5 % French little words) and no Darija (English, Kinyarwanda, Twi…) |
 | `unknown` | neither (most social posts and comments) |
 
 An Algerian sign always wins ("Match Algérie – Maroc" is `dz`). "المغرب" alone is not counted
@@ -26,7 +26,8 @@ as Morocco (it is also the evening prayer).
    spellings: "La Belle" for "LaBelle".
 3. `no_context`: the brand has context words and none is in the text or was seen on the full
    page at collection (`raw.context_found`). Fixes brand names that are also first names or
-   common words ("Afia").
+   common words ("Afia"). Competitors use the brand's context words (they describe the sector)
+   unless they have their own.
 4. `foreign`: the brand watches Algeria only (`brands.country_only`, default on, brand country
    DZ) and the zone is `foreign`.
 
