@@ -35,8 +35,9 @@ from sqlalchemy.orm import Session
 from app.collection.text import find_terms, normalize_for_match
 from app.db.models import Brand, Mention, Source
 from app.modules.monitoring.query_plan import QueryGroup, load_query_plan
+from app.nlp.detect import _DARIJA_LATIN as _DARIJA_LATIN_ALL
 from app.nlp.detect import _NUMBER_UNIT
-from app.nlp.lexicon import DARIJA_MARKERS_ARABIC, DARIJA_MARKERS_LATIN, FRENCH_STOPWORDS
+from app.nlp.lexicon import DARIJA_MARKERS_ARABIC, FRENCH_STOPWORDS
 
 OK = "ok"
 # Search results whose page did not show the brand: the only items kept without seeing its
@@ -97,7 +98,7 @@ _WORD = re.compile(r"[^\W\d_][\w'’]*|\w*\d\w*", re.UNICODE)
 _ARABIC_CHAR = re.compile(r"[\u0600-\u06ff]")
 _INNER_DIGIT = re.compile(r"[a-z][23579][a-z]|^[23579][a-z]{2,}", re.IGNORECASE)
 # Darija words that are also common elsewhere ("win", "ki"…): not proof on their own.
-_DARIJA_LATIN = DARIJA_MARKERS_LATIN - {"win", "ki", "dir", "bla", "ida", "fih", "wla"}
+_DARIJA_LATIN = _DARIJA_LATIN_ALL - {"win", "ki", "dir", "bla", "ida", "fih", "wla"}
 
 
 def _language_signs(text: str) -> tuple[bool, bool]:
