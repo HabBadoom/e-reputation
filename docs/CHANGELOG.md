@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.0 — Analytics: press review tab (2026-12-13)
+
+### Added
+- **Revue de presse** tab: web articles and social-network posts of the period (comments left out), grouped by day or sorted by engagement, with counts, tone and the most active sources; in the printed report and the CSV export.
+
 ## 0.25.2 — Web search errors named (2026-12-13)
 
 ### Fixed

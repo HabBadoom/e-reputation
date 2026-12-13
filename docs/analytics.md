@@ -204,3 +204,13 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
 | P9 | Propagation, geography | done |
 
 How to plug another data source later (for example OpenSearch): keep `filters.py` as the single definition of filters and dimensions, and implement the same `count`, `breakdown` and `mention_ids` signatures on the new store.
+
+
+## Tab "Revue de presse" (0.26.0)
+
+`GET /api/v1/analytics/press` (same filters as the other tabs, plus `sort=recent|engagement`,
+`limit`, `offset`): web articles and social-network posts of the period (`content` article or
+post, never comments; a `content` filter on the page narrows it), set-aside mentions excluded.
+Returns the number of articles and of posts, the sentiment counts, the 10 sources that published
+most and a page of mentions (as the drill-down). The screen groups them by day when sorted by
+date; the printed report includes the first 100; the CSV export (`tab=press`) the first 200.

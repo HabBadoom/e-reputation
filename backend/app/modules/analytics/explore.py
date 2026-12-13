@@ -1113,6 +1113,50 @@ def propagation(ctx: AuthContext = Depends(require("mentions:read")),
     return Propagation(cascades=cascades, conversations=conversations)
 
 
+class PressSource(BaseModel):
+    label: str
+    channel: str
+    count: int
+
+
+class PressReview(BaseModel):
+    """Tab "Revue de presse": web articles and social-network posts (never comments)."""
+    articles: int
+    posts: int
+    sentiment: dict[str, int]
+    sources: list[PressSource]
+    page: DrilldownPage
+
+
+PRESS = ("article", "post")
+
+
+@router.get("/press", response_model=PressReview)
+def press_review(ctx: AuthContext = Depends(require("mentions:read")),
+                 db: Session = Depends(get_db), p: Params = Depends(),
+                 sort: Literal["recent", "engagement"] = "recent",
+                 limit: int = Query(default=30, ge=1, le=200),
+                 offset: int = Query(default=0, ge=0, le=10_000)) -> PressReview:
+    from dataclasses import replace
+    f = _resolve(db, ctx, p)
+    # Articles and posts only; a content filter set on the page narrows it further.
+    kinds = tuple(k for k in (f.contents or PRESS) if k in PRESS) or ("none",)
+    f = replace(f, contents=kinds)
+    by_kind = af.breakdown(db, f, "content")
+    sentiment = {str(k): int(v) for k, v in af.breakdown(db, f, "sentiment").items() if k}
+    sql, params = af.where(f)
+    rows = db.execute(text(f"""
+        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+               max({af.CHANNEL}) AS channel, count(*) AS n
+        {sql} GROUP BY 1 ORDER BY n DESC LIMIT 12"""), params).all()  # noqa: S608
+    sources = [PressSource(label=_label(r.name, r.domain, r.source, r.channel),
+                           channel=r.channel, count=int(r.n))
+               for r in rows if r.source and r.source != "scanner.aynpulse"][:10]
+    page = _page(db, ctx, f, None, sort=sort, limit=limit, offset=offset)
+    return PressReview(articles=int(by_kind.get("article", 0)), posts=int(by_kind.get("post", 0)),
+                       sentiment=sentiment, sources=sources, page=page)
+
+
 @router.get("/drilldown", response_model=DrilldownPage)
 def drilldown(ctx: AuthContext = Depends(require("mentions:read")),
               db: Session = Depends(get_db), p: Params = Depends(),
@@ -1120,9 +1164,15 @@ def drilldown(ctx: AuthContext = Depends(require("mentions:read")),
               sort: Literal["recent", "engagement"] = "recent",
               limit: int = Query(default=25, ge=1, le=100),
               offset: int = Query(default=0, ge=0, le=10_000)) -> DrilldownPage:
-    f = _resolve(db, ctx, p)
-    total = af.count(db, f, point.value)
-    ids = af.mention_ids(db, f, point.value, sort=sort, limit=limit, offset=offset)
+    return _page(db, ctx, _resolve(db, ctx, p), point.value, sort=sort, limit=limit,
+                 offset=offset)
+
+
+def _page(db: Session, ctx: AuthContext, f: af.AnalyticsFilters, d: af.Drilldown | None, *,
+          sort: Literal["recent", "engagement"], limit: int, offset: int) -> DrilldownPage:
+    """A page of mentions as the client sees them (drill-down, press review)."""
+    total = af.count(db, f, d)
+    ids = af.mention_ids(db, f, d, sort=sort, limit=limit, offset=offset)
     rows = {m.id: (m, bn, a) for m, bn, a in db.execute(
         select(Mention, Brand.name, MentionAnalysis)
         .join(Brand, Brand.id == Mention.brand_id)

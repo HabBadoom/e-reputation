@@ -28,7 +28,7 @@ from app.db.session import get_db
 from app.modules.analytics import explore as ex
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
-Tab = Literal["executive", "sentiment", "competition", "crisis", "audience"]
+Tab = Literal["executive", "sentiment", "competition", "crisis", "audience", "press"]
 
 
 # --- CSV ------------------------------------------------------------------------------------
@@ -88,6 +88,20 @@ def _sections(tab: str, data: Any) -> list[tuple[str, list[str], list[list[Any]]
             ("Emerging topics", ["day", "topic", "mentions", "expected"],
              [[e.day.isoformat(), e.topic, e.count, e.expected] for e in data.emerging]),
         ]
+    if tab == "press":
+        return [
+            ("Summary", ["web_articles", "social_posts"], [[data.articles, data.posts]]),
+            ("Sources", ["source", "channel", "items"],
+             [[x.label, x.channel, x.count] for x in data.sources]),
+            ("Articles and posts", ["published_at", "type", "channel", "source", "title", "url",
+                                    "sentiment", "engagement"],
+             [[(m.published_at or m.collected_at).isoformat(),
+               "post" if m.platform else "article", m.platform or "web",
+               m.publisher or m.domain, m.title or m.original_text[:120], m.url,
+               (m.analysis or {}).get("sentiment") if m.analysed else "",
+               sum((m.engagement or {}).values()) if m.engagement else ""]
+              for m in data.page.items]),
+        ]
     return [
         ("Topics", ["topic", "mentions", "positive", "negative", "nss"],
          [[c.topic, c.volume, c.positive, c.negative, c.nss] for c in data.topics]),
@@ -115,7 +129,8 @@ def _cell(v: Any) -> Any:
 
 
 TABS = {"executive": ex.executive, "sentiment": ex.sentiment_tab,
-        "competition": ex.competition_tab, "crisis": ex.crisis_tab, "audience": ex.audience_tab}
+        "competition": ex.competition_tab, "crisis": ex.crisis_tab, "audience": ex.audience_tab,
+        "press": lambda **kw: ex.press_review(**kw, sort="recent", limit=200, offset=0)}
 
 
 @router.get("/export.csv")

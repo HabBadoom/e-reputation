@@ -128,7 +128,7 @@ export function DrilldownDrawer({ filters, point, title, onChange, onClose }: {
   );
 }
 
-function MentionRow({ m }: { m: Mention }) {
+export function MentionRow({ m }: { m: Mention }) {
   const { t, fmtDate, locale } = useI18n();
   const label = useOptionLabel();
   const qc = useQueryClient();

@@ -13,7 +13,7 @@ export const ZONES = ["dz", "unknown", "foreign"] as const;
 export type ContentKey = (typeof CONTENTS)[number];
 export const PERIODS = ["24h", "7d", "30d", "90d"] as const;
 export type PeriodKey = (typeof PERIODS)[number];
-export const TABS = ["executive", "sentiment", "competition", "crisis", "audience"] as const;
+export const TABS = ["executive", "sentiment", "competition", "crisis", "audience", "press"] as const;
 export type TabKey = (typeof TABS)[number];
 
 export type Reason = "sample_too_small" | "choose_brand" | "not_collected_yet";
@@ -61,6 +61,11 @@ export interface Executive {
 }
 
 export interface DrilldownPage { total: number; limit: number; offset: number; items: Mention[] }
+/** Tab "Revue de presse": web articles and social posts (never comments). */
+export interface PressReview {
+  articles: number; posts: number; sentiment: Record<string, number>;
+  sources: { label: string; channel: string; count: number }[]; page: DrilldownPage;
+}
 
 export interface ChannelSentiment { channel: string; positive: number; neutral: number; negative: number; other: number }
 export interface SentimentBucket { t: string; positive: number; neutral: number; negative: number }

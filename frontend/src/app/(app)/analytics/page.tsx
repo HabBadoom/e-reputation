@@ -10,6 +10,7 @@ import { CrisisTab } from "@/components/analytics/CrisisTab";
 import { DrilldownDrawer } from "@/components/analytics/DrilldownDrawer";
 import { ExecutiveTab } from "@/components/analytics/ExecutiveTab";
 import { FilterBar } from "@/components/analytics/FilterBar";
+import { PressTab } from "@/components/analytics/PressTab";
 import { SentimentTab } from "@/components/analytics/SentimentTab";
 import { ShareBar } from "@/components/analytics/ShareBar";
 import { useI18n } from "@/components/providers";
@@ -69,6 +70,7 @@ function Analytics() {
           : filters.tab === "sentiment" ? <SentimentTab filters={filters} onDrill={onDrill} />
           : filters.tab === "competition" ? <CompetitionTab filters={filters} onDrill={onDrill} />
           : filters.tab === "crisis" ? <CrisisTab filters={filters} onDrill={onDrill} />
+          : filters.tab === "press" ? <PressTab filters={filters} onDrill={onDrill} />
           : <AudienceTab filters={filters} onDrill={onDrill} />}
       </div>
 
