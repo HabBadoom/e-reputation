@@ -3,6 +3,17 @@
 Code: `backend/app/brand_assistant/` (migration 0033). Prepares a brand's catalog for the client
 to review; **nothing is monitored before the organization's administrator approves it.**
 
+## Screens
+
+- `/brands/assistant` (button "Assistant IA" on the brands page; "Compléter avec l'assistant IA"
+  on a brand's page passes `?brand=<id>`): start a proposal, list proposals and their status.
+- `/brands/assistant/<id>`: waits while the draft is prepared (polls every 3 s), then shows the
+  company's spellings, brands and products, competitors (each with a tick box, editable name,
+  sector picker, spellings, confidence, "to verify" flag and source links), context and
+  exclusion words, and the sources consulted. A sticky bar shows what approval will use from
+  the plan (tracked names, competitors per sector) and the actions: save, submit; for owners and
+  administrators of a submitted draft, approve (with an optional note) or reject with a note.
+
 ## Flow
 
 1. `POST /api/v1/brand-assistant/drafts` `{name, own_brands[], brand_id?}` (permission

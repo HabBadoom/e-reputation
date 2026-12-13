@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { KeywordsCard, NamedListCard, SectorsCard } from "@/components/catalog";
@@ -110,11 +111,18 @@ export default function BrandDetail() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{b.name}</h1>
+        <div className="flex flex-wrap gap-2">
+        {canWrite && (
+          <Link href={`/brands/assistant?brand=${b.id}`} className="inline-flex items-center rounded border border-brand px-3.5 py-2 text-sm font-medium text-brand hover:bg-brand-tint">
+            ✦ {t("brands.assistantComplete")}
+          </Link>
+        )}
         {canDelete && (
           <Button variant="danger" onClick={() => confirm(t("common.confirmDelete")) && del.mutate()}>
             {t("common.delete")}
           </Button>
         )}
+        </div>
       </div>
       <ErrorBanner error={del.error} />
 

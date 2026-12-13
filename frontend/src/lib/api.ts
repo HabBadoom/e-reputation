@@ -464,3 +464,21 @@ export interface SocialOverview {
   usage: { metric: SocialMetric; used: number; limit: number | null }[];
   providers: { key: "apify" | "youtube"; configured: boolean; review_status: string; allowed: boolean; note: string }[];
 }
+
+// Brand assistant (backend app/brand_assistant, docs/brand-assistant.md)
+export type DraftStatus = "generating" | "ready" | "failed" | "submitted" | "approved" | "rejected";
+export interface DraftSpelling { alias: string; script: "latin" | "arabic" | "arabizi"; kind: "transliteration" | "misspelling" | "abbreviation" | "alias" }
+export interface DraftItem {
+  name: string; sector_id: string | null; aliases: DraftSpelling[]; confidence: "high" | "medium" | "low";
+  sources: string[]; verify: boolean; selected: boolean;
+}
+export interface DraftWord { word: string; reason: string; selected: boolean }
+export interface DraftProposal {
+  parent: { name: string; aliases: DraftSpelling[] }; sectors: string[];
+  products: DraftItem[]; competitors: DraftItem[]; context: DraftWord[]; exclude: DraftWord[];
+}
+export interface CatalogDraft {
+  id: string; brand_id: string | null; name: string; own_brands: string[]; status: DraftStatus;
+  proposal: DraftProposal | null; evidence: { n: number; title: string; url: string; snippet: string }[];
+  error: string | null; review_note: string; created_at: string; submitted_at: string | null; reviewed_at: string | null;
+}

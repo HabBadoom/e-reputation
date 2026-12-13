@@ -78,7 +78,14 @@ export default function BrandsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t("brands.title")}</h1>
-        {canWrite && !creating && <Button onClick={() => setCreating(true)}>{t("brands.new")}</Button>}
+        {canWrite && !creating && (
+          <div className="flex flex-wrap gap-2">
+            <Link href="/brands/assistant" className="inline-flex items-center rounded border border-brand px-3.5 py-2 text-sm font-medium text-brand hover:bg-brand-tint">
+              ✦ {t("brands.assistant")}
+            </Link>
+            <Button onClick={() => setCreating(true)}>{t("brands.new")}</Button>
+          </div>
+        )}
       </div>
       {creating && <NewBrand onDone={() => setCreating(false)} />}
       <input className="field max-w-sm" type="search" dir="auto" placeholder={t("common.search")}

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0 — Brand assistant screens (A3) (2026-12-13)
+
+### Added
+- **Brand assistant screens**: "Assistant IA" on the brands page and "Compléter avec l'assistant IA" on a brand's page; a review screen where the client ticks, corrects names, sectors (searchable picker) and spellings, adds items and words, sees the sources and what approval will use from the plan, saves and submits; owners and administrators approve (catalog created) or reject with a note.
+
 ## 0.23.1 — Sector search (2026-12-13)
 
 ### Changed
