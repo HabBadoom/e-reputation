@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.1 — Sector search (2026-12-13)
+
+### Changed
+- Choosing a sector: type the first letters (French, English or Arabic, accents and Arabic letter variants ignored; a group name finds its sectors) or browse the whole grouped list. Keyboard: ↑ ↓, Enter, Escape.
+
 ## 0.23.0 — Brand assistant, server side (A2) (2026-12-13)
 
 ### Added

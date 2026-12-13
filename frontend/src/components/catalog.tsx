@@ -1,8 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type KeyboardEvent, useId, useMemo, useState } from "react";
 import { api, sectorLabel, type BillingOverview, type CatalogGroup, type Competitor, type Keyword, type Product, type Sector } from "@/lib/api";
+import { filterSectors } from "@/lib/sectors";
 import { useCan } from "@/lib/session";
 import { splitList } from "@/lib/format";
 import { useI18n } from "./providers";
@@ -38,6 +39,71 @@ export function useSectorCatalog() {
                     queryFn: () => api.get<CatalogGroup[]>("/sector-catalog") });
 }
 
+/** Type the first letters of a sector (in French, English or Arabic) or browse the whole list,
+ * grouped. Keyboard: ↑ ↓ to move, Enter to choose, Escape to close. */
+export function SectorPicker({ groups, hide, value, onChange, labelledBy }: {
+  groups: CatalogGroup[]; hide: Set<string>; value: string; onChange: (id: string) => void;
+  labelledBy?: string;
+}) {
+  const { t, locale } = useI18n();
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const results = useMemo(() => filterSectors(groups, query, hide), [groups, query, hide]);
+  const flat = results.flatMap((r) => r.sectors);
+  const chosen = groups.flatMap((g) => g.sectors).find((x) => x.id === value);
+  const choose = (id: string) => {
+    onChange(id);
+    setQuery("");
+    setOpen(false);
+  };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, flat.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+    else if (e.key === "Enter" && open && flat[active]) { e.preventDefault(); choose(flat[active].id); }
+    else if (e.key === "Escape") setOpen(false);
+  };
+  let i = -1;
+  return (
+    <div className="relative">
+      <input className="field" role="combobox" aria-expanded={open} aria-controls={listId}
+             aria-labelledby={labelledBy} aria-autocomplete="list" dir="auto" autoComplete="off"
+             placeholder={t("catalog.sectorSearch")}
+             value={open || !chosen ? query : sectorLabel(chosen, locale)}
+             onFocus={() => { setOpen(true); setActive(0); }}
+             onBlur={() => setTimeout(() => setOpen(false), 150)}
+             onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); if (value) onChange(""); }}
+             onKeyDown={onKey} />
+      {open && (
+        <ul id={listId} role="listbox"
+            className="absolute z-20 mt-1 max-h-80 w-full overflow-auto rounded border border-line bg-paper-raised py-1 shadow-lg">
+          {flat.length === 0 && <li className="px-3 py-2 text-sm text-ink-mute">{t("catalog.sectorNoMatch")}</li>}
+          {results.map(({ group, sectors }) => (
+            <li key={group.id} role="presentation">
+              <p className="px-3 pt-2 text-xs font-medium uppercase tracking-wide text-ink-soft" dir="auto">{sectorLabel(group, locale)}</p>
+              <ul role="group">
+                {sectors.map((x) => {
+                  i += 1;
+                  const idx = i;
+                  return (
+                    <li key={x.id} role="option" aria-selected={idx === active} dir="auto"
+                        className={`cursor-pointer px-3 py-1.5 text-sm ${idx === active ? "bg-brand-tint text-brand-strong" : "hover:bg-paper"}`}
+                        onMouseEnter={() => setActive(idx)}
+                        onMouseDown={(e) => { e.preventDefault(); choose(x.id); }}>
+                      {sectorLabel(x, locale)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Lines of business of the brand, picked from the operator's reference list so names are the
  * same for everyone (no "Huile" / "huiles" duplicates). */
 export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: boolean }) {
@@ -55,7 +121,7 @@ export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: 
     mutationFn: (id: string) => api.del(`/brands/${brandId}/sectors/${id}`),
     onSuccess: refresh,
   });
-  const taken = new Set((list.data ?? []).map((s) => s.catalog_id));
+  const taken = new Set((list.data ?? []).flatMap((s) => (s.catalog_id ? [s.catalog_id] : [])));
   return (
     <Card title={t("catalog.sectors")}>
       <p className="mb-3 text-xs text-ink-mute">{t("catalog.sectorsHelp")}</p>
@@ -75,18 +141,11 @@ export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: 
       </ul>
       {canWrite && (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (pick) add.mutate(); }}>
-          <label className="min-w-64 flex-1"><span className="label">{t("catalog.sectorPick")}</span>
-            <select className="field" required value={pick} onChange={(e) => setPick(e.target.value)}>
-              <option value="">—</option>
-              {ref.data?.map((g) => (
-                <optgroup key={g.id} label={sectorLabel(g, locale)}>
-                  {g.sectors.filter((x) => !taken.has(x.id)).map((x) => (
-                    <option key={x.id} value={x.id}>{sectorLabel(x, locale)}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+          <div className="min-w-64 flex-1">
+            <span className="label" id={`sector-pick-${brandId}`}>{t("catalog.sectorPick")}</span>
+            <SectorPicker groups={ref.data ?? []} hide={taken} value={pick} onChange={setPick}
+                          labelledBy={`sector-pick-${brandId}`} />
+          </div>
           <Button type="submit" disabled={add.isPending || !pick}>{t("common.add")}</Button>
         </form>
       )}
