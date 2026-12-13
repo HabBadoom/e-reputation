@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.2 — Web search errors named (2026-12-13)
+
+### Fixed
+- Serper's HTTP 400 answers are read: "Not enough credits" now stops the run as `quota_exhausted` (instead of a silent `http_error` on every query), and other 400s carry Serper's message. The brand assistant shows "Recherche web indisponible (quota_exhausted)". `scripts/assistant-status.sh` makes one test query and prints Serper's answer.
+
 ## 0.25.1 — Brand assistant: monitoring starts at approval (A4) (2026-12-13)
 
 ### Added

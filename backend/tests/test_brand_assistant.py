@@ -180,3 +180,25 @@ def test_only_admins_approve_and_limits_hold(make_user, ai, custom_plan):
     assert r.status_code == 402
     usage = owner.get("/api/v1/billing").json()["usage_month"]
     assert usage.get("ai_calls", 0) == 0
+
+
+def test_serper_out_of_credits_is_named(monkeypatch):
+    import httpx
+    from pydantic import SecretStr as _S
+
+    from app.connectors import serper as serper_mod
+    from app.connectors.base import ConnectorError
+    from app.connectors.serper import SerperConnector
+
+    def handler(request):
+        return httpx.Response(400, json={"message": "Not enough credits", "statusCode": 400})
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(serper_mod, "serper_client", lambda: client)
+    monkeypatch.setattr(get_settings(), "serper_api_key", _S("serper-key"))
+    with pytest.raises(ConnectorError) as e:
+        SerperConnector().search("Ifri", hl="fr")
+    assert e.value.reason == "quota_exhausted" and e.value.fatal
+    # The assistant says so instead of looking empty.
+    from app.brand_assistant.service import search_evidence
+    evidence, status = search_evidence("Ifri", [])
+    assert evidence == [] and status["state"] == "quota_exhausted"

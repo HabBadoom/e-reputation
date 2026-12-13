@@ -70,7 +70,14 @@ class SerperConnector(Connector):
         if r.status_code == 429:
             raise ConnectorError("rate_limited", "Serper quota or rate limit reached", fatal=True)
         if r.status_code >= 400:
-            raise ConnectorError("http_error", f"Serper returned {r.status_code}")
+            # Serper answers 400 with a JSON message, e.g. {"message": "Not enough credits"}.
+            try:
+                message = str(r.json().get("message") or "")[:200]
+            except ValueError:
+                message = r.text[:200]
+            if "credit" in message.lower():
+                raise ConnectorError("quota_exhausted", f"Serper: {message}", fatal=True)
+            raise ConnectorError("http_error", f"Serper returned {r.status_code}: {message}")
         try:
             data = r.json()
         except ValueError as e:

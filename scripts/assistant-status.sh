@@ -19,5 +19,12 @@ SELECT metric, sum(quantity) AS total, max(occurred_at) AS dernier
   FROM usage_events WHERE metric IN ('search_queries', 'assistant_calls')
    AND occurred_at > now() - interval '7 days' GROUP BY 1;
 SQL
+echo "--- Test direct de la recherche web (une requete) ---"
+KEY=$(grep '^REPINTEL_SERPER_API_KEY=' .env.production | cut -d= -f2- | tr -d '"')
+if [ -n "$KEY" ]; then
+  curl -s -o /tmp/serper-test.json -w "HTTP %{http_code}\n" -X POST https://google.serper.dev/search \
+    -H "X-API-KEY: $KEY" -H "Content-Type: application/json" -d '{"q":"Cevital","gl":"dz","num":1}' || true
+  head -c 300 /tmp/serper-test.json; echo; rm -f /tmp/serper-test.json
+fi
 echo "--- Dernieres erreurs de recherche (worker) ---"
 $C logs --since 48h worker 2>/dev/null | grep -E "search_failed|serper|brand_assistant" | tail -n 15 || true
