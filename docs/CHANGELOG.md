@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.0 — Brand assistant, server side (A2) (2026-12-13)
+
+### Added
+- **Brand assistant API** (`docs/brand-assistant.md`, migration 0033): from a company name and the brand names the client types, a web search and the AI prepare a draft catalog — brands by sector (from the reference list), spellings in French, Arabic, Arabizi and common misspellings, competitors by sector, context and exclusion words — each with sources and a confidence; unsourced items are flagged "to verify". The client edits and submits; an owner or administrator approves (the catalog is created, all plan limits checked, all or nothing) or rejects with a note.
+- Permission `catalog:approve` (owner, admin); plan limit `max_brand_assistant_runs_per_day`, separate from the monthly AI calls; usage metric `assistant_calls`.
+
 ## 0.22.1 — Sectors from a reference list (2026-12-13)
 
 ### Changed

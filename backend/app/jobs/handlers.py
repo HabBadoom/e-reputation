@@ -174,6 +174,28 @@ def ai_task(db: Session, job: Job) -> None:
         return
 
 
+@handler("catalog.assist")
+def catalog_assist(db: Session, job: Job) -> None:
+    """Brand assistant: search and AI for a catalog draft (docs/brand-assistant.md)."""
+    import uuid
+    from datetime import UTC, datetime
+
+    from app.brand_assistant.service import generate
+    from app.db.models import CatalogDraft
+    try:
+        d = db.get(CatalogDraft, uuid.UUID(job.payload["draft_id"]))
+    except (KeyError, ValueError, TypeError) as e:
+        raise PermanentJobError("catalog.assist needs draft_id") from e
+    if d is None or d.status != "generating":
+        return
+    try:
+        generate(db, d)
+    except Exception:
+        d.status, d.error = "failed", "unexpected_error"
+        log.exception("brand_assistant_failed")
+    d.updated_at = datetime.now(UTC)
+
+
 @handler("relevance.assess")
 def relevance_assess(db: Session, job: Job) -> None:
     """Re-check a brand's mentions (after a catalog change, or once after migration 0028)."""

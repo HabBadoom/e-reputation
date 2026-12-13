@@ -304,7 +304,7 @@ export default function TenantAdminPage() {
   if (!q.data) return <Spinner />;
   const d = q.data;
   const acct = d.billing_account;
-  const usageKeys = ["mentions_collected", "search_queries", "ai_calls", "ai_tokens", "reports_generated", "browser_missions", "agent_tasks", "emails_sent"];
+  const usageKeys = ["mentions_collected", "search_queries", "ai_calls", "ai_tokens", "reports_generated", "browser_missions", "agent_tasks", "emails_sent", "assistant_calls"];
   return (
     <div className="space-y-6">
       <div>

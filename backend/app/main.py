@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.brand_assistant.router import router as brand_assistant_router
 from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, request_id_var, tenant_id_var
@@ -155,7 +156,8 @@ def create_app() -> FastAPI:
               reports_router,
               browser_router,
               ai_router, billing_router, admin_router, social_router, autonomy_router,
-              autonomy_admin_router, onboarding_router, sector_catalog_router):
+              autonomy_admin_router, onboarding_router, sector_catalog_router,
+              brand_assistant_router):
         v1.include_router(r)
     if s.scanner_enabled:
         v1.include_router(scanner_router)

@@ -298,6 +298,29 @@ class Sector(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class CatalogDraft(Base):
+    """Brand assistant (0033): a catalog prepared by the AI, reviewed by the client, approved by
+    the organization's administrator. Nothing is monitored before approval."""
+    __tablename__ = "catalog_drafts"
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    brand_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str] = mapped_column(String(200))
+    own_brands: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    status: Mapped[str] = mapped_column(String(20), default="generating")
+    proposal: Mapped[dict] = mapped_column(JSONB, default=dict)
+    evidence: Mapped[list] = mapped_column(JSONB, default=list)
+    error: Mapped[str | None] = mapped_column(String(200))
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    submitted_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _created()
+
+
 class Product(Base):
     __tablename__ = "products"
     __table_args__ = (_brand_fk(),)

@@ -13,6 +13,7 @@ from app.core.errors import AppError
 from app.db.models import (
     Brand,
     BrandKeyword,
+    CatalogDraft,
     Competitor,
     Invitation,
     Membership,
@@ -32,7 +33,8 @@ KEYS = ("max_brands", "max_monitoring_projects", "max_members", "min_frequency_m
         "max_facebook_comments_per_month", "max_tiktok_results_per_month",
         "max_reddit_results_per_month", "max_linkedin_results_per_month",
         "max_youtube_results_per_month", "max_instagram_posts_per_month",
-        "max_instagram_comments_per_month", "max_tracked_names", "max_competitors_per_sector")
+        "max_instagram_comments_per_month", "max_tracked_names", "max_competitors_per_sector",
+        "max_brand_assistant_runs_per_day")
 # Monthly entitlements and the usage metric they cap.
 MONTHLY = {"max_mentions_per_month": "mentions_collected", "max_ai_calls_per_month": "ai_calls",
            "max_reports_per_month": "reports_generated",
@@ -120,6 +122,10 @@ def usage(db: Session, tenant_id: uuid.UUID) -> dict[str, int]:
         # What a plan sells: each brand and product is searched for on its own.
         "max_tracked_names": count(Brand, Brand.tenant_id == tenant_id)
         + count(Product, Product.tenant_id == tenant_id),
+        # Its own quota (not the monthly AI calls): drafts started in the last 24 hours.
+        "max_brand_assistant_runs_per_day": count(
+            CatalogDraft, CatalogDraft.tenant_id == tenant_id,
+            CatalogDraft.created_at > func.now() - text("interval '1 day'")),
         **{k: int(db.scalar(text("SELECT usage_this_month(:m)"), {"m": m}) or 0)
            for k, m in MONTHLY.items()},
     }
