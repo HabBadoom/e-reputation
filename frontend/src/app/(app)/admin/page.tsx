@@ -17,6 +17,7 @@ const ENTITLEMENTS = [
   "max_facebook_posts_per_month", "max_facebook_comments_per_month", "max_tiktok_results_per_month",
   "max_reddit_results_per_month", "max_linkedin_results_per_month", "max_youtube_results_per_month",
   "max_instagram_posts_per_month", "max_instagram_comments_per_month",
+  "max_tracked_names", "max_competitors_per_sector",
 ] as const;
 type Tab = "orgs" | "social" | "plans" | "connectors" | "scanner";
 

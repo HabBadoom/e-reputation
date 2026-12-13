@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0 — Catalog: sectors and plan limits (A1) (2026-12-13)
+
+### Added
+- **Sectors** for each brand (Huile, Margarine, Sucre…): products and competitors are grouped by sector on the brand page; a competitor without a sector competes in all of them (migration 0031, `docs/catalog.md`).
+- Plan limits **tracked names** (brands + products) and **competitors per sector**, with starting values per plan, editable in the operator console. The brand page shows "Noms suivis : X / Y".
+- Analytics: **Sector** filter (once a brand is chosen) to compare a sector's products with its competitors.
+
 ## 0.21.4 — Analytics: cleaner word cloud and themes (2026-12-11)
 
 ### Fixed

@@ -12,7 +12,8 @@ describe("page filters in the URL", () => {
   it("round-trips every filter", () => {
     const f: PageFilters = {
       tab: "sentiment", period: "custom", start: "2026-11-01", end: "2026-11-30", compare: false,
-      brand: "b1", channels: ["facebook", "web"], sentiments: ["negative"], languages: ["ar-DZ"],
+      brand: "b1", sector: "5d6e7f80-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+      channels: ["facebook", "web"], sentiments: ["negative"], languages: ["ar-DZ"],
       contents: ["comment"], zones: ["dz", "unknown"], tags: ["0b0c5f2e-6a41-4c7e-9a1b-2f3c4d5e6f70"],
     };
     expect(parseFilters(sp(toSearch(f)))).toEqual(f);
@@ -26,6 +27,8 @@ describe("page filters in the URL", () => {
     expect(f.sentiments).toEqual([]);
     expect(parseFilters(sp("tag=not-a-uuid")).tags).toEqual([]);
     expect(parseFilters(sp("zone=dz&zone=mars")).zones).toEqual(["dz"]);
+    // A sector only goes with its brand.
+    expect(parseFilters(sp("sector=5d6e7f80-1a2b-4c3d-8e9f-0a1b2c3d4e5f")).sector).toBeNull();
     expect(parseFilters(sp("period=custom&start=2026-12-05&end=2026-12-01")).period).toBe("30d");
     expect(parseFilters(sp("period=custom&start=2026-12-01")).period).toBe("30d");
   });

@@ -2,11 +2,13 @@
 
 // Sticky filter bar: period (presets or custom days), N-1 comparison, brand, multi-selects,
 // active filter chips and reset. The state is the URL (see lib/analytics/filters).
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { BrandSelect } from "@/components/intel";
 import { useI18n } from "@/components/providers";
 import { activeCount, LIST_OPTIONS, resetFilters, type ListKey, type PageFilters } from "@/lib/analytics/filters";
 import { PERIODS } from "@/lib/analytics/types";
+import { api, type Sector } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 import { useTags } from "./DrilldownDrawer";
 import { useOptionLabel } from "./labels";
@@ -23,6 +25,8 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
   const today = new Date().toISOString().slice(0, 10);
   const lists: ListKey[] = ["channels", "sentiments", "languages", "contents", "zones"];
   const tags = useTags();
+  const sectors = useQuery({ queryKey: ["brand", value.brand, "sectors"], enabled: !!value.brand,
+                            queryFn: () => api.get<Sector[]>(`/brands/${value.brand}/sectors`) });
   const tagName = (id: string) => tags.data?.find((x) => x.id === id)?.name ?? "…";
 
   return (
@@ -52,7 +56,14 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
           <input type="checkbox" checked={value.compare} onChange={(e) => set({ compare: e.target.checked })} />
           {t("an.compare")}
         </label>
-        <div className="w-44"><BrandSelect value={value.brand ?? ""} onChange={(v) => set({ brand: v || null })} /></div>
+        <div className="w-44"><BrandSelect value={value.brand ?? ""} onChange={(v) => set({ brand: v || null, sector: null })} /></div>
+        {value.brand && (sectors.data?.length ?? 0) > 0 && (
+          <select className="field w-40" aria-label={t("an.f.sector")} value={value.sector ?? ""}
+                  onChange={(e) => set({ sector: e.target.value || null })}>
+            <option value="">{t("an.f.allSectors")}</option>
+            {sectors.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        )}
         {lists.map((k) => (
           <MultiSelect key={k} title={t(`an.f.${k}` as MessageKey)} options={LIST_OPTIONS[k]} selected={value[k]}
                        render={(o) => label(k, o)} onChange={(sel) => setList(k, sel)} />

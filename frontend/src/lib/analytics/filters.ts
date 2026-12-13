@@ -9,6 +9,7 @@ export interface PageFilters {
   end: string | null;          // YYYY-MM-DD, inclusive
   compare: boolean;            // show N-1
   brand: string | null;
+  sector: string | null;       // a sector of the chosen brand (its products and competitors)
   channels: string[];
   sentiments: string[];
   languages: string[];
@@ -30,7 +31,7 @@ const LIST_PARAM: Record<ListKey, string> = {
 };
 
 export const DEFAULTS: PageFilters = {
-  tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null,
+  tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null, sector: null,
   channels: [], sentiments: [], languages: [], contents: [], zones: [], tags: [],
 };
 
@@ -56,6 +57,7 @@ export function parseFilters(sp: ParamsLike): PageFilters {
     end: custom ? end : null,
     compare: sp.get("compare") !== "0",
     brand: sp.get("brand") || null,
+    sector: sp.get("brand") && UUID.test(sp.get("sector") ?? "") ? sp.get("sector") : null,
     channels: list("channels"), sentiments: list("sentiments"), languages: list("languages"), contents: list("contents"),
     zones: list("zones"),
     tags: Array.from(new Set(sp.getAll("tag").filter((v) => UUID.test(v)))).slice(0, 20),
@@ -71,6 +73,7 @@ export function toSearch(f: PageFilters): string {
   } else if (f.period !== DEFAULTS.period) p.set("period", f.period);
   if (!f.compare) p.set("compare", "0");
   if (f.brand) p.set("brand", f.brand);
+  if (f.brand && f.sector) p.set("sector", f.sector);
   for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
   for (const v of f.tags) p.append("tag", v);
   return p.toString();
@@ -94,13 +97,14 @@ export function toApiQuery(f: PageFilters): URLSearchParams {
     p.set("period", f.period === "custom" ? DEFAULTS.period : f.period);
   }
   if (f.brand) p.set("brand_id", f.brand);
+  if (f.brand && f.sector) p.set("sector", f.sector);
   for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
   for (const v of f.tags) p.append("tag", v);
   return p;
 }
 
 export function activeCount(f: PageFilters): number {
-  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + f.zones.length + f.tags.length + (f.brand ? 1 : 0);
+  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + f.zones.length + f.tags.length + (f.brand ? 1 : 0) + (f.sector ? 1 : 0);
 }
 
 export function resetFilters(f: PageFilters): PageFilters {

@@ -169,6 +169,7 @@ def create_brand(body: BrandIn, request: Request,
                  db: Session = Depends(get_db)) -> BrandOut:
     ensure_active(db, ctx.tenant_id)
     ensure_capacity(db, ctx.tenant_id, "max_brands")
+    ensure_capacity(db, ctx.tenant_id, "max_tracked_names")
     b = Brand(tenant_id=ctx.tenant_id, name=body.name, description=body.description,
               website=str(body.website) if body.website else None, country=body.country,
               primary_language=body.primary_language, created_by=ctx.user_id)

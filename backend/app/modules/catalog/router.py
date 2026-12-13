@@ -6,14 +6,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import AfterValidator, BaseModel, Field, HttpUrl
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
 from app.collection.relevance import reassess_later
 from app.core.errors import Conflict, NotFound
-from app.db.models import Brand, BrandKeyword, Competitor, Product
+from app.db.models import Brand, BrandKeyword, Competitor, Product, Sector
 from app.db.session import get_db
 from app.modules.audit.service import record
 from app.modules.billing.entitlements import ensure_capacity
@@ -44,11 +44,23 @@ Name = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(_clean
 Aliases = Annotated[list[str], Field(max_length=50), AfterValidator(_clean_aliases)]
 
 
+class SectorIn(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=100), AfterValidator(_clean)]
+
+
+class SectorOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    products: int
+    competitors: int
+
+
 class ProductIn(BaseModel):
     name: Name
     category: str = Field(default="", max_length=100)
     description: str = Field(default="", max_length=5000)
     aliases: Aliases = Field(default_factory=list)
+    sector_id: uuid.UUID | None = None
 
 
 class ProductPatch(BaseModel):
@@ -56,6 +68,7 @@ class ProductPatch(BaseModel):
     category: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=5000)
     aliases: Aliases | None = None
+    sector_id: uuid.UUID | None = None
 
 
 class ProductOut(BaseModel):
@@ -64,6 +77,7 @@ class ProductOut(BaseModel):
     category: str
     description: str
     aliases: list[str]
+    sector_id: uuid.UUID | None
     created_at: datetime
 
 
@@ -72,6 +86,7 @@ class CompetitorIn(BaseModel):
     website: HttpUrl | None = None
     aliases: Aliases = Field(default_factory=list)
     notes: str = Field(default="", max_length=5000)
+    sector_id: uuid.UUID | None = None          # None: a competitor of the whole brand
 
 
 class CompetitorPatch(BaseModel):
@@ -79,6 +94,7 @@ class CompetitorPatch(BaseModel):
     website: HttpUrl | None = None
     aliases: Aliases | None = None
     notes: str | None = Field(default=None, max_length=5000)
+    sector_id: uuid.UUID | None = None
 
 
 class CompetitorOut(BaseModel):
@@ -87,6 +103,7 @@ class CompetitorOut(BaseModel):
     website: str | None
     aliases: list[str]
     notes: str
+    sector_id: uuid.UUID | None
     created_at: datetime
 
 
@@ -137,17 +154,85 @@ def _audit(db: Session, ctx: AuthContext, request: Request, action: str, brand: 
 
 def _product_out(p: Product) -> ProductOut:
     return ProductOut(id=p.id, name=p.name, category=p.category, description=p.description,
-                      aliases=list(p.aliases or []), created_at=p.created_at)
+                      aliases=list(p.aliases or []), sector_id=p.sector_id,
+                      created_at=p.created_at)
 
 
 def _competitor_out(c: Competitor) -> CompetitorOut:
     return CompetitorOut(id=c.id, name=c.name, website=c.website, aliases=list(c.aliases or []),
-                         notes=c.notes, created_at=c.created_at)
+                         notes=c.notes, sector_id=c.sector_id, created_at=c.created_at)
+
+
+def _sector(db: Session, brand: Brand, sector_id: uuid.UUID | None) -> uuid.UUID | None:
+    """The sector must belong to this brand."""
+    if sector_id is None:
+        return None
+    s = db.get(Sector, sector_id)
+    if s is None or s.brand_id != brand.id:
+        raise NotFound("Sector not found")
+    return s.id
 
 
 def _keyword_out(k: BrandKeyword) -> KeywordOut:
     return KeywordOut(id=k.id, expression=k.expression, kind=k.kind, language=k.language,
                       created_at=k.created_at)
+
+
+# ---------------------------------------------------------------- sectors
+@router.get("/sectors", response_model=list[SectorOut])
+def list_sectors(brand_id: uuid.UUID, ctx: AuthContext = Depends(require("brands:read")),
+                 db: Session = Depends(get_db)) -> list[SectorOut]:
+    b = _brand(db, ctx, brand_id)
+    products = dict(db.execute(select(Product.sector_id, func.count()).where(
+        Product.brand_id == b.id).group_by(Product.sector_id)).all())
+    competitors = dict(db.execute(select(Competitor.sector_id, func.count()).where(
+        Competitor.brand_id == b.id).group_by(Competitor.sector_id)).all())
+    return [SectorOut(id=s.id, name=s.name, products=products.get(s.id, 0),
+                      competitors=competitors.get(s.id, 0))
+            for s in db.scalars(select(Sector).where(Sector.brand_id == b.id)
+                                .order_by(Sector.name))]
+
+
+@router.post("/sectors", response_model=SectorOut, status_code=201)
+def create_sector(brand_id: uuid.UUID, body: SectorIn, request: Request,
+                  ctx: AuthContext = Depends(require("brands:write")),
+                  db: Session = Depends(get_db)) -> SectorOut:
+    b = _brand(db, ctx, brand_id)
+    s = Sector(tenant_id=ctx.tenant_id, brand_id=b.id, name=body.name)
+    db.add(s)
+    _flush(db, "A sector with this name")
+    _audit(db, ctx, request, "sector.created", b, name=s.name)
+    db.commit()
+    return SectorOut(id=s.id, name=s.name, products=0, competitors=0)
+
+
+@router.patch("/sectors/{sector_id}", response_model=SectorOut)
+def rename_sector(brand_id: uuid.UUID, sector_id: uuid.UUID, body: SectorIn, request: Request,
+                  ctx: AuthContext = Depends(require("brands:write")),
+                  db: Session = Depends(get_db)) -> SectorOut:
+    b = _brand(db, ctx, brand_id)
+    s = _child(db, Sector, b, sector_id, "Sector")
+    s.name = body.name
+    _flush(db, "A sector with this name")
+    _audit(db, ctx, request, "sector.renamed", b, name=s.name)
+    db.commit()
+    count = lambda m: db.scalar(select(func.count()).select_from(m).where(  # noqa: E731
+        m.sector_id == s.id)) or 0
+    return SectorOut(id=s.id, name=s.name, products=count(Product),
+                     competitors=count(Competitor))
+
+
+@router.delete("/sectors/{sector_id}", status_code=204)
+def delete_sector(brand_id: uuid.UUID, sector_id: uuid.UUID, request: Request,
+                  ctx: AuthContext = Depends(require("brands:write")),
+                  db: Session = Depends(get_db)) -> Response:
+    """Its products and competitors stay, without a sector."""
+    b = _brand(db, ctx, brand_id)
+    s = _child(db, Sector, b, sector_id, "Sector")
+    db.delete(s)
+    _audit(db, ctx, request, "sector.deleted", b, name=s.name)
+    db.commit()
+    return Response(status_code=204)
 
 
 # ---------------------------------------------------------------- products
@@ -164,6 +249,8 @@ def create_product(brand_id: uuid.UUID, body: ProductIn, request: Request,
                    ctx: AuthContext = Depends(require("brands:write")),
                    db: Session = Depends(get_db)) -> ProductOut:
     b = _brand(db, ctx, brand_id)
+    ensure_capacity(db, ctx.tenant_id, "max_tracked_names")
+    _sector(db, b, body.sector_id)
     p = Product(tenant_id=ctx.tenant_id, brand_id=b.id, **body.model_dump())
     db.add(p)
     _flush(db, "A product with this name")
@@ -180,6 +267,8 @@ def update_product(brand_id: uuid.UUID, product_id: uuid.UUID, body: ProductPatc
     b = _brand(db, ctx, brand_id)
     p = _child(db, Product, b, product_id, "Product")
     changes = body.model_dump(exclude_unset=True)
+    if "sector_id" in changes:
+        _sector(db, b, changes["sector_id"])
     for k, v in changes.items():
         setattr(p, k, v)
     p.updated_at = datetime.now(UTC)
@@ -218,6 +307,9 @@ def create_competitor(brand_id: uuid.UUID, body: CompetitorIn, request: Request,
                       db: Session = Depends(get_db)) -> CompetitorOut:
     b = _brand(db, ctx, brand_id)
     ensure_capacity(db, ctx.tenant_id, "max_competitors_per_brand", brand_id=b.id)
+    sector = _sector(db, b, body.sector_id)
+    ensure_capacity(db, ctx.tenant_id, "max_competitors_per_sector", brand_id=b.id,
+                    sector_id=sector)
     data = body.model_dump()
     data["website"] = str(body.website) if body.website else None
     c = Competitor(tenant_id=ctx.tenant_id, brand_id=b.id, **data)
@@ -236,6 +328,10 @@ def update_competitor(brand_id: uuid.UUID, competitor_id: uuid.UUID, body: Compe
     b = _brand(db, ctx, brand_id)
     c = _child(db, Competitor, b, competitor_id, "Competitor")
     changes = body.model_dump(exclude_unset=True)
+    if "sector_id" in changes and changes["sector_id"] != c.sector_id:
+        sector = _sector(db, b, changes["sector_id"])
+        ensure_capacity(db, ctx.tenant_id, "max_competitors_per_sector", brand_id=b.id,
+                        sector_id=sector)
     for k, v in changes.items():
         if k == "website":
             v = str(v) if v else None

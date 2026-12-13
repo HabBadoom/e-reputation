@@ -2,14 +2,84 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type Competitor, type Keyword, type Product } from "@/lib/api";
+import { api, type BillingOverview, type Competitor, type Keyword, type Product, type Sector } from "@/lib/api";
+import { useCan } from "@/lib/session";
 import { splitList } from "@/lib/format";
 import { useI18n } from "./providers";
 import { Badge, Button, Card, ErrorBanner, Field } from "./ui";
 
 type Named = Product | Competitor;
 
-/** Products and competitors share the same shape in the UI: a name plus other spellings. */
+const sectorsKey = (brandId: string) => ["brand", brandId, "sectors"];
+
+function useSectors(brandId: string) {
+  return useQuery({ queryKey: sectorsKey(brandId), queryFn: () => api.get<Sector[]>(`/brands/${brandId}/sectors`) });
+}
+
+/** "Noms suivis : 4 / 10" — shown to those who can see the plan. */
+export function TrackedNames() {
+  const { t } = useI18n();
+  const canBilling = useCan("billing:read");
+  const q = useQuery({ queryKey: ["billing"], enabled: canBilling,
+                       queryFn: () => api.get<BillingOverview>("/billing") });
+  if (!q.data) return null;
+  const used = q.data.usage.max_tracked_names ?? 0;
+  const limit = q.data.plan.limits.max_tracked_names ?? null;
+  return (
+    <p className={`text-sm ${limit !== null && used >= limit ? "text-signal-neg" : "text-ink-soft"}`}>
+      {t("catalog.trackedNames")} : <span className="tabular-nums">{used}{limit !== null ? ` / ${limit}` : ""}</span>
+      {limit !== null && used >= limit && <> · {t("catalog.limitReached")}</>}
+    </p>
+  );
+}
+
+/** Lines of business of the brand (Huile, Margarine…): they organise products and competitors. */
+export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: boolean }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const list = useSectors(brandId);
+  const [name, setName] = useState("");
+  const refresh = () => qc.invalidateQueries({ queryKey: ["brand", brandId] });
+  const add = useMutation({
+    mutationFn: () => api.post(`/brands/${brandId}/sectors`, { name }),
+    onSuccess: () => { setName(""); refresh(); },
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => api.del(`/brands/${brandId}/sectors/${id}`),
+    onSuccess: refresh,
+  });
+  return (
+    <Card title={t("catalog.sectors")}>
+      <p className="mb-3 text-xs text-ink-mute">{t("catalog.sectorsHelp")}</p>
+      <ul className="mb-4 flex flex-wrap gap-2">
+        {list.data?.length === 0 && <li className="text-sm text-ink-mute">{t("common.none")}</li>}
+        {list.data?.map((s) => (
+          <li key={s.id} className="flex items-center gap-2 rounded border border-line px-2 py-1 text-sm">
+            <span dir="auto" className="font-medium">{s.name}</span>
+            <span className="text-xs text-ink-mute tabular-nums">
+              {s.products} {t("catalog.productsShort")} · {s.competitors} {t("catalog.competitorsShort")}
+            </span>
+            {canWrite && <button aria-label={t("common.delete")} className="opacity-60 hover:opacity-100"
+                                 title={t("catalog.sectorDeleteHelp")} onClick={() => del.mutate(s.id)}>×</button>}
+          </li>
+        ))}
+      </ul>
+      {canWrite && (
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+          <div className="min-w-48 flex-1">
+            <Field label={t("catalog.sectorName")} required dir="auto" value={name}
+                   placeholder={t("catalog.sectorPlaceholder")} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <Button type="submit" disabled={add.isPending}>{t("common.add")}</Button>
+        </form>
+      )}
+      <div className="mt-2"><ErrorBanner error={add.error ?? del.error} /></div>
+    </Card>
+  );
+}
+
+/** Products and competitors share the same shape in the UI: a name plus other spellings,
+ * grouped by sector. A competitor without a sector competes in all of them. */
 export function NamedListCard({ brandId, kind, canWrite }: {
   brandId: string; kind: "products" | "competitors"; canWrite: boolean;
 }) {
@@ -17,47 +87,88 @@ export function NamedListCard({ brandId, kind, canWrite }: {
   const qc = useQueryClient();
   const key = ["brand", brandId, kind];
   const list = useQuery({ queryKey: key, queryFn: () => api.get<Named[]>(`/brands/${brandId}/${kind}`) });
+  const sectors = useSectors(brandId);
   const [name, setName] = useState("");
   const [aliases, setAliases] = useState("");
+  const [sector, setSector] = useState("");
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: key });
+    qc.invalidateQueries({ queryKey: sectorsKey(brandId) });
+    qc.invalidateQueries({ queryKey: ["billing"] });
+  };
   const add = useMutation({
-    mutationFn: () => api.post(`/brands/${brandId}/${kind}`, { name, aliases: splitList(aliases) }),
-    onSuccess: () => { setName(""); setAliases(""); qc.invalidateQueries({ queryKey: key }); },
+    mutationFn: () => api.post(`/brands/${brandId}/${kind}`, { name, aliases: splitList(aliases), sector_id: sector || null }),
+    onSuccess: () => { setName(""); setAliases(""); refresh(); },
+  });
+  const move = useMutation({
+    mutationFn: ({ id, sectorId }: { id: string; sectorId: string }) =>
+      api.patch(`/brands/${brandId}/${kind}/${id}`, { sector_id: sectorId || null }),
+    onSuccess: refresh,
   });
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/brands/${brandId}/${kind}/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+    onSuccess: refresh,
   });
+  const none = t(kind === "products" ? "catalog.noSector" : "catalog.allSectors");
+  const groups = [...(sectors.data ?? []).map((s) => ({ id: s.id, name: s.name })), { id: "", name: none }]
+    .map((g) => ({ ...g, items: (list.data ?? []).filter((x) => (x.sector_id ?? "") === g.id) }))
+    .filter((g) => g.items.length > 0);
+  const hasSectors = (sectors.data?.length ?? 0) > 0;
 
   return (
     <Card title={t(kind === "products" ? "catalog.products" : "catalog.competitors")}>
-      <ul className="mb-4 divide-y divide-line">
-        {list.data?.length === 0 && <li className="py-2 text-sm text-ink-mute">{t("common.none")}</li>}
-        {list.data?.map((item) => (
-          <li key={item.id} className="flex items-start justify-between gap-3 py-2">
-            <div className="min-w-0">
-              <p className="text-sm font-medium">{item.name}</p>
-              {item.aliases.length > 0 && (
-                <p className="mt-0.5 flex flex-wrap gap-1" dir="auto">
-                  {item.aliases.map((a) => <Badge key={a}>{a}</Badge>)}
-                </p>
-              )}
-            </div>
-            {canWrite && (
-              <button aria-label={t("common.delete")} className="text-ink-mute hover:text-signal-neg"
-                      onClick={() => del.mutate(item.id)}>×</button>
-            )}
-          </li>
-        ))}
-      </ul>
+      {kind === "products" && <div className="mb-3"><TrackedNames /></div>}
+      {list.data?.length === 0 && <p className="mb-4 text-sm text-ink-mute">{t("common.none")}</p>}
+      {groups.map((g) => (
+        <div key={g.id || "none"} className="mb-4">
+          {hasSectors && <p className="mb-1 text-xs font-medium uppercase tracking-wide text-ink-soft" dir="auto">{g.name}</p>}
+          <ul className="divide-y divide-line">
+            {g.items.map((item) => (
+              <li key={item.id} className="flex items-start justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{item.name}</p>
+                  {item.aliases.length > 0 && (
+                    <p className="mt-0.5 flex flex-wrap gap-1" dir="auto">
+                      {item.aliases.map((a) => <Badge key={a}>{a}</Badge>)}
+                    </p>
+                  )}
+                </div>
+                {canWrite && (
+                  <div className="flex shrink-0 items-center gap-2">
+                    {hasSectors && (
+                      <select className="field w-auto py-1 text-xs" aria-label={t("catalog.sector")}
+                              value={item.sector_id ?? ""} disabled={move.isPending}
+                              onChange={(e) => move.mutate({ id: item.id, sectorId: e.target.value })}>
+                        <option value="">{none}</option>
+                        {sectors.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                    )}
+                    <button aria-label={t("common.delete")} className="text-ink-mute hover:text-signal-neg"
+                            onClick={() => del.mutate(item.id)}>×</button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
       {canWrite && (
-        <form className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end"
+        <form className={`grid gap-2 sm:items-end ${hasSectors ? "sm:grid-cols-[1fr_1.2fr_auto_auto]" : "sm:grid-cols-[1fr_1.4fr_auto]"}`}
               onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
           <Field label={t("catalog.name")} required dir="auto" value={name} onChange={(e) => setName(e.target.value)} />
           <Field label={t("catalog.aliasesInline")} dir="auto" value={aliases} onChange={(e) => setAliases(e.target.value)} />
+          {hasSectors && (
+            <label><span className="label">{t("catalog.sector")}</span>
+              <select className="field" value={sector} onChange={(e) => setSector(e.target.value)}>
+                <option value="">{none}</option>
+                {sectors.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+          )}
           <Button type="submit" disabled={add.isPending}>{t("common.add")}</Button>
         </form>
       )}
-      <div className="mt-2"><ErrorBanner error={add.error ?? del.error} /></div>
+      <div className="mt-2"><ErrorBanner error={add.error ?? move.error ?? del.error} /></div>
     </Card>
   );
 }

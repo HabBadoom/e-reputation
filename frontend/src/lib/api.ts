@@ -116,8 +116,9 @@ export type LoginResult = MfaChallenge | SessionTokens;
 export interface MfaStatus { enabled: boolean; recovery_codes_remaining: number }
 export interface MfaSetup { secret: string; otpauth_uri: string }
 export interface RecoveryCodes { recovery_codes: string[] }
-export interface Product { id: string; name: string; category: string; description: string; aliases: string[]; created_at: string }
-export interface Competitor { id: string; name: string; website: string | null; aliases: string[]; notes: string; created_at: string }
+export interface Sector { id: string; name: string; products: number; competitors: number }
+export interface Product { id: string; name: string; category: string; description: string; aliases: string[]; sector_id: string | null; created_at: string }
+export interface Competitor { id: string; name: string; website: string | null; aliases: string[]; notes: string; sector_id: string | null; created_at: string }
 export interface Keyword { id: string; expression: string; kind: "include" | "exclude" | "context"; language: string | null; created_at: string }
 export type RunStatus = "queued" | "running" | "completed" | "skipped" | "failed";
 export interface MonitoringRun {

@@ -19,6 +19,7 @@ from app.db.models import (
     MonitoringProject,
     Plan,
     PlanEntitlement,
+    Product,
     Subscription,
     Webhook,
 )
@@ -31,7 +32,7 @@ KEYS = ("max_brands", "max_monitoring_projects", "max_members", "min_frequency_m
         "max_facebook_comments_per_month", "max_tiktok_results_per_month",
         "max_reddit_results_per_month", "max_linkedin_results_per_month",
         "max_youtube_results_per_month", "max_instagram_posts_per_month",
-        "max_instagram_comments_per_month")
+        "max_instagram_comments_per_month", "max_tracked_names", "max_competitors_per_sector")
 # Monthly entitlements and the usage metric they cap.
 MONTHLY = {"max_mentions_per_month": "mentions_collected", "max_ai_calls_per_month": "ai_calls",
            "max_reports_per_month": "reports_generated",
@@ -116,6 +117,9 @@ def usage(db: Session, tenant_id: uuid.UUID) -> dict[str, int]:
         "max_browser_missions_per_day": db.scalar(text("SELECT browser_missions_today()")) or 0,
         "max_ai_tasks_per_day": db.scalar(text("SELECT ai_tasks_today()")) or 0,
         "max_webhooks": count(Webhook, Webhook.tenant_id == tenant_id),
+        # What a plan sells: each brand and product is searched for on its own.
+        "max_tracked_names": count(Brand, Brand.tenant_id == tenant_id)
+        + count(Product, Product.tenant_id == tenant_id),
         **{k: int(db.scalar(text("SELECT usage_this_month(:m)"), {"m": m}) or 0)
            for k, m in MONTHLY.items()},
     }
@@ -126,12 +130,19 @@ def _limit(db: Session, tenant_id: uuid.UUID, key: str) -> int | None:
 
 
 def ensure_capacity(db: Session, tenant_id: uuid.UUID, key: str, *,
-                    brand_id: uuid.UUID | None = None) -> None:
+                    brand_id: uuid.UUID | None = None,
+                    sector_id: uuid.UUID | None = None) -> None:
     """Raise PlanLimitReached if adding one more item would exceed the plan."""
     limit = _limit(db, tenant_id, key)
     if limit is None:
         return
-    if key == "max_competitors_per_brand":
+    if key == "max_competitors_per_sector":
+        # Per brand and sector; competitors of the whole brand (no sector) are one group.
+        current = db.scalar(select(func.count()).select_from(Competitor).where(
+            Competitor.brand_id == brand_id,
+            Competitor.sector_id == sector_id if sector_id else Competitor.sector_id.is_(None))
+        ) or 0
+    elif key == "max_competitors_per_brand":
         current = db.scalar(select(func.count()).select_from(Competitor)
                             .where(Competitor.brand_id == brand_id)) or 0
     elif key == "max_keywords_per_brand":

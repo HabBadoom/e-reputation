@@ -260,6 +260,16 @@ def _brand_fk() -> ForeignKeyConstraint:
                                 ondelete="CASCADE")
 
 
+class Sector(Base):
+    """A brand's line of business (Huile, Margarine…): organises products and competitors."""
+    __tablename__ = "sectors"
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    brand_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    name: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = _created()
+
+
 class Product(Base):
     __tablename__ = "products"
     __table_args__ = (_brand_fk(),)
@@ -270,6 +280,7 @@ class Product(Base):
     category: Mapped[str] = mapped_column(String(100), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    sector_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))   # 0031
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _created()
 
@@ -284,6 +295,7 @@ class Competitor(Base):
     website: Mapped[str | None] = mapped_column(String(500))
     aliases: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     notes: Mapped[str] = mapped_column(Text, default="")
+    sector_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))   # 0031: NULL = all
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _created()
 
