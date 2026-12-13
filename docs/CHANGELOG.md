@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.2 — Brand assistant: sources for competitors, plan-aware ticking (2026-12-13)
+
+### Changed
+- After the AI, a search-only pass on each proposed sector's main brands in Algeria gives competitors their sources.
+- Items are ticked within the plan (own brands first, then the surest; competitors up to the per-sector limit); the others stay listed, unticked.
+- The review screen says how the web search went (queries and pages read), or why it was unavailable.
+
 ## 0.24.1 — Brand assistant: first real run (A4) (2026-12-13)
 
 ### Changed

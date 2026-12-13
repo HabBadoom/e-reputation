@@ -75,7 +75,14 @@ class Parent(BaseModel):
     aliases: list[Spelling] = Field(default_factory=list, max_length=30)
 
 
+class SearchInfo(BaseModel):
+    queries: int = 0
+    results: int = 0
+    state: str = Field(default="ok", max_length=40)   # ok | not_configured | rate_limited…
+
+
 class Proposal(BaseModel):
+    search: SearchInfo | None = None                   # how the web search went (read-only)
     parent: Parent
     sectors: list[uuid.UUID] = Field(default_factory=list, max_length=60)
     products: list[Item] = Field(default_factory=list, max_length=100)

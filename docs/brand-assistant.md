@@ -20,7 +20,9 @@ to review; **nothing is monitored before the organization's administrator approv
    `brands:write`): checks `max_brand_assistant_runs_per_day` (its own quota, not the monthly AI
    calls) and queues the job `catalog.assist`. Status `generating`.
 2. The job searches the web (Serper, at most 6 queries: the company's brands, subsidiaries and
-   products, its competitors, each brand typed by the client) and sends the name, the typed
+   products, its competitors, each brand typed by the client; after the AI, up to 4 more
+   queries, search only, on the main brands of each proposed sector so competitors get
+   sources too; at most 45 pages) and sends the name, the typed
    names, the allowed sector keys and the numbered results to the AI (strict JSON schema,
    prompt `brand-assistant-1.1`). Status `ready`, or `failed` with a reason
    (`ai_not_available`, `ai_rate_limited`…).
@@ -34,6 +36,10 @@ to review; **nothing is monitored before the organization's administrator approv
    own brands is dropped (the mountain a spring water is named after). The names typed by the client are always kept. Rule-based
    spellings (without accents, without spaces) are added. Items with low confidence or no
    source are flagged `verify`; low-confidence items start unticked.
+   The plan is applied when ticking: the client's own brands first, then the surest items, up
+   to the tracked names left; competitors up to the per-sector limit. The rest stays listed,
+   unticked. `proposal.search` tells the client how the search went (queries, pages read,
+   or why it was unavailable).
 4. The client edits the whole proposal (`PUT /drafts/{id}`), then submits it
    (`POST /drafts/{id}/submit`).
 5. An owner or administrator (`catalog:approve`) approves (`POST /drafts/{id}/approve`) or

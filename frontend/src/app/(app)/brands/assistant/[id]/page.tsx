@@ -249,6 +249,9 @@ export default function DraftPage() {
 
       {p && (
         <>
+          {p.search && (p.search.state === "ok"
+            ? <p className="text-sm text-ink-soft">{t("ba.searchOk", { queries: p.search.queries, results: p.search.results })}</p>
+            : <Card><p className="text-sm text-signal-warn">{t("ba.searchOff", { reason: p.search.state })}</p></Card>)}
           <Card title={t("ba.parent")}>
             <p className="mb-2 font-medium" dir="auto">{p.parent.name}</p>
             <Spellings items={p.parent.aliases} editable={editable}

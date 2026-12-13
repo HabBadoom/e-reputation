@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 
 PROMPT_VERSION = "brand-assistant-1.1"
 MAX_QUERIES = 6
-MAX_EVIDENCE = 30
+MAX_EVIDENCE = 45
+MAX_SECTOR_QUERIES = 4
 MAX_BRANDS = 40
 MAX_COMPETITORS = 30
 MAX_SPELLINGS = 10
@@ -138,37 +139,48 @@ def _mentions(item_names: list[str], evidence: list[dict]) -> list[dict]:
     return [e for e in evidence if names and find_terms(f"{e['title']} {e['snippet']}", names)]
 
 
-def search_evidence(name: str, own_brands: list[str]) -> tuple[list[dict], int]:
-    """Public search results the proposal rests on. (results, queries made)"""
+def run_searches(queries: list[str], out: list[dict], status: dict[str, Any]) -> None:
+    """Add the results of `queries` to `out` (numbered, no duplicate page). `status` keeps the
+    count of queries and why the search stopped, shown to the client ("why no sources?")."""
     from app.connectors.base import ConnectorError
     from app.connectors.serper import SerperConnector
     conn = SerperConnector()
     if not conn.configured:
-        return [], 0
-    queries = [f'"{name}" Algérie marques', f'"{name}" groupe filiales produits Algérie',
-               f'"{name}" concurrents Algérie']
-    queries += [f'"{b}" Algérie' for b in own_brands[:MAX_QUERIES - len(queries)]]
-    out: list[dict] = []
-    seen: set[str] = set()
-    made = 0
-    for q in queries[:MAX_QUERIES]:
+        status["state"] = "not_configured"
+        return
+    if status.get("state") not in (None, "ok"):
+        return                                  # a fatal error earlier: do not insist
+    seen = {e["url"] for e in out}
+    for q in queries:
+        if len(out) >= MAX_EVIDENCE:
+            break
         try:
             items = conn.search(q, hl="fr")
         except ConnectorError as e:
             log.warning("brand_assistant_search_failed", extra={"reason": e.reason})
             if e.fatal:
-                break
+                status["state"] = e.reason
+                return
             continue
-        made += 1
+        status["queries"] = status.get("queries", 0) + 1
+        status["state"] = "ok"
         for it in items:
-            if it.url in seen:
+            if it.url in seen or len(out) >= MAX_EVIDENCE:
                 continue
             seen.add(it.url)
             out.append({"n": len(out) + 1, "title": it.title[:200], "url": it.url[:500],
                         "snippet": it.snippet[:400]})
-            if len(out) >= MAX_EVIDENCE:
-                return out, made
-    return out, made
+
+
+def search_evidence(name: str, own_brands: list[str]) -> tuple[list[dict], dict[str, Any]]:
+    """Public results about the company and its brands, before the AI. (results, status)"""
+    queries = [f"{name} Algérie marques produits", f"{name} groupe filiales Algérie",
+               f"{name} concurrents Algérie"]
+    queries += [f"{b} Algérie" for b in own_brands[:MAX_QUERIES - len(queries)]]
+    out: list[dict] = []
+    status: dict[str, Any] = {"queries": 0}
+    run_searches(queries[:MAX_QUERIES], out, status)
+    return out, status
 
 
 def _items(raw: Any, *, refs: dict[str, uuid.UUID], evidence: dict[int, str], limit: int,
@@ -260,6 +272,30 @@ def build_proposal(data: dict[str, Any], *, name: str, own_brands: list[str],
             "exclude": exclude}
 
 
+def tick_within_plan(db: Session, draft: CatalogDraft, proposal: dict[str, Any]) -> None:
+    """Tick only what the plan can take: the client's own brands first, then by confidence;
+    competitors up to the per-sector limit. The rest stays in the list, unticked."""
+    from app.modules.billing.entitlements import _limit, usage
+    used = usage(db, draft.tenant_id)
+    rank = {"high": 0, "medium": 1, "low": 2}
+    names = _limit(db, draft.tenant_id, "max_tracked_names")
+    if names is not None:
+        room = names - used.get("max_tracked_names", 0) - (0 if draft.brand_id else 1)
+        own = {b.casefold() for b in draft.own_brands or []}
+        order = sorted((p for p in proposal["products"] if p["selected"]),
+                       key=lambda p: (p["name"].casefold() not in own, rank[p["confidence"]]))
+        for i, p in enumerate(order):
+            p["selected"] = i < max(room, 0) or p["name"].casefold() in own
+    per = _limit(db, draft.tenant_id, "max_competitors_per_sector")
+    if per is not None:
+        taken: dict[str | None, int] = {}
+        for c in sorted((c for c in proposal["competitors"] if c["selected"]),
+                        key=lambda c: rank[c["confidence"]]):
+            n = taken.get(c["sector_id"], 0)
+            c["selected"] = n < per
+            taken[c["sector_id"]] = n + (1 if c["selected"] else 0)
+
+
 def generate(db: Session, draft: CatalogDraft) -> None:
     """Fill a draft (job `catalog.assist`). Sets status ready or failed."""
     from app.billing import usage
@@ -269,8 +305,7 @@ def generate(db: Session, draft: CatalogDraft) -> None:
     if not ai_configured() or not OpenAIPolicy().check_permissions(db).allowed:
         draft.status, draft.error = "failed", "ai_not_available"
         return
-    evidence, made = search_evidence(draft.name, list(draft.own_brands or []))
-    usage.record(db, draft.tenant_id, "search_queries", made, purpose="brand_assistant")
+    evidence, search = search_evidence(draft.name, list(draft.own_brands or []))
     payload = json.dumps({"company": draft.name, "brands_typed_by_staff": draft.own_brands,
                           "sector_keys": sorted(refs), "search_results": evidence},
                          ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
@@ -281,12 +316,29 @@ def generate(db: Session, draft: CatalogDraft) -> None:
             user=f"<data>\n{payload}\n</data>", schema=schema(sorted(refs)),
             schema_name="brand_catalog")
     except LLMError as e:
+        usage.record(db, draft.tenant_id, "search_queries", search.get("queries", 0),
+                     purpose="brand_assistant")
         draft.status, draft.error = "failed", f"ai_{e.reason}"[:200]
         draft.evidence = evidence
         return
     usage.record(db, draft.tenant_id, "assistant_calls", 1, prompt=PROMPT_VERSION)
+    # Second pass, search only (no AI): the main brands of each proposed sector in Algeria,
+    # so competitors get sources too ("Eaux minérales et de source marques Algérie").
+    keys = [k for k in dict.fromkeys(str(x.get("sector") or "")
+                                    for x in (*(res.data.get("brands") or []),
+                                              *(res.data.get("competitors") or []))
+                                    if isinstance(x, dict)) if k in refs]
+    names = {c.key: c.name_fr for c in db.scalars(select(SectorCatalog).where(
+        SectorCatalog.key.in_(keys)))}
+    run_searches([f"{names[k]} marques Algérie" for k in keys[:MAX_SECTOR_QUERIES]],
+                 evidence, search)
+    usage.record(db, draft.tenant_id, "search_queries", search.get("queries", 0),
+                 purpose="brand_assistant")
     draft.evidence = evidence
-    draft.proposal = build_proposal(res.data, name=draft.name,
-                                    own_brands=list(draft.own_brands or []), refs=refs,
-                                    evidence=evidence)
+    proposal = build_proposal(res.data, name=draft.name, own_brands=list(draft.own_brands or []),
+                              refs=refs, evidence=evidence)
+    tick_within_plan(db, draft, proposal)
+    proposal["search"] = {"queries": search.get("queries", 0), "results": len(evidence),
+                          "state": search.get("state") or "ok"}
+    draft.proposal = proposal
     draft.status, draft.error = "ready", None

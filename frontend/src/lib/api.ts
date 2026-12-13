@@ -474,6 +474,7 @@ export interface DraftItem {
 }
 export interface DraftWord { word: string; reason: string; selected: boolean }
 export interface DraftProposal {
+  search?: { queries: number; results: number; state: string } | null;
   parent: { name: string; aliases: DraftSpelling[] }; sectors: string[];
   products: DraftItem[]; competitors: DraftItem[]; context: DraftWord[]; exclude: DraftWord[];
 }

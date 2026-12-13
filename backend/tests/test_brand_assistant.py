@@ -158,8 +158,16 @@ def test_only_admins_approve_and_limits_hold(make_user, ai, custom_plan):
     owner = make_user()
     custom_plan(owner, max_tracked_names=2, max_brand_assistant_runs_per_day=1)
     d = _start(owner)
+    p = d["proposal"]
+    # The plan has room for Cevital + one product: the surest one is ticked, not Skor.
+    ticked = {x["name"] for x in p["products"] if x["selected"]}
+    assert ticked == {"Elio"}
+    assert p["search"]["state"] == "not_configured"            # shown to the client
+    # The client ticks Skor anyway: Cevital + Elio + Skor = 3 > 2, nothing is created.
+    for x in p["products"]:
+        x["selected"] = x["name"] in ("Elio", "Skor")
+    owner.put(f"/api/v1/brand-assistant/drafts/{d['id']}", json=p)
     owner.post(f"/api/v1/brand-assistant/drafts/{d['id']}/submit")
-    # Cevital + Elio + Skor = 3 names > 2: nothing is created.
     r = owner.post(f"/api/v1/brand-assistant/drafts/{d['id']}/approve", json={})
     assert r.status_code == 402 and r.json()["error"]["code"] == "plan_limit_reached"
     assert owner.get("/api/v1/brands").json()["total"] == 0
@@ -169,4 +177,3 @@ def test_only_admins_approve_and_limits_hold(make_user, ai, custom_plan):
     assert r.status_code == 402
     usage = owner.get("/api/v1/billing").json()["usage_month"]
     assert usage.get("ai_calls", 0) == 0
-
