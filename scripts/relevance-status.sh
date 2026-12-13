@@ -11,4 +11,7 @@ SELECT status, attempts, left(last_error, 400) AS error, created_at, finished_at
   FROM jobs WHERE kind = 'relevance.assess' ORDER BY created_at DESC LIMIT 8;
 SELECT relevance, geo, count(*), max(relevance_checked_at) AS last_checked
   FROM mentions GROUP BY 1, 2 ORDER BY 1, 2;
+SELECT count(*) FILTER (WHERE relevance_checked_at IS NULL) AS never_checked,
+       count(*) FILTER (WHERE collected_at > now() - interval '1 day') AS collected_24h
+  FROM mentions;
 SQL

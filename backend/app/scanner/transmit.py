@@ -252,8 +252,10 @@ def deliver(db: Session, c: Content, groups: list[BrandGroup], *,
                 except IntegrityError:          # already delivered (retried job)
                     continue
                 created[t.tenant_id].append(m.id)
+    from app.collection.relevance import assess_new
     for tid, ids in created.items():
         set_context(db, tenant_id=tid, user_id=None)
+        assess_new(db, tid, ids)
         for i in range(0, len(ids), 50):
             queue.enqueue(db, "nlp.analyze", {"mention_ids": [str(x) for x in ids[i:i + 50]]},
                           tenant_id=tid)

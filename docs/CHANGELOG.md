@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.2 — Relevance checked at collection (2026-12-13)
+
+### Fixed
+- New mentions are checked (abroad, homonym, brand name missing…) as soon as they are collected — web runs, social and YouTube syncs, Scanner deliveries — instead of waiting for the AI analysis job, which can lag for hours when its queue or the AI budget is full; meanwhile they showed as kept. Migration 0035 re-checks all mentions.
+
 ## 0.26.1 — Fewer irrelevant social results (2026-12-13)
 
 ### Changed

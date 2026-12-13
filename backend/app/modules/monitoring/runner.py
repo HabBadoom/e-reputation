@@ -69,6 +69,10 @@ def _enqueue_analysis(db: Session, project: MonitoringProject, run: MonitoringRu
 
     ids = [str(i) for i in db.scalars(select(Mention.id).where(
         Mention.tenant_id == project.tenant_id, Mention.first_run_id == run.id))]
+    import uuid
+
+    from app.collection.relevance import assess_new
+    assess_new(db, project.tenant_id, [uuid.UUID(i) for i in ids])
     size = get_settings().nlp_batch_size
     for i in range(0, len(ids), size):
         enqueue(db, "nlp.analyze", {"mention_ids": ids[i:i + size]},

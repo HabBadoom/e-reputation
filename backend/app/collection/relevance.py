@@ -220,3 +220,16 @@ def reassess_later(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID) -> No
     from app.jobs.queue import enqueue
     enqueue(db, "relevance.assess", {"brand_id": str(brand_id)}, tenant_id=tenant_id,
             max_attempts=3)
+
+
+def assess_new(db: Session, tenant_id: uuid.UUID, ids: Iterable[uuid.UUID]) -> None:
+    """Check freshly collected mentions at once, before they can be seen. Without this they
+    waited for the AI analysis job (which can lag hours when the queue or the AI budget is
+    full) and showed as kept meanwhile."""
+    ids = list(ids)
+    if not ids:
+        return
+    brands = db.execute(select(Mention.brand_id, Mention.id).where(
+        Mention.tenant_id == tenant_id, Mention.id.in_(ids))).all()
+    for brand_id in {b for b, _ in brands}:
+        assess(db, tenant_id, brand_id, [i for b, i in brands if b == brand_id])

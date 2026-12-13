@@ -285,6 +285,8 @@ class Ingestor:
             self.source.mentions_count += self.stats.new
             self.source.last_collected_at = datetime.now(UTC)
         ids = self.stats.new_ids
+        from app.collection.relevance import assess_new
+        assess_new(self.db, t, ids)
         for i in range(0, len(ids), 50):
             queue.enqueue(self.db, "nlp.analyze",
                           {"mention_ids": [str(x) for x in ids[i:i + 50]]}, tenant_id=t)
