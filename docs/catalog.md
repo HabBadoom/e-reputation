@@ -2,15 +2,24 @@
 
 A brand (the parent, e.g. Cevital) has:
 
-- **Sectors** (migration 0031): its lines of business, e.g. Huile, Margarine, Sucre, Jus, Eau.
-  They organise the catalog and the comparisons and are **not limited** by the plan.
+- **Sectors** (migrations 0031, 0032): its lines of business, **picked from the operator's
+  reference list** (`sector_groups`, `sector_catalog`: 20 groups, about 200 sectors, names in
+  French, English and Arabic, seeded from `backend/migrations/sector_taxonomy.py`). Clients
+  cannot type a sector, so every organization uses the same names. They organise the catalog
+  and the comparisons and are **not limited** by the plan.
 - **Products**: the brands it sells (Elio, Fleurial, Skor…), each in one sector or none.
 - **Competitors**: each in one sector (Afia in Huile) or none, meaning it competes with the
   whole brand, in every sector.
 - **Keywords**: include, context and exclusion words (docs/relevance.md).
 
-API: `/api/v1/brands/{id}/sectors` (GET, POST, PATCH `/{sector_id}` to rename, DELETE: its
-products and competitors stay, without a sector); `sector_id` on products and competitors.
+API: `GET /api/v1/sector-catalog` (the list offered); `/api/v1/brands/{id}/sectors` (GET, POST
+`{catalog_id}`, DELETE: its products and competitors stay, without a sector); `sector_id` on
+products and competitors.
+
+Operator console, tab "Secteurs" (`/api/v1/admin/sector-catalog`, platform administrators):
+add groups and sectors, edit the three names, retire an entry (`active=false`): it is no longer
+offered, brands that use it keep it. Nothing is deleted. Sectors typed before 0032 were matched
+on their French name; the others show "à remplacer".
 
 ## Plan limits
 

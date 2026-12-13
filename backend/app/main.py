@@ -28,6 +28,7 @@ from app.modules.autonomy.router import router as autonomy_router
 from app.modules.billing.router import router as billing_router
 from app.modules.brands.router import router as brands_router
 from app.modules.browser.router import router as browser_router
+from app.modules.catalog.router import reference_router as sector_catalog_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.mentions.router import router as mentions_router
@@ -154,7 +155,7 @@ def create_app() -> FastAPI:
               reports_router,
               browser_router,
               ai_router, billing_router, admin_router, social_router, autonomy_router,
-              autonomy_admin_router, onboarding_router):
+              autonomy_admin_router, onboarding_router, sector_catalog_router):
         v1.include_router(r)
     if s.scanner_enabled:
         v1.include_router(scanner_router)

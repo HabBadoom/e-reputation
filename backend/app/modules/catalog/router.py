@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, require
 from app.collection.relevance import reassess_later
 from app.core.errors import Conflict, NotFound
-from app.db.models import Brand, BrandKeyword, Competitor, Product, Sector
+from app.db.models import Brand, BrandKeyword, Competitor, Product, Sector, SectorCatalog
 from app.db.session import get_db
 from app.modules.audit.service import record
 from app.modules.billing.entitlements import ensure_capacity
@@ -45,12 +45,15 @@ Aliases = Annotated[list[str], Field(max_length=50), AfterValidator(_clean_alias
 
 
 class SectorIn(BaseModel):
-    name: Annotated[str, Field(min_length=1, max_length=100), AfterValidator(_clean)]
+    catalog_id: uuid.UUID          # an entry of the reference list (/sector-catalog)
 
 
 class SectorOut(BaseModel):
     id: uuid.UUID
-    name: str
+    catalog_id: uuid.UUID | None   # None: typed before the reference list, to be replaced
+    name: str                      # French
+    name_en: str
+    name_ar: str
     products: int
     competitors: int
 
@@ -179,6 +182,13 @@ def _keyword_out(k: BrandKeyword) -> KeywordOut:
 
 
 # ---------------------------------------------------------------- sectors
+def _sector_out(s: Sector, ref: SectorCatalog | None, products: int,
+                competitors: int) -> SectorOut:
+    return SectorOut(id=s.id, catalog_id=s.catalog_id, name=ref.name_fr if ref else s.name,
+                     name_en=ref.name_en if ref else "", name_ar=ref.name_ar if ref else "",
+                     products=products, competitors=competitors)
+
+
 @router.get("/sectors", response_model=list[SectorOut])
 def list_sectors(brand_id: uuid.UUID, ctx: AuthContext = Depends(require("brands:read")),
                  db: Session = Depends(get_db)) -> list[SectorOut]:
@@ -187,39 +197,28 @@ def list_sectors(brand_id: uuid.UUID, ctx: AuthContext = Depends(require("brands
         Product.brand_id == b.id).group_by(Product.sector_id)).all())
     competitors = dict(db.execute(select(Competitor.sector_id, func.count()).where(
         Competitor.brand_id == b.id).group_by(Competitor.sector_id)).all())
-    return [SectorOut(id=s.id, name=s.name, products=products.get(s.id, 0),
-                      competitors=competitors.get(s.id, 0))
-            for s in db.scalars(select(Sector).where(Sector.brand_id == b.id)
-                                .order_by(Sector.name))]
+    rows = db.execute(select(Sector, SectorCatalog)
+                      .outerjoin(SectorCatalog, SectorCatalog.id == Sector.catalog_id)
+                      .where(Sector.brand_id == b.id).order_by(Sector.name)).all()
+    return [_sector_out(s, ref, products.get(s.id, 0), competitors.get(s.id, 0))
+            for s, ref in rows]
 
 
 @router.post("/sectors", response_model=SectorOut, status_code=201)
-def create_sector(brand_id: uuid.UUID, body: SectorIn, request: Request,
-                  ctx: AuthContext = Depends(require("brands:write")),
-                  db: Session = Depends(get_db)) -> SectorOut:
+def add_sector(brand_id: uuid.UUID, body: SectorIn, request: Request,
+               ctx: AuthContext = Depends(require("brands:write")),
+               db: Session = Depends(get_db)) -> SectorOut:
+    """Sectors come from the operator's reference list: same names for everyone."""
     b = _brand(db, ctx, brand_id)
-    s = Sector(tenant_id=ctx.tenant_id, brand_id=b.id, name=body.name)
+    ref = db.get(SectorCatalog, body.catalog_id)
+    if ref is None or not ref.active:
+        raise NotFound("Sector not found in the reference list")
+    s = Sector(tenant_id=ctx.tenant_id, brand_id=b.id, name=ref.name_fr[:100], catalog_id=ref.id)
     db.add(s)
-    _flush(db, "A sector with this name")
+    _flush(db, "This sector")
     _audit(db, ctx, request, "sector.created", b, name=s.name)
     db.commit()
-    return SectorOut(id=s.id, name=s.name, products=0, competitors=0)
-
-
-@router.patch("/sectors/{sector_id}", response_model=SectorOut)
-def rename_sector(brand_id: uuid.UUID, sector_id: uuid.UUID, body: SectorIn, request: Request,
-                  ctx: AuthContext = Depends(require("brands:write")),
-                  db: Session = Depends(get_db)) -> SectorOut:
-    b = _brand(db, ctx, brand_id)
-    s = _child(db, Sector, b, sector_id, "Sector")
-    s.name = body.name
-    _flush(db, "A sector with this name")
-    _audit(db, ctx, request, "sector.renamed", b, name=s.name)
-    db.commit()
-    count = lambda m: db.scalar(select(func.count()).select_from(m).where(  # noqa: E731
-        m.sector_id == s.id)) or 0
-    return SectorOut(id=s.id, name=s.name, products=count(Product),
-                     competitors=count(Competitor))
+    return _sector_out(s, ref, 0, 0)
 
 
 @router.delete("/sectors/{sector_id}", status_code=204)
@@ -393,3 +392,50 @@ def delete_keyword(brand_id: uuid.UUID, keyword_id: uuid.UUID, request: Request,
     reassess_later(db, ctx.tenant_id, brand_id)
     db.commit()
     return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- reference list of sectors
+reference_router = APIRouter(prefix="/sector-catalog", tags=["catalog"])
+
+
+class CatalogSector(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    name_en: str
+    name_ar: str
+    active: bool
+
+
+class CatalogGroup(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    name_en: str
+    name_ar: str
+    active: bool
+    sectors: list[CatalogSector]
+
+
+def reference_list(db: Session, *, include_inactive: bool = False) -> list[CatalogGroup]:
+    from app.db.models import SectorGroup
+    groups = db.scalars(select(SectorGroup).order_by(SectorGroup.sort_order, SectorGroup.name_fr))
+    sectors = db.scalars(select(SectorCatalog).order_by(SectorCatalog.sort_order,
+                                                        SectorCatalog.name_fr)).all()
+    out = []
+    for g in groups:
+        if not (g.active or include_inactive):
+            continue
+        items = [CatalogSector(id=c.id, key=c.key, name=c.name_fr, name_en=c.name_en,
+                               name_ar=c.name_ar, active=c.active)
+                 for c in sectors if c.group_id == g.id and (c.active or include_inactive)]
+        out.append(CatalogGroup(id=g.id, key=g.key, name=g.name_fr, name_en=g.name_en,
+                                name_ar=g.name_ar, active=g.active, sectors=items))
+    return out
+
+
+@reference_router.get("", response_model=list[CatalogGroup])
+def sector_catalog(ctx: AuthContext = Depends(require("brands:read")),
+                   db: Session = Depends(get_db)) -> list[CatalogGroup]:
+    """The sectors a brand can pick, grouped (FMCG — Alimentation, Santé…)."""
+    return reference_list(db)

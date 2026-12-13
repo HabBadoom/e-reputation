@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.1 — Sectors from a reference list (2026-12-13)
+
+### Changed
+- Sectors are picked from a **reference list managed by the platform operator** (20 groups, about 200 sectors in French, English and Arabic: FMCG food, beverages and care in detail, banking and insurance, health — pharma, parapharmacy, supplements, clinics… —, automotive — cars, LCV, heavy trucks, motorcycles, spare parts, after-sales… —, and every other sector). Clients can no longer type a sector: same names for everyone, no misspelled duplicates (migration 0032).
+- Operator console: new "Secteurs" tab to add, rename (FR/EN/AR) and retire entries.
+
 ## 0.22.0 — Catalog: sectors and plan limits (A1) (2026-12-13)
 
 ### Added

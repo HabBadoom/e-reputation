@@ -116,7 +116,17 @@ export type LoginResult = MfaChallenge | SessionTokens;
 export interface MfaStatus { enabled: boolean; recovery_codes_remaining: number }
 export interface MfaSetup { secret: string; otpauth_uri: string }
 export interface RecoveryCodes { recovery_codes: string[] }
-export interface Sector { id: string; name: string; products: number; competitors: number }
+export interface Sector {
+  id: string; catalog_id: string | null; name: string; name_en: string; name_ar: string;
+  products: number; competitors: number;
+}
+/** Operator's reference list of sectors (same names for every organization). */
+export interface CatalogSector { id: string; key: string; name: string; name_en: string; name_ar: string; active: boolean }
+export interface CatalogGroup extends CatalogSector { sectors: CatalogSector[] }
+/** Name of a sector or group in the reader's language (French is always set). */
+export function sectorLabel(s: { name: string; name_en: string; name_ar: string }, locale: string): string {
+  return (locale === "ar" ? s.name_ar : locale === "en" ? s.name_en : "") || s.name;
+}
 export interface Product { id: string; name: string; category: string; description: string; aliases: string[]; sector_id: string | null; created_at: string }
 export interface Competitor { id: string; name: string; website: string | null; aliases: string[]; notes: string; sector_id: string | null; created_at: string }
 export interface Keyword { id: string; expression: string; kind: "include" | "exclude" | "context"; language: string | null; created_at: string }

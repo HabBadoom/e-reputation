@@ -617,3 +617,138 @@ def scanner_review_decide(item_id: uuid.UUID, body: ScannerDecisionIn,
     out = review.decide(db, ctx, item_id, brand_names=body.brands, discard=body.discard)
     db.commit()
     return out
+
+
+# ------------------------------------------------------------- reference list of sectors
+class SectorGroupIn(BaseModel):
+    name_fr: str = Field(min_length=1, max_length=150)
+    name_en: str = Field(default="", max_length=150)
+    name_ar: str = Field(default="", max_length=150)
+
+
+class SectorGroupPatch(BaseModel):
+    name_fr: str | None = Field(default=None, min_length=1, max_length=150)
+    name_en: str | None = Field(default=None, max_length=150)
+    name_ar: str | None = Field(default=None, max_length=150)
+    sort_order: int | None = Field(default=None, ge=0, le=100000)
+    active: bool | None = None
+
+
+class SectorEntryIn(SectorGroupIn):
+    group_id: uuid.UUID
+
+
+class SectorEntryPatch(SectorGroupPatch):
+    group_id: uuid.UUID | None = None
+
+
+def _slug(name: str, taken: set[str]) -> str:
+    import re
+    import unicodedata
+    base = re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", name).encode(
+        "ascii", "ignore").decode().lower()).strip("_")[:50] or "sector"
+    key, i = base, 2
+    while key in taken:
+        key, i = f"{base}_{i}", i + 1
+    return key
+
+
+def _clean_names(data: dict[str, Any]) -> dict[str, Any]:
+    return {k: (" ".join(v.split()) if isinstance(v, str) else v) for k, v in data.items()}
+
+
+@router.get("/sector-catalog")
+def admin_sector_catalog(ctx: AuthContext = Depends(require_platform_admin),
+                         db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    """The whole reference list, retired entries included."""
+    from app.modules.catalog.router import reference_list
+    return [g.model_dump() for g in reference_list(db, include_inactive=True)]
+
+
+@router.post("/sector-catalog/groups", status_code=201)
+def add_sector_group(body: SectorGroupIn, request: Request,
+                     ctx: AuthContext = Depends(require_platform_admin),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.db.models import SectorGroup
+    data = _clean_names(body.model_dump())
+    taken = set(db.scalars(select(SectorGroup.key)))
+    last = db.scalar(select(text("coalesce(max(sort_order), 0)")).select_from(SectorGroup)) or 0
+    g = SectorGroup(key=_slug(data["name_fr"], taken), sort_order=int(last) + 10, **data)
+    db.add(g)
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.sector_group_added", target_type="sector_group",
+           meta={"name": g.name_fr}, request=request)
+    db.commit()
+    return {"id": g.id, "key": g.key}
+
+
+@router.patch("/sector-catalog/groups/{group_id}")
+def update_sector_group(group_id: uuid.UUID, body: SectorGroupPatch, request: Request,
+                        ctx: AuthContext = Depends(require_platform_admin),
+                        db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.db.models import SectorGroup
+    g = db.get(SectorGroup, group_id)
+    if g is None:
+        raise NotFound("Group not found")
+    changes = _clean_names(body.model_dump(exclude_unset=True))
+    for k, v in changes.items():
+        setattr(g, k, v)
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.sector_group_updated", target_type="sector_group",
+           meta={"group": g.key, **changes}, request=request)
+    db.commit()
+    return {"id": g.id, "key": g.key}
+
+
+def _flush_sector(db: Session) -> None:
+    from sqlalchemy.exc import IntegrityError
+    try:
+        db.flush()
+    except IntegrityError as e:
+        db.rollback()
+        raise AppError("This sector already exists in the group", code="duplicate",
+                       status_code=409) from e
+
+
+@router.post("/sector-catalog/sectors", status_code=201)
+def add_sector_entry(body: SectorEntryIn, request: Request,
+                     ctx: AuthContext = Depends(require_platform_admin),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.db.models import SectorCatalog, SectorGroup
+    if db.get(SectorGroup, body.group_id) is None:
+        raise NotFound("Group not found")
+    data = _clean_names(body.model_dump())
+    taken = set(db.scalars(select(SectorCatalog.key)))
+    last = db.scalar(select(text("coalesce(max(sort_order), 0)")).select_from(SectorCatalog)
+                     .where(SectorCatalog.group_id == body.group_id)) or 0
+    c = SectorCatalog(key=_slug(data["name_fr"], taken), sort_order=int(last) + 10, **data)
+    db.add(c)
+    _flush_sector(db)
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.sector_added", target_type="sector", meta={"name": c.name_fr},
+           request=request)
+    db.commit()
+    return {"id": c.id, "key": c.key}
+
+
+@router.patch("/sector-catalog/sectors/{sector_id}")
+def update_sector_entry(sector_id: uuid.UUID, body: SectorEntryPatch, request: Request,
+                        ctx: AuthContext = Depends(require_platform_admin),
+                        db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Rename, move to another group, or retire (active=false): brands that already use a
+    retired sector keep it; it is no longer offered."""
+    from app.db.models import SectorCatalog, SectorGroup
+    c = db.get(SectorCatalog, sector_id)
+    if c is None:
+        raise NotFound("Sector not found")
+    changes = _clean_names(body.model_dump(exclude_unset=True))
+    if changes.get("group_id") and db.get(SectorGroup, changes["group_id"]) is None:
+        raise NotFound("Group not found")
+    for k, v in changes.items():
+        setattr(c, k, v)
+    _flush_sector(db)
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.sector_updated", target_type="sector",
+           meta={"sector": c.key, **{k: str(v) for k, v in changes.items()}}, request=request)
+    db.commit()
+    return {"id": c.id, "key": c.key}

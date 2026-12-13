@@ -8,13 +8,13 @@ import { BrandSelect } from "@/components/intel";
 import { useI18n } from "@/components/providers";
 import { activeCount, LIST_OPTIONS, resetFilters, type ListKey, type PageFilters } from "@/lib/analytics/filters";
 import { PERIODS } from "@/lib/analytics/types";
-import { api, type Sector } from "@/lib/api";
+import { api, sectorLabel, type Sector } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 import { useTags } from "./DrilldownDrawer";
 import { useOptionLabel } from "./labels";
 
 export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (f: PageFilters) => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const label = useOptionLabel();
   const set = (patch: Partial<PageFilters>) => onChange({ ...value, ...patch });
   const setList = (k: ListKey, v: string[]) => {
@@ -61,7 +61,7 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
           <select className="field w-40" aria-label={t("an.f.sector")} value={value.sector ?? ""}
                   onChange={(e) => set({ sector: e.target.value || null })}>
             <option value="">{t("an.f.allSectors")}</option>
-            {sectors.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {sectors.data?.map((s) => <option key={s.id} value={s.id}>{sectorLabel(s, locale)}</option>)}
           </select>
         )}
         {lists.map((k) => (

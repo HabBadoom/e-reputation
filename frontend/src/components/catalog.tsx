@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type BillingOverview, type Competitor, type Keyword, type Product, type Sector } from "@/lib/api";
+import { api, sectorLabel, type BillingOverview, type CatalogGroup, type Competitor, type Keyword, type Product, type Sector } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { splitList } from "@/lib/format";
 import { useI18n } from "./providers";
@@ -33,21 +33,29 @@ export function TrackedNames() {
   );
 }
 
-/** Lines of business of the brand (Huile, Margarine…): they organise products and competitors. */
+export function useSectorCatalog() {
+  return useQuery({ queryKey: ["sector-catalog"], staleTime: 10 * 60_000,
+                    queryFn: () => api.get<CatalogGroup[]>("/sector-catalog") });
+}
+
+/** Lines of business of the brand, picked from the operator's reference list so names are the
+ * same for everyone (no "Huile" / "huiles" duplicates). */
 export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
   const list = useSectors(brandId);
-  const [name, setName] = useState("");
+  const ref = useSectorCatalog();
+  const [pick, setPick] = useState("");
   const refresh = () => qc.invalidateQueries({ queryKey: ["brand", brandId] });
   const add = useMutation({
-    mutationFn: () => api.post(`/brands/${brandId}/sectors`, { name }),
-    onSuccess: () => { setName(""); refresh(); },
+    mutationFn: () => api.post(`/brands/${brandId}/sectors`, { catalog_id: pick }),
+    onSuccess: () => { setPick(""); refresh(); },
   });
   const del = useMutation({
     mutationFn: (id: string) => api.del(`/brands/${brandId}/sectors/${id}`),
     onSuccess: refresh,
   });
+  const taken = new Set((list.data ?? []).map((s) => s.catalog_id));
   return (
     <Card title={t("catalog.sectors")}>
       <p className="mb-3 text-xs text-ink-mute">{t("catalog.sectorsHelp")}</p>
@@ -55,7 +63,8 @@ export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: 
         {list.data?.length === 0 && <li className="text-sm text-ink-mute">{t("common.none")}</li>}
         {list.data?.map((s) => (
           <li key={s.id} className="flex items-center gap-2 rounded border border-line px-2 py-1 text-sm">
-            <span dir="auto" className="font-medium">{s.name}</span>
+            <span dir="auto" className="font-medium">{sectorLabel(s, locale)}</span>
+            {!s.catalog_id && <Badge tone="warn">{t("catalog.sectorLegacy")}</Badge>}
             <span className="text-xs text-ink-mute tabular-nums">
               {s.products} {t("catalog.productsShort")} · {s.competitors} {t("catalog.competitorsShort")}
             </span>
@@ -65,14 +74,23 @@ export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: 
         ))}
       </ul>
       {canWrite && (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-          <div className="min-w-48 flex-1">
-            <Field label={t("catalog.sectorName")} required dir="auto" value={name}
-                   placeholder={t("catalog.sectorPlaceholder")} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <Button type="submit" disabled={add.isPending}>{t("common.add")}</Button>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (pick) add.mutate(); }}>
+          <label className="min-w-64 flex-1"><span className="label">{t("catalog.sectorPick")}</span>
+            <select className="field" required value={pick} onChange={(e) => setPick(e.target.value)}>
+              <option value="">—</option>
+              {ref.data?.map((g) => (
+                <optgroup key={g.id} label={sectorLabel(g, locale)}>
+                  {g.sectors.filter((x) => !taken.has(x.id)).map((x) => (
+                    <option key={x.id} value={x.id}>{sectorLabel(x, locale)}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" disabled={add.isPending || !pick}>{t("common.add")}</Button>
         </form>
       )}
+      {canWrite && <p className="mt-2 text-xs text-ink-mute">{t("catalog.sectorMissing")}</p>}
       <div className="mt-2"><ErrorBanner error={add.error ?? del.error} /></div>
     </Card>
   );
@@ -83,7 +101,7 @@ export function SectorsCard({ brandId, canWrite }: { brandId: string; canWrite: 
 export function NamedListCard({ brandId, kind, canWrite }: {
   brandId: string; kind: "products" | "competitors"; canWrite: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const qc = useQueryClient();
   const key = ["brand", brandId, kind];
   const list = useQuery({ queryKey: key, queryFn: () => api.get<Named[]>(`/brands/${brandId}/${kind}`) });
@@ -110,7 +128,7 @@ export function NamedListCard({ brandId, kind, canWrite }: {
     onSuccess: refresh,
   });
   const none = t(kind === "products" ? "catalog.noSector" : "catalog.allSectors");
-  const groups = [...(sectors.data ?? []).map((s) => ({ id: s.id, name: s.name })), { id: "", name: none }]
+  const groups = [...(sectors.data ?? []).map((s) => ({ id: s.id, name: sectorLabel(s, locale) })), { id: "", name: none }]
     .map((g) => ({ ...g, items: (list.data ?? []).filter((x) => (x.sector_id ?? "") === g.id) }))
     .filter((g) => g.items.length > 0);
   const hasSectors = (sectors.data?.length ?? 0) > 0;
@@ -140,7 +158,7 @@ export function NamedListCard({ brandId, kind, canWrite }: {
                               value={item.sector_id ?? ""} disabled={move.isPending}
                               onChange={(e) => move.mutate({ id: item.id, sectorId: e.target.value })}>
                         <option value="">{none}</option>
-                        {sectors.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        {sectors.data?.map((s) => <option key={s.id} value={s.id}>{sectorLabel(s, locale)}</option>)}
                       </select>
                     )}
                     <button aria-label={t("common.delete")} className="text-ink-mute hover:text-signal-neg"
@@ -161,7 +179,7 @@ export function NamedListCard({ brandId, kind, canWrite }: {
             <label><span className="label">{t("catalog.sector")}</span>
               <select className="field" value={sector} onChange={(e) => setSector(e.target.value)}>
                 <option value="">{none}</option>
-                {sectors.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {sectors.data?.map((s) => <option key={s.id} value={s.id}>{sectorLabel(s, locale)}</option>)}
               </select>
             </label>
           )}

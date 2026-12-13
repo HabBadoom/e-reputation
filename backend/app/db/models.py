@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Integer,
     LargeBinary,
     Numeric,
     String,
@@ -260,13 +261,40 @@ def _brand_fk() -> ForeignKeyConstraint:
                                 ondelete="CASCADE")
 
 
+class SectorGroup(Base):
+    """Platform reference list (0032): a family of sectors (FMCG — Alimentation, Santé…)."""
+    __tablename__ = "sector_groups"
+    id: Mapped[uuid.UUID] = _pk()
+    key: Mapped[str] = mapped_column(String(60))
+    name_fr: Mapped[str] = mapped_column(String(150))
+    name_en: Mapped[str] = mapped_column(String(150), default="")
+    name_ar: Mapped[str] = mapped_column(String(150), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class SectorCatalog(Base):
+    """Platform reference list (0032): one sector (Huiles alimentaires, Assurance dommages…),
+    managed by the operator so every organization uses the same names."""
+    __tablename__ = "sector_catalog"
+    id: Mapped[uuid.UUID] = _pk()
+    group_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    key: Mapped[str] = mapped_column(String(60))
+    name_fr: Mapped[str] = mapped_column(String(150))
+    name_en: Mapped[str] = mapped_column(String(150), default="")
+    name_ar: Mapped[str] = mapped_column(String(150), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class Sector(Base):
-    """A brand's line of business (Huile, Margarine…): organises products and competitors."""
+    """A brand's line of business, picked from the reference list (`catalog_id`)."""
     __tablename__ = "sectors"
     id: Mapped[uuid.UUID] = _pk()
     tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     brand_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
-    name: Mapped[str] = mapped_column(String(100))
+    name: Mapped[str] = mapped_column(String(100))      # French name, kept for older rows
+    catalog_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = _created()
 
 
