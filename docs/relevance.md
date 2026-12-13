@@ -50,3 +50,12 @@ before: listed with its label, left out of analytics.
 - Re-checked: when a mention is analysed for the first time, after a browser render, and for
   the whole brand (`relevance.assess` job) when its names, aliases, products, competitors,
   keywords or zone setting change. Migration 0028 queues one job per brand.
+
+
+## Social searches narrowed for noisy names (0.26.1)
+
+Automatic social sources search each brand term and competitor name (app/social/auto.py). A
+name whose social mentions of the last 30 days are mostly set aside (at least 10, 60 % or more
+not `ok`: a common word such as "Burn", a first name such as "Afia") is searched as
+"<name> Algérie" from the next monitoring run (no hashtag source for it); the old source is
+disabled. When both apply, "foreign" is now the reason shown before "no_context".

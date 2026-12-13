@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.connectors.apify import ApifyConnector
@@ -42,14 +42,37 @@ HASHTAG = re.compile(r"^[\w؀-ۿ]{2,100}$")
 
 
 # ------------------------------------------------------------------------------ terms
-def auto_terms(groups: list[QueryGroup], *, include_competitors: bool) -> list[str]:
-    """Brand terms first (the name, then aliases), then one name per competitor."""
+NOISY_MIN = 10           # social mentions of a name in 30 days before judging it
+NOISY_SHARE = 0.6        # share set aside (abroad, no context…) that makes a name "noisy"
+LOCAL_HINT = "Algérie"
+
+
+def noisy_names(db: Session, project: MonitoringProject) -> set[str]:
+    """Names whose social searches bring mostly set-aside mentions: a common word ("Burn"),
+    a first name ("Afia"). Their searches are narrowed to Algeria (relevance.py)."""
+    rows = db.execute(text("""
+        SELECT lower(entity_name) AS name, count(*) AS n,
+               count(*) FILTER (WHERE relevance <> 'ok') AS aside
+          FROM mentions
+         WHERE tenant_id = :t AND brand_id = :b AND parent_mention_id IS NULL
+           AND collection_method IN ('third_party_provider', 'platform_api')
+           AND collected_at > now() - interval '30 days'
+         GROUP BY 1"""), {"t": project.tenant_id, "b": project.brand_id})
+    return {r.name for r in rows if r.n >= NOISY_MIN and r.aside / r.n >= NOISY_SHARE}
+
+
+def auto_terms(groups: list[QueryGroup], *, include_competitors: bool,
+               noisy: set[str] = frozenset()) -> list[str]:  # type: ignore[assignment]
+    """Brand terms first (the name, then aliases), then one name per competitor. A noisy
+    name is searched as "<name> Algérie"."""
     s = get_settings()
     out: list[str] = []
     seen: set[str] = set()
 
     def add(t: str) -> None:
         t = " ".join(t.split())
+        if t.casefold() in noisy:
+            t = f"{t} {LOCAL_HINT}"
         if len(t) >= 2 and t.casefold() not in seen:
             seen.add(t.casefold())
             out.append(t)
@@ -79,6 +102,12 @@ def desired_sources(terms: list[str], *, youtube: bool, tiktok: bool, instagram:
     out: list[tuple[str, str]] = []
     for t in terms:
         tag = t.replace(" ", "")
+        if t.endswith(f" {LOCAL_HINT}"):
+            if youtube:
+                out.append(("youtube_search", t))
+            if tiktok:
+                out.append(("tiktok_search", t))
+            continue                         # no "#BurnAlgérie" hashtag
         if youtube:
             out.append(("youtube_search", t))
         if tiktok:
@@ -112,7 +141,8 @@ def reconcile(db: Session, project: MonitoringProject) -> ReconcileResult:
                 res.disabled.append(_key(src.kind, src.query))
         return res
     groups = load_query_plan(db, project)
-    terms = auto_terms(groups, include_competitors=project.include_competitors)
+    terms = auto_terms(groups, include_competitors=project.include_competitors,
+                       noisy=noisy_names(db, project))
     yt, apify = YouTubeConnector(), ApifyConnector()
     wanted = desired_sources(terms, youtube=yt.configured, tiktok=_has_actor(apify, "tiktok"),
                              instagram=_has_actor(apify, "instagram_hashtag"))

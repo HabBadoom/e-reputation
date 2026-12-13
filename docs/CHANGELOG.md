@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.1 — Fewer irrelevant social results (2026-12-13)
+
+### Changed
+- Social searches for names that bring mostly irrelevant results (a common word like "Burn", a first name like "Afia") are narrowed to "<name> Algérie" automatically, from the next monitoring run.
+- A set-aside mention from abroad now shows "hors Algérie" as its reason (rather than "aucun mot de contexte").
+
 ## 0.26.0 — Analytics: press review tab (2026-12-13)
 
 ### Added

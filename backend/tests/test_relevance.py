@@ -155,3 +155,20 @@ def test_country_only_switch(make_user):
     r = api.patch(f"/api/v1/brands/{b}", json={"country_only": False})
     assert r.status_code == 200 and r.json()["country_only"] is False
     assert _assess(api, b) == {"ok": 1}
+
+
+def test_noisy_names_are_searched_in_algeria():
+    from app.social.auto import auto_terms, desired_sources
+    groups = [QueryGroup("brand", "Cevital", ["Cevital"], [], ["huile"]),
+              QueryGroup("competitor", "Burn", ["Burn"], [], []),
+              QueryGroup("competitor", "Afia", ["Afia"], [], [])]
+    terms = auto_terms(groups, include_competitors=True, noisy={"burn"})
+    assert "Burn Algérie" in terms and "Cevital" in terms and "Afia" in terms
+    kinds = desired_sources(["Burn Algérie"], youtube=True, tiktok=True, instagram=True)
+    assert kinds == [("youtube_search", "Burn Algérie"), ("tiktok_search", "Burn Algérie")]
+
+
+def test_foreign_is_the_reason_shown_first():
+    burn = QueryGroup("competitor", "Burn", ["Burn"], [], ["boisson"])
+    assert relevance_of(text="Burn 400 calories at home with this workout", group=burn,
+                        geo="foreign", country_only=True, checked=True) == "foreign"

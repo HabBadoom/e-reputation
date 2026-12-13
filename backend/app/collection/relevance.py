@@ -151,6 +151,8 @@ def relevance_of(*, text: str, group: QueryGroup | None, geo: str, country_only:
             return "excluded_word"
         if unconfirmed and not find_terms(text, group.terms):
             return "term_not_found"
+        if country_only and geo == "foreign":
+            return "foreign"        # the clearer reason when both apply
         seen = {normalize_for_match(w) for w in context_found}
         # Context words only settle doubtful cases: in an Algerian text, the name is the brand
         # (a Cevital video about glass or hiring names no "huile" and is still Cevital).
