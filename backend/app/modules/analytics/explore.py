@@ -145,7 +145,7 @@ def _sector_names(db: Session, ctx: AuthContext, p: Params,
         (Competitor.sector_id == sector.id) | Competitor.sector_id.is_(None))))
     if chosen:
         names &= set(chosen)
-    return tuple(sorted(names)) or ("\u0000",)      # nothing in it: match nothing
+    return tuple(sorted(names)) or (" ",)   # empty: a name no entity has (names are trimmed)
 
 
 # --- shapes ---------------------------------------------------------------------------------
