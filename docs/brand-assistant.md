@@ -55,6 +55,12 @@ way (`max_brands`, `max_tracked_names`, `max_competitors_per_brand`,
 `max_competitors_per_sector`, `max_keywords_per_brand`): if one is reached nothing is saved and
 the draft stays `submitted`. The brand's mentions are then re-checked (docs/relevance.md).
 
+Monitoring starts at approval: a brand without a monitoring project gets "Veille <brand>"
+(active, every 6 hours or the plan's minimum, French and Arabic, competitors included, social
+sources reconciled), due at once. If the plan has no room for another project the approval
+still succeeds, and the screen says so with a link to the monitoring projects
+(`DraftOut.monitoring`).
+
 ## Proposal shape
 
 ```json

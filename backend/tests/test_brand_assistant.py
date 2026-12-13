@@ -131,6 +131,9 @@ def test_draft_review_and_approval(make_user, ai, platform_admin):
     r = owner.post(f"/api/v1/brand-assistant/drafts/{d['id']}/approve", json={})
     assert r.status_code == 200, r.text
     b = r.json()["brand_id"]
+    assert r.json()["monitoring"] is True                # monitoring starts at approval
+    projects = owner.get("/api/v1/monitoring-projects", params={"brand_id": b}).json()
+    assert [p["name"] for p in projects] == ["Veille Cevital"]
     brand = owner.get(f"/api/v1/brands/{b}").json()
     assert brand["name"] == "Cevital"
     assert {a["alias"] for a in brand["aliases"]} == {"سيفيتال", "Cevitale"}

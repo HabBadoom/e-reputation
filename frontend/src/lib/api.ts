@@ -486,4 +486,5 @@ export interface CatalogDraft {
   id: string; brand_id: string | null; name: string; own_brands: string[]; status: DraftStatus;
   proposal: DraftProposal | null; evidence: { n: number; title: string; url: string; snippet: string }[];
   error: string | null; review_note: string; created_at: string; submitted_at: string | null; reviewed_at: string | null;
+  monitoring?: boolean | null;
 }

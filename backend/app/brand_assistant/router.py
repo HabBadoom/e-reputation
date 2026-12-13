@@ -25,6 +25,7 @@ from app.db.models import (
     BrandKeyword,
     CatalogDraft,
     Competitor,
+    MonitoringProject,
     Product,
     Sector,
     SectorCatalog,
@@ -110,6 +111,7 @@ class DraftOut(BaseModel):
     created_at: datetime
     submitted_at: datetime | None
     reviewed_at: datetime | None
+    monitoring: bool | None = None       # approved: does the brand have an active project?
 
 
 class ReviewIn(BaseModel):
@@ -123,6 +125,14 @@ def _out(d: CatalogDraft) -> DraftOut:
                     evidence=list(d.evidence or []), error=d.error, review_note=d.review_note,
                     created_at=d.created_at, submitted_at=d.submitted_at,
                     reviewed_at=d.reviewed_at)
+
+
+def _with_monitoring(db: Session, d: CatalogDraft) -> DraftOut:
+    out = _out(d)
+    if d.status == "approved" and d.brand_id:
+        out.monitoring = bool(db.scalar(select(MonitoringProject.id).where(
+            MonitoringProject.brand_id == d.brand_id, MonitoringProject.status == "active")))
+    return out
 
 
 def _draft(db: Session, ctx: AuthContext, draft_id: uuid.UUID) -> CatalogDraft:
@@ -180,7 +190,7 @@ def list_drafts(ctx: AuthContext = Depends(require("brands:read")),
 @router.get("/drafts/{draft_id}", response_model=DraftOut)
 def get_draft(draft_id: uuid.UUID, ctx: AuthContext = Depends(require("brands:read")),
               db: Session = Depends(get_db)) -> DraftOut:
-    return _out(_draft(db, ctx, draft_id))
+    return _with_monitoring(db, _draft(db, ctx, draft_id))
 
 
 @router.put("/drafts/{draft_id}", response_model=DraftOut)
@@ -240,6 +250,8 @@ def approve(draft_id: uuid.UUID, body: ReviewIn, request: Request,
     ensure_active(db, ctx.tenant_id)
     p = Proposal.model_validate(d.proposal)
     counts = apply(db, ctx.tenant_id, d, p, user_id=ctx.user_id)
+    counts["project"] = start_monitoring(db, ctx.tenant_id, d.brand_id,  # type: ignore[arg-type]
+                                         user_id=ctx.user_id)
     d.status, d.review_note = "approved", body.note
     d.reviewed_by, d.reviewed_at = ctx.user_id, datetime.now(UTC)
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
@@ -247,10 +259,39 @@ def approve(draft_id: uuid.UUID, body: ReviewIn, request: Request,
            meta=counts, request=request)
     reassess_later(db, ctx.tenant_id, d.brand_id)  # type: ignore[arg-type]
     db.commit()
-    return _out(d)
+    return _with_monitoring(db, d)
 
 
 # ------------------------------------------------------------------ approval
+DEFAULT_FREQUENCY = 360          # minutes; raised to the plan's minimum if needed
+
+
+def start_monitoring(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, *,
+                     user_id: uuid.UUID | None) -> int:
+    """A brand without a monitoring project gets one, so monitoring starts at approval.
+    Returns 1 if created. When the plan has no room for another project, the approval still
+    succeeds and the brand page offers to create one (0)."""
+    from app.modules.billing.entitlements import PlanLimitReached, _limit
+    from app.social.auto import reconcile
+    if db.scalar(select(MonitoringProject.id).where(MonitoringProject.brand_id == brand_id)):
+        return 0
+    try:
+        ensure_capacity(db, tenant_id, "max_monitoring_projects")
+    except PlanLimitReached:
+        return 0
+    floor = _limit(db, tenant_id, "min_frequency_minutes") or 0
+    brand = db.get(Brand, brand_id)
+    p = MonitoringProject(tenant_id=tenant_id, brand_id=brand_id,
+                          name=f"Veille {brand.name}"[:200] if brand else "Veille",
+                          status="active", frequency_minutes=max(DEFAULT_FREQUENCY, floor),
+                          include_competitors=True, languages=["fr", "ar"], created_by=user_id,
+                          next_run_at=datetime.now(UTC))
+    db.add(p)
+    db.flush()
+    reconcile(db, p)
+    return 1
+
+
 def _script(alias: str, script: str) -> str:
     return script if script in ("latin", "arabic", "arabizi") else "other"
 

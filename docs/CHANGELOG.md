@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.1 — Brand assistant: monitoring starts at approval (A4) (2026-12-13)
+
+### Added
+- Approving a proposal for a brand without a monitoring project creates "Veille <brand>" (every 6 hours or the plan's minimum, competitors included), so collection starts at once; if the plan has no room for another project, the screen says so with a link.
+- Review screen: items grouped by sector, "Tout cocher / Tout décocher".
+
 ## 0.25.0 — Upgrade requests and the client sheet (2026-12-13)
 
 ### Added

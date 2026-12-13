@@ -68,6 +68,12 @@ function Items({ title, help, items, onChange, editable, sectors }: {
   const groups = useSectorCatalog();
   const set = (i: number, patch: Partial<DraftItem>) => onChange(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const selected = items.filter((x) => x.selected).length;
+  // Shown by sector (the list order is kept for editing); items without a sector last.
+  const label = (x: DraftItem) => (x.sector_id && sectors.get(x.sector_id) ? sectorLabel(sectors.get(x.sector_id)!, locale) : "");
+  const order = items.map((x, i) => i).sort((a, b) => {
+    const la = label(items[a]); const lb = label(items[b]);
+    return la === lb ? a - b : !la ? 1 : !lb ? -1 : la.localeCompare(lb, locale);
+  });
   return (
     <Card title={<span>{title} <span className="text-sm font-normal text-ink-mute">({selected}/{items.length})</span></span>}
           action={editable && (
@@ -77,9 +83,23 @@ function Items({ title, help, items, onChange, editable, sectors }: {
           )}>
       <p className="mb-3 text-xs text-ink-mute">{help}</p>
       {items.length === 0 && <p className="text-sm text-ink-mute">{t("common.none")}</p>}
+      {editable && items.length > 1 && (
+        <p className="mb-2 flex gap-4 text-xs">
+          <button className="text-brand hover:underline" onClick={() => onChange(items.map((x) => ({ ...x, selected: true })))}>{t("ba.tickAll")}</button>
+          <button className="text-brand hover:underline" onClick={() => onChange(items.map((x) => ({ ...x, selected: false })))}>{t("ba.untickAll")}</button>
+        </p>
+      )}
       <ul className="divide-y divide-line">
-        {items.map((x, i) => (
+        {order.map((i, pos) => {
+          const x = items[i];
+          const heading = pos === 0 || label(items[order[pos - 1]]) !== label(x);
+          return (
           <li key={i} className={`grid gap-2 py-3 md:grid-cols-[auto_1fr_16rem_auto] md:items-start ${x.selected ? "" : "opacity-60"}`}>
+            {heading && (
+              <p className="text-xs font-medium uppercase tracking-wide text-ink-soft md:col-span-4" dir="auto">
+                {label(x) || t("catalog.noSector")}
+              </p>
+            )}
             <input type="checkbox" className="mt-2.5" aria-label={t("ba.keep")} checked={x.selected} disabled={!editable}
                    onChange={(e) => set(i, { selected: e.target.checked })} />
             <div className="min-w-0 space-y-1.5">
@@ -112,7 +132,8 @@ function Items({ title, help, items, onChange, editable, sectors }: {
                         onClick={() => onChange(items.filter((_, j) => j !== i))}>×</button>
               : <span />}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </Card>
   );
@@ -244,7 +265,13 @@ export default function DraftPage() {
         <Card title={t("ba.rejectedNote")}><p className="whitespace-pre-line text-sm" dir="auto">{d.review_note}</p></Card>
       )}
       {d.status === "approved" && d.brand_id && (
-        <Card><p className="text-sm">{t("ba.approvedDone")} <Link className="text-brand hover:underline" href={`/brands/${d.brand_id}`}>{t("ba.openBrand")}</Link></p></Card>
+        <Card>
+          <p className="text-sm">
+            {t(d.monitoring ? "ba.approvedMonitoring" : "ba.approvedNoMonitoring")}{" "}
+            <Link className="text-brand hover:underline" href={`/brands/${d.brand_id}`}>{t("ba.openBrand")}</Link>
+            {!d.monitoring && <> · <Link className="text-brand hover:underline" href="/monitoring">{t("ba.createMonitoring")}</Link></>}
+          </p>
+        </Card>
       )}
 
       {p && (
