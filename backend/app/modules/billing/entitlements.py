@@ -100,6 +100,8 @@ def plan_info(db: Session, tenant_id: uuid.UUID) -> PlanInfo:
     sub, plan = row
     ents = {e.key: e.value for e in db.scalars(
         select(PlanEntitlement).where(PlanEntitlement.plan_id == plan.id))}
+    # The operator's per-client limits win over the plan's (None there = no limit).
+    ents.update({k: v for k, v in (sub.limit_overrides or {}).items() if k in KEYS})
     return PlanInfo(plan.key, plan.name, sub.status, sub.trial_ends_at,
                     {k: ents.get(k) for k in KEYS})
 
@@ -157,7 +159,7 @@ def ensure_capacity(db: Session, tenant_id: uuid.UUID, key: str, *,
     else:
         current = usage(db, tenant_id)[key]
     if current >= limit:
-        raise PlanLimitReached(f"Your plan allows {limit} ({key}). Contact us to upgrade.")
+        raise PlanLimitReached(f"Your plan allows {limit} ({key}). Choose a higher plan.")
 
 
 def ensure_frequency(db: Session, tenant_id: uuid.UUID, minutes: int) -> None:
@@ -185,4 +187,4 @@ def remaining_this_month(db: Session, tenant_id: uuid.UUID, key: str) -> int | N
 def ensure_monthly(db: Session, tenant_id: uuid.UUID, key: str, amount: int = 1) -> None:
     left = remaining_this_month(db, tenant_id, key)
     if left is not None and left < amount:
-        raise PlanLimitReached(f"Monthly limit reached ({key}). Contact us to upgrade.")
+        raise PlanLimitReached(f"Monthly limit reached ({key}). Choose a higher plan.")

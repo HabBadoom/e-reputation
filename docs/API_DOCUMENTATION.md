@@ -191,3 +191,23 @@ def verify(secret: str, headers, body: bytes) -> bool:
     mac = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
     return hmac.compare_digest("sha256=" + mac, headers["X-RepIntel-Signature"])
 ```
+
+
+## Upgrades and the client sheet (0.25.0)
+
+- A `plan_limit_reached` error (HTTP 402) is shown with a "Choisir une offre supérieure" button that
+  leads to `/billing#plans`; the owner or an administrator (`billing:manage`) sends
+  `POST /api/v1/billing/plan-request`. The account keeps working with its current plan meanwhile.
+- `POST /api/v1/admin/tenants/{id}/requests/{rid}` `{"status": "done"}` now **applies** the requested
+  plan and billing interval (a trial, expired or cancelled subscription becomes active);
+  `declined` leaves the plan unchanged.
+- Client sheet (platform administrators): `GET /api/v1/admin/tenants/{id}` also returns `status`,
+  `default_locale`, `limits` (per key: plan value, this client's override or `"inherit"`,
+  value applied, usage), `members` and `brands`.
+  - `PATCH /api/v1/admin/tenants/{id}` `{name, status: active|suspended, default_locale}`
+    (an operator cannot suspend their own organization).
+  - `PUT /api/v1/admin/tenants/{id}/billing-account`: the client's legal details.
+  - `PUT /api/v1/admin/tenants/{id}/limits` `{"overrides": {"max_tracked_names": 15,
+    "max_webhooks": null}}`: limits for this client only (`null` = no limit; absent keys follow
+    the plan; migration 0034, `subscriptions.limit_overrides`). They apply everywhere the plan's
+    limits do.

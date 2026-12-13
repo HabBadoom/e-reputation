@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_auth
@@ -22,13 +22,18 @@ from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
 from app.db.models import (
     BillingAccount,
+    Brand,
+    Competitor,
     ConnectorPolicy,
     Invoice,
     InvoiceLine,
+    Membership,
     Plan,
     PlanChangeRequest,
     PlanEntitlement,
     PlanPrice,
+    Product,
+    Role,
     Subscription,
     Tenant,
     User,
@@ -37,6 +42,7 @@ from app.db.models import (
 from app.db.session import get_db, set_context
 from app.modules.audit.service import record
 from app.modules.billing.entitlements import KEYS
+from app.modules.billing.router import AccountIn
 from app.nlp import budget as ai_budget
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -124,6 +130,18 @@ def _account_out(acct: BillingAccount | None) -> dict[str, Any]:
         "nif", "nis", "article_imposition", "vat_number", "currency")}
 
 
+def _limits_out(db: Session, tenant_id: uuid.UUID, sub: Subscription) -> list[dict[str, Any]]:
+    """Each limit: the plan's value, the client's own (if any), what applies, what is used."""
+    from app.modules.billing.entitlements import plan_info, usage
+    plan = {e.key: e.value for e in db.scalars(
+        select(PlanEntitlement).where(PlanEntitlement.plan_id == sub.plan_id))}
+    over = sub.limit_overrides or {}
+    used = usage(db, tenant_id)
+    applied = plan_info(db, tenant_id).limits
+    return [{"key": k, "plan": plan.get(k), "override": over.get(k, "inherit"),
+             "effective": applied.get(k), "used": used.get(k)} for k in KEYS]
+
+
 @router.get("/tenants/{tenant_id}")
 def tenant_detail(tenant_id: uuid.UUID, ctx: AuthContext = Depends(require_platform_admin),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -140,6 +158,21 @@ def tenant_detail(tenant_id: uuid.UUID, ctx: AuthContext = Depends(require_platf
         "invoices": [_invoice_out(db, i) for i in db.scalars(
             select(Invoice).where(Invoice.tenant_id == tenant_id)
             .order_by(Invoice.created_at.desc()))],
+        "status": t.status, "default_locale": t.default_locale,
+        "limits": _limits_out(db, tenant_id, sub),
+        "members": [{"id": u.id, "email": u.email, "name": u.full_name, "role": role,
+                     "status": m.status, "last_login_at": u.last_login_at}
+                    for m, u, role in db.execute(
+                        select(Membership, User, Role.key).join(User, User.id == Membership.user_id)
+                        .join(Role, Role.id == Membership.role_id)
+                        .where(Membership.tenant_id == tenant_id).order_by(User.email))],
+        "brands": [{"id": b.id, "name": b.name,
+                    "products": db.scalar(select(func.count()).select_from(Product)
+                                          .where(Product.brand_id == b.id)) or 0,
+                    "competitors": db.scalar(select(func.count()).select_from(Competitor)
+                                             .where(Competitor.brand_id == b.id)) or 0}
+                   for b in db.scalars(select(Brand).where(Brand.tenant_id == tenant_id)
+                                       .order_by(Brand.name))],
         "requests": [{"id": r.id, "plan_key": db.get(Plan, r.plan_id).key,
                       "billing_interval": r.billing_interval, "message": r.message,
                       "status": r.status, "created_at": r.created_at}
@@ -223,11 +256,98 @@ def handle_request(tenant_id: uuid.UUID, request_id: uuid.UUID, body: RequestDec
     if r is None or r.tenant_id != tenant_id or r.status != "pending":
         raise NotFound("Pending request not found")
     r.status, r.handled_by, r.handled_at = body.status, ctx.user_id, datetime.now(UTC)
+    meta: dict[str, Any] = {}
+    if body.status == "done":
+        # Approving applies the plan asked for; the client keeps working meanwhile.
+        sub = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).one()
+        before = _sub_out(db, sub).model_dump(mode="json")
+        sub.plan_id = r.plan_id
+        if r.billing_interval:
+            sub.billing_interval = r.billing_interval
+        if sub.status in ("trialing", "expired", "canceled"):
+            sub.status = "active"
+        sub.updated_at = datetime.now(UTC)
+        db.flush()
+        meta = {"before": before, "after": _sub_out(db, sub).model_dump(mode="json")}
     record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
            action=f"platform.plan_request_{body.status}", target_type="plan_change_request",
-           target_id=r.id, request=request)
+           target_id=r.id, meta=meta, request=request)
     db.commit()
     return {"status": r.status}
+
+
+# ------------------------------------------------------------- client sheet: details
+class TenantPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    status: Literal["active", "suspended"] | None = None
+    default_locale: Literal["fr", "ar", "en"] | None = None
+
+
+@router.patch("/tenants/{tenant_id}")
+def update_tenant(tenant_id: uuid.UUID, body: TenantPatch, request: Request,
+                  ctx: AuthContext = Depends(require_platform_admin),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    t = _enter(db, ctx, tenant_id)
+    changes = body.model_dump(exclude_unset=True)
+    if "name" in changes:
+        changes["name"] = " ".join(changes["name"].split())
+    if tenant_id == ctx.tenant_id and changes.get("status") == "suspended":
+        raise AppError("You cannot suspend your own organization", code="forbidden",
+                       status_code=403)
+    for k, v in changes.items():
+        setattr(t, k, v)
+    t.updated_at = datetime.now(UTC)
+    record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
+           action="platform.tenant_updated", target_type="tenant", target_id=tenant_id,
+           meta=changes, request=request)
+    db.commit()
+    return {"id": t.id, "name": t.name, "status": t.status, "default_locale": t.default_locale}
+
+
+@router.put("/tenants/{tenant_id}/billing-account")
+def update_billing_account(tenant_id: uuid.UUID, body: AccountIn, request: Request,
+                           ctx: AuthContext = Depends(require_platform_admin),
+                           db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The client's legal details, as printed on invoices, corrected by the operator."""
+    _enter(db, ctx, tenant_id)
+    acct = db.get(BillingAccount, tenant_id)
+    if acct is None:
+        acct = BillingAccount(tenant_id=tenant_id)
+        db.add(acct)
+    for k, v in body.model_dump().items():
+        setattr(acct, k, v.strip() if isinstance(v, str) else v)
+    acct.updated_at = datetime.now(UTC)
+    record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
+           action="platform.billing_account_updated", target_type="tenant",
+           target_id=tenant_id, request=request)
+    db.commit()
+    return {"account": _account_out(acct), "missing_fields": inv_svc.missing_buyer_fields(acct)}
+
+
+class LimitsIn(BaseModel):
+    # {key: n} sets a client-specific limit, {key: null} means no limit; absent keys follow
+    # the plan.
+    overrides: dict[str, int | None] = Field(default_factory=dict)
+
+
+@router.put("/tenants/{tenant_id}/limits")
+def update_limits(tenant_id: uuid.UUID, body: LimitsIn, request: Request,
+                  ctx: AuthContext = Depends(require_platform_admin),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    _enter(db, ctx, tenant_id)
+    bad = [k for k, v in body.overrides.items() if k not in KEYS or (v is not None and v < 0)]
+    if bad:
+        raise AppError(f"Unknown key or negative value: {', '.join(bad)}",
+                       code="validation_error", status_code=422)
+    sub = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).one()
+    before = dict(sub.limit_overrides or {})
+    sub.limit_overrides = dict(body.overrides)
+    sub.updated_at = datetime.now(UTC)
+    record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
+           action="platform.limits_changed", target_type="subscription", target_id=sub.id,
+           meta={"before": before, "after": sub.limit_overrides}, request=request)
+    db.commit()
+    return {"overrides": sub.limit_overrides}
 
 
 # ----------------------------------------------------------------------- invoices

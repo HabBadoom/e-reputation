@@ -9,7 +9,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { SectorPicker, useSectorCatalog } from "@/components/catalog";
 import { useI18n } from "@/components/providers";
-import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
+import { Badge, Button, Card, ErrorBanner, Spinner, UpgradeLink } from "@/components/ui";
 import {
   api, sectorLabel, type BillingOverview, type CatalogDraft, type CatalogSector, type DraftItem,
   type DraftProposal, type DraftSpelling, type DraftWord,
@@ -173,7 +173,7 @@ function Limits({ d, p }: { d: CatalogDraft; p: DraftProposal }) {
     <div className={`rounded border px-3 py-2 text-sm ${over || overPer ? "border-signal-neg/40 text-signal-neg" : "border-line text-ink-soft"}`}>
       {t("ba.limitNames", { used, adding, limit: limit ?? "∞" })}
       {overPer && <> · {t("ba.limitPerSector", { limit: perLimit ?? 0 })}</>}
-      {(over || overPer) && <p className="mt-1 text-xs">{t("ba.limitHelp")}</p>}
+      {(over || overPer) && <p className="mt-1 flex flex-wrap items-center gap-3 text-xs">{t("ba.limitHelp")} <UpgradeLink /></p>}
     </div>
   );
 }

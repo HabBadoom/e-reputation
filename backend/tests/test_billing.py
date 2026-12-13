@@ -361,3 +361,55 @@ def test_period_dates_are_not_invented(make_user, platform_admin):
                      json={"lines": LINES}).json()
     assert inv["period_start"] is None and inv["issue_date"] is None
     assert inv["amount_in_words"] in ("", None)
+
+
+def test_upgrade_request_approved_applies_the_plan(make_user, platform_admin, custom_plan):
+    admin, customer = _admin_and_customer(make_user, platform_admin)
+    custom_plan(customer, max_brands=1)
+    target = custom_plan(make_user(org="Placeholder 2"), max_brands=5)
+    admin.patch(f"/api/v1/admin/plans/{target}", json={"is_public": True})
+    customer.post("/api/v1/brands", json={"name": "Une"})
+    r = customer.post("/api/v1/brands", json={"name": "Deux"})
+    assert r.status_code == 402 and "higher plan" in r.json()["error"]["message"]
+    customer.post("/api/v1/billing/plan-request", json={"plan_key": target,
+                                                         "billing_interval": "year"})
+    # Meanwhile the client keeps working within the current plan.
+    assert customer.get("/api/v1/brands").status_code == 200
+    rid = admin.get(f"/api/v1/admin/tenants/{customer.tenant_id}").json()["requests"][0]["id"]
+    r = admin.post(f"/api/v1/admin/tenants/{customer.tenant_id}/requests/{rid}",
+                   json={"status": "done"})
+    assert r.status_code == 200
+    billing = customer.get("/api/v1/billing").json()
+    assert billing["plan"]["key"] == target and billing["plan"]["limits"]["max_brands"] == 5
+    assert customer.post("/api/v1/brands", json={"name": "Deux"}).status_code == 201
+
+
+def test_client_sheet(make_user, platform_admin, custom_plan):
+    admin, customer = _admin_and_customer(make_user, platform_admin)
+    custom_plan(customer, max_brands=1)
+    customer.post("/api/v1/brands", json={"name": "Une"})
+    tid = customer.tenant_id
+    # A limit for this client only, above its plan.
+    assert admin.put(f"/api/v1/admin/tenants/{tid}/limits",
+                     json={"overrides": {"max_bogus": 2}}).status_code == 422
+    r = admin.put(f"/api/v1/admin/tenants/{tid}/limits",
+                  json={"overrides": {"max_brands": 3, "max_webhooks": None}})
+    assert r.status_code == 200
+    limits = customer.get("/api/v1/billing").json()["plan"]["limits"]
+    assert limits["max_brands"] == 3 and limits["max_webhooks"] is None
+    assert customer.post("/api/v1/brands", json={"name": "Deux"}).status_code == 201
+    d = admin.get(f"/api/v1/admin/tenants/{tid}").json()
+    row = next(x for x in d["limits"] if x["key"] == "max_brands")
+    assert (row["plan"], row["override"], row["effective"], row["used"]) == (1, 3, 3, 2)
+    assert next(x for x in d["limits"] if x["key"] == "max_users")["override"] == "inherit"
+    assert {b["name"] for b in d["brands"]} == {"Une", "Deux"}
+    assert d["members"][0]["email"] == customer.email and d["members"][0]["role"] == "owner"
+    # Details and legal information.
+    r = admin.patch(f"/api/v1/admin/tenants/{tid}", json={"name": "  Client  SPA  ",
+                                                           "default_locale": "ar"})
+    assert r.json()["name"] == "Client SPA" and r.json()["default_locale"] == "ar"
+    r = admin.put(f"/api/v1/admin/tenants/{tid}/billing-account",
+                  json={"legal_name": "Client SPA", "nif": "0012345", "city": "Oran"})
+    assert r.status_code == 200 and r.json()["account"]["nif"] == "0012345"
+    assert admin.patch(f"/api/v1/admin/tenants/{admin.tenant_id}",
+                       json={"status": "suspended"}).status_code == 403

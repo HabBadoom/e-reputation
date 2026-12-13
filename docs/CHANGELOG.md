@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.0 — Upgrade requests and the client sheet (2026-12-13)
+
+### Added
+- **"Choisir une offre supérieure"** on every plan-limit error and in the brand assistant's limit bar, leading to the plans of the billing page; the account keeps working with its current plan until the request is handled.
+- Operator console, **client sheet**: organization (name, access active/suspended, default language), plan requests with **Approve (apply the plan)**, subscription, **limits for this client only** on top of the plan (number or ∞; migration 0034), legal details editable, members and brands.
+
+### Changed
+- Approving a plan request applies the plan and billing interval at once.
+
 ## 0.24.2 — Brand assistant: sources for competitors, plan-aware ticking (2026-12-13)
 
 ### Changed

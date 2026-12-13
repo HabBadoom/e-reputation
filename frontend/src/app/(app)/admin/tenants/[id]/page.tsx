@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/components/providers";
 import { TenantSocial } from "@/components/social-admin";
-import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
+import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import { api, type AdminInvoice, type AdminPlan, type AdminSubscription, type AdminTenantDetail } from "@/lib/api";
 import { fmtDay, fmtMoney, invoiceTone, parseMoney } from "@/lib/billing";
 import type { MessageKey } from "@/lib/i18n";
@@ -283,7 +283,7 @@ function RequestsCard({ d }: { d: AdminTenantDetail }) {
             {r.message && <span className="w-full text-ink-soft">“{r.message}”</span>}
             {r.status === "pending" && (
               <span className="ms-auto flex gap-3">
-                <button className="text-brand hover:underline" onClick={() => decide.mutate({ rid: r.id, status: "done" })}>{t("adm.markDone")}</button>
+                <button className="text-brand hover:underline" onClick={() => decide.mutate({ rid: r.id, status: "done" })}>{t("adm.approvePlan")}</button>
                 <button className="text-signal-neg hover:underline" onClick={() => decide.mutate({ rid: r.id, status: "declined" })}>{t("adm.decline")}</button>
               </span>
             )}
@@ -296,6 +296,164 @@ function RequestsCard({ d }: { d: AdminTenantDetail }) {
   );
 }
 
+// ---- Client sheet: details, limits, legal information, members, brands -------------------
+function DetailsCard({ d }: { d: AdminTenantDetail }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const [f, setF] = useState({ name: d.name, status: d.status === "suspended" ? "suspended" : "active", default_locale: d.default_locale });
+  const save = useMutation({
+    mutationFn: () => api.patch(`/admin/tenants/${d.id}`, f),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
+  });
+  return (
+    <Card title={t("adm.sheet.details")}>
+      <form className="grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <Field label={t("adm.sheet.name")} required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <label><span className="label">{t("adm.sheet.status")}</span>
+          <select className="field" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as "active" | "suspended" })}>
+            <option value="active">{t("adm.sheet.active")}</option>
+            <option value="suspended">{t("adm.sheet.suspended")}</option>
+          </select>
+        </label>
+        <label><span className="label">{t("adm.sheet.locale")}</span>
+          <select className="field" value={f.default_locale} onChange={(e) => setF({ ...f, default_locale: e.target.value as "fr" | "ar" | "en" })}>
+            <option value="fr">Français</option><option value="ar">العربية</option><option value="en">English</option>
+          </select>
+        </label>
+        <div className="sm:col-span-3 flex items-center gap-3">
+          <Button type="submit" disabled={save.isPending}>{t("common.save")}</Button>
+          {save.isSuccess && <span className="text-sm text-signal-pos">{t("common.saved")}</span>}
+        </div>
+      </form>
+      {f.status === "suspended" && <p className="mt-2 text-xs text-signal-warn">{t("adm.sheet.suspendHelp")}</p>}
+      <ErrorBanner error={save.error} />
+    </Card>
+  );
+}
+
+/** Each limit: the plan's, this client's own (empty = follows the plan, "∞" = no limit). */
+function LimitsCard({ d }: { d: AdminTenantDetail }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const init = Object.fromEntries(d.limits.map((l) => [l.key, l.override === "inherit" ? "" : l.override === null ? "∞" : String(l.override)]));
+  const [v, setV] = useState<Record<string, string>>(init);
+  const save = useMutation({
+    mutationFn: () => {
+      const overrides: Record<string, number | null> = {};
+      for (const [k, x] of Object.entries(v)) {
+        const s = x.trim();
+        if (s === "") continue;
+        overrides[k] = s === "∞" ? null : Number(s);
+      }
+      return api.put(`/admin/tenants/${d.id}/limits`, { overrides });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
+  });
+  const show = (n: number | null | undefined) => (n === null || n === undefined ? "∞" : n.toLocaleString());
+  return (
+    <Card title={t("adm.sheet.limits")}>
+      <p className="mb-3 text-xs text-ink-mute">{t("adm.sheet.limitsHelp")}</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="text-start text-xs text-ink-mute">
+            <th className="py-1 text-start font-medium">{t("adm.sheet.limit")}</th>
+            <th className="py-1 text-end font-medium">{t("adm.sheet.plan")}</th>
+            <th className="py-1 text-end font-medium">{t("adm.sheet.override")}</th>
+            <th className="py-1 text-end font-medium">{t("adm.sheet.used")}</th>
+          </tr></thead>
+          <tbody className="divide-y divide-line">
+            {d.limits.map((l) => {
+              const over = l.effective !== null && l.used !== null && l.used >= l.effective;
+              return (
+                <tr key={l.key}>
+                  <td className="py-1.5">{t(`plan.${l.key}` as MessageKey)}</td>
+                  <td className="py-1.5 text-end tabular-nums text-ink-soft">{show(l.plan)}</td>
+                  <td className="py-1.5 text-end">
+                    <input className="field ms-auto w-24 py-1 text-end tabular-nums" inputMode="numeric" placeholder="—"
+                           value={v[l.key] ?? ""} aria-label={t("adm.sheet.override")}
+                           onChange={(e) => setV({ ...v, [l.key]: e.target.value.replace(/[^0-9∞]/g, "") })} />
+                  </td>
+                  <td className={`py-1.5 text-end tabular-nums ${over ? "text-signal-neg" : ""}`}>
+                    {l.used === null ? "—" : `${l.used.toLocaleString()} / ${show(l.effective)}`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <Button disabled={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+        {save.isSuccess && <span className="text-sm text-signal-pos">{t("common.saved")}</span>}
+      </div>
+      <ErrorBanner error={save.error} />
+    </Card>
+  );
+}
+
+const ACCOUNT_FIELDS = ["legal_name", "address", "city", "postal_code", "email", "phone", "rc", "nif", "nis", "article_imposition", "vat_number"] as const;
+
+function AccountCard({ d }: { d: AdminTenantDetail }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const [f, setF] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries(ACCOUNT_FIELDS.map((k) => [k, String(d.billing_account[k] ?? "")])),
+    country: String(d.billing_account.country ?? "DZ"), currency: String(d.billing_account.currency ?? "DZD"),
+  }));
+  const save = useMutation({
+    mutationFn: () => api.put(`/admin/tenants/${d.id}/billing-account`, f),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
+  });
+  return (
+    <Card title={t("bill.account")}>
+      <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        {ACCOUNT_FIELDS.map((k) => (
+          <Field key={k} label={t(`bill.f.${k}` as MessageKey)} dir="auto" value={f[k]}
+                 onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+        ))}
+        <div className="sm:col-span-2 flex items-center gap-3">
+          <Button type="submit" disabled={save.isPending}>{t("common.save")}</Button>
+          {save.isSuccess && <span className="text-sm text-signal-pos">{t("common.saved")}</span>}
+        </div>
+      </form>
+      <ErrorBanner error={save.error} />
+    </Card>
+  );
+}
+
+function PeopleAndBrands({ d }: { d: AdminTenantDetail }) {
+  const { t, fmtDate } = useI18n();
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <Card title={`${t("adm.sheet.members")} (${d.members.length})`}>
+        <ul className="divide-y divide-line text-sm">
+          {d.members.map((m) => (
+            <li key={m.id} className="flex flex-wrap items-center gap-2 py-1.5">
+              <span className="font-medium">{m.name || m.email}</span>
+              <span className="text-xs text-ink-mute">{m.email}</span>
+              <Badge>{m.role}</Badge>
+              {m.status !== "active" && <Badge tone="warn">{m.status}</Badge>}
+              <span className="ms-auto text-xs text-ink-mute">{m.last_login_at ? fmtDate(m.last_login_at) : "—"}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <Card title={`${t("adm.sheet.brands")} (${d.brands.length})`}>
+        {d.brands.length === 0 ? <p className="text-sm text-ink-mute">{t("common.none")}</p> : (
+          <ul className="divide-y divide-line text-sm">
+            {d.brands.map((b) => (
+              <li key={b.id} className="flex items-center justify-between py-1.5">
+                <span className="font-medium" dir="auto">{b.name}</span>
+                <span className="text-xs text-ink-mute tabular-nums">{b.products} {t("catalog.productsShort")} · {b.competitors} {t("catalog.competitorsShort")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 export default function TenantAdminPage() {
   const { t, locale } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -303,7 +461,6 @@ export default function TenantAdminPage() {
   if (q.error) return <ErrorBanner error={q.error} />;
   if (!q.data) return <Spinner />;
   const d = q.data;
-  const acct = d.billing_account;
   const usageKeys = ["mentions_collected", "search_queries", "ai_calls", "ai_tokens", "reports_generated", "browser_missions", "agent_tasks", "emails_sent", "assistant_calls"];
   return (
     <div className="space-y-6">
@@ -312,9 +469,11 @@ export default function TenantAdminPage() {
         <h1 className="mt-1 text-xl font-semibold">{d.name}</h1>
         <p className="text-sm text-ink-mute"><code>{d.slug}</code> · {fmtDay(d.created_at, locale)}</p>
       </div>
-      <SubscriptionCard id={d.id} sub={d.subscription} />
-      <AiBudgetCard d={d} />
+      <DetailsCard d={d} key={`details-${d.name}-${d.status}`} />
       <RequestsCard d={d} />
+      <SubscriptionCard id={d.id} sub={d.subscription} />
+      <LimitsCard d={d} key={`limits-${JSON.stringify(d.limits.map((l) => l.override))}`} />
+      <AiBudgetCard d={d} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title={t("adm.usageMonth")}>
           <dl className="grid grid-cols-2 gap-3 text-sm">
@@ -324,16 +483,9 @@ export default function TenantAdminPage() {
             ))}
           </dl>
         </Card>
-        <Card title={t("bill.account")}>
-          {Object.keys(acct).length === 0 ? <p className="text-sm text-ink-mute">{t("adm.noAccount")}</p> : (
-            <dl className="grid grid-cols-2 gap-2 text-sm">
-              {(["legal_name", "address", "city", "email", "phone", "rc", "nif", "nis", "article_imposition", "vat_number"] as const).map((k) => (
-                <div key={k}><dt className="text-xs text-ink-mute">{t(`bill.f.${k}`)}</dt><dd className="break-words">{acct[k] || "—"}</dd></div>
-              ))}
-            </dl>
-          )}
-        </Card>
       </div>
+      <AccountCard d={d} />
+      <PeopleAndBrands d={d} />
       <InvoicesCard d={d} />
       <TenantSocial tenantId={d.id} />
     </div>

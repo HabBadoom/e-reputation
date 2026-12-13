@@ -403,6 +403,10 @@ export interface AdminTenantDetail {
   usage_month: Record<string, number>; invoices: AdminInvoice[];
   ai_budget: { used: number; limit: number | null; blocked: number; cost_per_mention: number; share: number | null };
   requests: { id: string; plan_key: string; billing_interval: string; message: string; status: string; created_at: string }[];
+  status: "active" | "suspended" | "deleted"; default_locale: "fr" | "ar" | "en";
+  limits: { key: string; plan: number | null; override: number | null | "inherit"; effective: number | null; used: number | null }[];
+  members: { id: string; email: string; name: string; role: string; status: string; last_login_at: string | null }[];
+  brands: { id: string; name: string; products: number; competitors: number }[];
 }
 export interface AdminPlan {
   key: string; name: string; description: string; is_active: boolean; is_public: boolean;

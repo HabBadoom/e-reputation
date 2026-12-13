@@ -68,6 +68,18 @@ export function Badge({ tone = "neutral", children }: { tone?: keyof typeof tone
   return <span className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
+/** Call to action shown when a plan limit stops the client: choose a higher plan (the request
+ * goes to the AynPulse team; the account keeps working with its current plan meanwhile). */
+export function UpgradeLink({ className = "" }: { className?: string }) {
+  const { t } = useI18n();
+  return (
+    <a href="/billing#plans"
+       className={`inline-flex items-center rounded bg-brand px-3 py-1 text-xs font-medium text-white hover:bg-brand-strong ${className}`}>
+      {t("bill.upgradeCta")}
+    </a>
+  );
+}
+
 export function ErrorBanner({ error }: { error: unknown }) {
   const { t } = useI18n();
   if (!error) return null;
@@ -77,10 +89,12 @@ export function ErrorBanner({ error }: { error: unknown }) {
     : error instanceof ApiError && error.status === 403 ? t("err.forbidden")
     : error instanceof ApiError ? error.message : t("common.error");
   const rid = error instanceof ApiError ? error.requestId : undefined;
+  const upgrade = error instanceof ApiError && error.code === "plan_limit_reached";
   return (
     <div role="alert" className="rounded border border-signal-neg/30 bg-signal-neg/5 px-3 py-2 text-sm text-signal-neg">
       {msg}
       {rid && <span className="ms-2 font-mono text-xs opacity-60">#{rid.slice(0, 8)}</span>}
+      {upgrade && <UpgradeLink className="ms-3" />}
     </div>
   );
 }

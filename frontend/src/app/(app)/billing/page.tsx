@@ -117,6 +117,7 @@ function PlansCard({ b, canManage }: { b: BillingOverview; canManage: boolean })
   return (
     <Card title={t("bill.plans")}>
       <p className="mb-4 text-sm text-ink-soft">{t("bill.manualHelp")}</p>
+      {!canManage && <p className="mb-4 text-sm text-ink-soft">{t("bill.askAdmin")}</p>}
       {b.pending_request && (
         <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded border border-signal-warn/30 bg-signal-warn/10 px-3 py-2 text-sm">
           <span>{t("bill.pending", { plan: pendingPlan?.name ?? b.pending_request.plan_key, date: fmtDate(b.pending_request.created_at) })}</span>
@@ -235,7 +236,7 @@ export default function BillingPage() {
         </div>
       )}
       <PlanUsageCard b={b} />
-      <PlansCard b={b} canManage={canManage} />
+      <div id="plans" className="scroll-mt-6"><PlansCard b={b} canManage={canManage} /></div>
       <InvoicesCard b={b} />
       <AccountCard b={b} canManage={canManage} />
     </div>
