@@ -214,8 +214,8 @@ def build_proposal(data: dict[str, Any], *, name: str, own_brands: list[str],
                for x in data.get("exclude_words") or [] if isinstance(x, dict)}
     exclude = [{"word": w, "reason": reasons.get(w.casefold(), ""), "selected": True}
                for w in words(data.get("exclude_words"), 10)]
-    sectors = sorted({i["sector_id"] for i in (*products, *competitors) if i["sector_id"]})
-    return {"parent": {"name": name, "aliases": parent}, "sectors": sectors,
+    # Extra sectors are the client's choice; those of the ticked items are added on approval.
+    return {"parent": {"name": name, "aliases": parent}, "sectors": [],
             "products": products, "competitors": competitors, "context": context,
             "exclude": exclude}
 

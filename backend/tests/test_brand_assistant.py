@@ -68,7 +68,7 @@ def test_proposal_is_checked():
     assert [a["alias"] for a in p["parent"]["aliases"]] == ["سيفيتال", "Cevitale"]
     assert [w["word"] for w in p["context"]] == ["huile", "زيت"]   # brand names are not words
     assert p["exclude"][0]["reason"] == "Afia, a person"
-    assert p["sectors"] == [refs["oils"]]
+    assert p["sectors"] == []          # sectors come from the ticked items on approval
 
 
 def test_spelling_scripts():
