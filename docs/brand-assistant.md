@@ -22,12 +22,16 @@ to review; **nothing is monitored before the organization's administrator approv
 2. The job searches the web (Serper, at most 6 queries: the company's brands, subsidiaries and
    products, its competitors, each brand typed by the client) and sends the name, the typed
    names, the allowed sector keys and the numbered results to the AI (strict JSON schema,
-   prompt `brand-assistant-1.0`). Status `ready`, or `failed` with a reason
+   prompt `brand-assistant-1.1`). Status `ready`, or `failed` with a reason
    (`ai_not_available`, `ai_rate_limited`…).
 3. The answer is checked (`service.build_proposal`): names cleaned (no links, tags, e-mails),
    duplicates removed, sectors limited to the operator's reference list, spellings whose script
    does not match their characters dropped, sources limited to the results really given, brand
-   names removed from context words. The names typed by the client are always kept. Rule-based
+   names removed from context words. Sources are also found by reading the results: an item
+   named in a result gets it as a source, loses "verify", and goes from low to medium
+   confidence (ticked). Generic words (produit, marque, alimentaire, Algérie, الجزائر, score…)
+   are never proposed; an exclusion word that appears in a result next to one of the company's
+   own brands is dropped (the mountain a spring water is named after). The names typed by the client are always kept. Rule-based
    spellings (without accents, without spaces) are added. Items with low confidence or no
    source are flagged `verify`; low-confidence items start unticked.
 4. The client edits the whole proposal (`PUT /drafts/{id}`), then submits it

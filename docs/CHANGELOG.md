@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.1 — Brand assistant: first real run (A4) (2026-12-13)
+
+### Changed
+- Sources: items named in the search results get those results as sources, lose "to verify" and are ticked (Tchina, Elio… were all "to verify").
+- Context words: generic words (produit, alimentaire, Algérie, الجزائر…) are no longer proposed. Exclusion words: common words (score, match…) and words seen next to the company's own brands (Djurdjura for Lalla Khedidja) are no longer proposed; reasons are written in French.
+- Prompt `brand-assistant-1.1`: clearer rules on confidence, context and exclusion words.
+
 ## 0.24.0 — Brand assistant screens (A3) (2026-12-13)
 
 ### Added

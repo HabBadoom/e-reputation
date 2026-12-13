@@ -71,6 +71,28 @@ def test_proposal_is_checked():
     assert p["sectors"] == []          # sectors come from the ticked items on approval
 
 
+def test_sources_read_from_results_and_safe_words():
+    answer = {**ANSWER,
+              "brands": [{"name": "Lalla Khedidja", "sector": "water", "confidence": "low",
+                          "sources": [], "spellings": []}],
+              "competitors": [],
+              "context_words": ["eau", "produit", "الجزائر", "alimentaire"],
+              "exclude_words": [{"word": "Djurdjura", "reason": "montagne"},
+                                {"word": "score", "reason": "sport"},
+                                {"word": "Schwarzenegger", "reason": "personne"}]}
+    evidence = [{"n": 1, "url": "https://x.dz/eau", "title": "Lalla Khedidja, l'eau du Djurdjura",
+                 "snippet": "Cevital"}]
+    p = build_proposal(answer, name="Cevital", own_brands=[], refs={"water": "w"},
+                       evidence=evidence)
+    lk = p["products"][0]
+    # Cited by nobody, but named in a result: sourced, no longer uncertain, ticked.
+    assert lk["sources"] == ["https://x.dz/eau"] and not lk["verify"]
+    assert (lk["confidence"], lk["selected"]) == ("medium", True)
+    assert [w["word"] for w in p["context"]] == ["eau"]                    # generic words out
+    # Djurdjura appears with the company's own water: not an exclusion. "score" is too common.
+    assert [w["word"] for w in p["exclude"]] == ["Schwarzenegger"]
+
+
 def test_spelling_scripts():
     assert clean_spellings([{"alias": "عافية", "script": "latin", "kind": "alias"}],
                            name="Afia") == []
