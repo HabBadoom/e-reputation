@@ -401,7 +401,8 @@ def test_client_sheet(make_user, platform_admin, custom_plan):
     d = admin.get(f"/api/v1/admin/tenants/{tid}").json()
     row = next(x for x in d["limits"] if x["key"] == "max_brands")
     assert (row["plan"], row["override"], row["effective"], row["used"]) == (1, 3, 3, 2)
-    assert next(x for x in d["limits"] if x["key"] == "max_users")["override"] == "inherit"
+    assert next(x for x in d["limits"] if x["key"] == "max_webhooks")["override"] is None
+    assert next(x for x in d["limits"] if x["key"] == "max_members")["override"] == "inherit"
     assert {b["name"] for b in d["brands"]} == {"Une", "Deux"}
     assert d["members"][0]["email"] == customer.email and d["members"][0]["role"] == "owner"
     # Details and legal information.
