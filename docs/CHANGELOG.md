@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.3 — Comments never counted as posts (2026-12-13)
+
+### Fixed
+- Replies (YouTube, TikTok, Facebook) and Scanner comments were counted as posts, so they appeared in the press review and under the "posts" content filter. A comment is now anything with the comment or reply type, a parent post, or a Scanner comment/reply. Scanner deliveries get their content type (migration 0036 fills it for past ones).
+
 ## 0.26.2 — Relevance checked at collection (2026-12-13)
 
 ### Fixed

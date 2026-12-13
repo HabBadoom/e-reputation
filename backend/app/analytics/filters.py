@@ -38,8 +38,11 @@ CHANNEL = (f"CASE WHEN {_SOCIAL} THEN coalesce(m.platform, m.raw->'scanner'->>'p
 SENTIMENT = ("CASE WHEN a.status IS DISTINCT FROM 'done' THEN 'unanalysed' "
              "ELSE lower(coalesce(a.corrected_sentiment, a.sentiment, 'unanalysed')) END")
 LANGUAGE = "coalesce(a.language, a.heuristic_language, m.language, 'unknown')"
-CONTENT = (f"CASE WHEN m.content_type = 'comment' THEN 'comment' WHEN {_SOCIAL} THEN 'post' "
-           "ELSE 'article' END")
+# Comments and replies (YouTube, TikTok, Facebook…) are comments, whatever their source;
+# Scanner deliveries say so in raw.scanner.kind (before 0036 they had no content_type).
+CONTENT = ("CASE WHEN m.content_type IN ('comment', 'reply') OR m.parent_mention_id IS NOT NULL"
+           " OR m.raw -> 'scanner' ->> 'kind' IN ('comment', 'reply') THEN 'comment'"
+           f" WHEN {_SOCIAL} THEN 'post' ELSE 'article' END")
 # Who published: the account on social networks, the site on the web.
 # Scanner deliveries carry no site of their own (an internal host): their author's name stands
 # in, and the internal host never appears.

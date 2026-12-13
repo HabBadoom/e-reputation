@@ -229,6 +229,7 @@ def deliver(db: Session, c: Content, groups: list[BrandGroup], *,
                     published_at_source="scanner_time_label" if e.published_at else None,
                     collected_at=c.captured_at or now, last_seen_at=now,
                     collection_method="scanner", connector=CONNECTOR,
+                    content_type=e.kind if e.kind in ("post", "comment", "reply") else None,
                     connector_version=CONNECTOR_VERSION, verification_status=verification,
                     content_hash=h, duplicate_of=dup,
                     raw={"scanner": {

@@ -11,7 +11,7 @@ NOW = datetime.now(UTC)
 
 
 def _add(api, brand_id, text, *, social=False, comment=False, hours=2, domain="tsa-algerie.com",
-         engagement=None):
+         engagement=None, content_type=None, method=None, raw=None):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://{domain}/{uuid.uuid4().hex[:10]}"
     with session_scope() as db:
@@ -21,10 +21,12 @@ def _add(api, brand_id, text, *, social=False, comment=False, hours=2, domain="t
             entity_name="Djezzy", url=url, canonical_url=url, domain=domain, title=text[:40],
             original_text=text, snippet="", published_at=NOW - timedelta(hours=hours),
             published_at_source="page_metadata",
-            collection_method="third_party_provider" if social else "search_api",
+            collection_method=method or ("third_party_provider" if social else "search_api"),
             connector="social" if social else "serper", connector_version="1",
             platform="facebook" if social else None,
-            content_type="comment" if comment else ("post" if social else None),
+            content_type=(None if content_type == "none" else content_type
+                          or ("comment" if comment else ("post" if social else None))),
+            raw=raw or {},
             verification_status="verified_on_page", engagement=engagement,
             content_hash=hashlib.sha256(url.encode()).hexdigest()))
 
@@ -36,6 +38,10 @@ def test_press_review(make_user):
     _add(api, b, "Djezzy : nouvelle offre", social=True, hours=3, domain="facebook.com",
          engagement={"reactions": 500, "comments": 20})
     _add(api, b, "Djezzy ma3andhach réseau", social=True, comment=True, domain="facebook.com")
+    # A YouTube reply, and a Scanner comment delivered before content types: still comments.
+    _add(api, b, "Djezzy rak 3ayi", social=True, content_type="reply", domain="youtube.com")
+    _add(api, b, "Djezzy khayeb", social=True, content_type="none", method="scanner",
+         raw={"scanner": {"kind": "comment"}}, domain="facebook.com")
     r = api.get("/api/v1/analytics/press", params={"period": "7d", "brand_id": b})
     assert r.status_code == 200, r.text
     x = r.json()
