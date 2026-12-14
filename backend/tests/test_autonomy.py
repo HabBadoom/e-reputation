@@ -512,3 +512,96 @@ def test_variants_from_ai_are_validated(make_user, monkeypatch):
     assert "<data>" in calls[0]["messages"][1]["content"]
     usage = api.get("/api/v1/billing").json()["usage_month"]
     assert usage["ai_calls"] == 1 and usage["ai_tokens"] == 50
+
+
+# ------------------------------------------------------------- free search account (0.27.0)
+FREE_REFUSAL = {"message": "Query pattern not allowed for free accounts.", "statusCode": 400}
+
+
+def _advanced(q: str) -> bool:
+    return "site:" in q or " OR " in q or '"' in q or " -" in q
+
+
+@pytest.fixture
+def free_google(monkeypatch):
+    """A free Serper account: operators are refused, plain words answer."""
+    state = {"queries": []}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        state["queries"].append(body)
+        q = body["q"]
+        if _advanced(q):
+            return httpx.Response(400, json=FREE_REFUSAL)
+        if q.endswith("groupe facebook"):
+            return httpx.Response(200, json={"organic": FB_GROUP_RESULTS})
+        if q.endswith("instagram"):
+            return httpx.Response(200, json={"organic": IG_RESULTS})
+        if q.endswith("page facebook"):
+            return httpx.Response(200, json={"organic": FB_RESULTS})
+        return httpx.Response(200, json={"organic": [], "news": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(serper_mod, "serper_client", lambda: client)
+    monkeypatch.setattr(get_settings(), "serper_api_key", SecretStr("serper-key"))
+    return state
+
+
+def test_discovery_falls_back_to_plain_queries_on_a_free_account(make_user, free_google,
+                                                                  owner_engine):
+    api = make_user()
+    b = _brand(api, aliases=())
+    p = _project(api, b["id"])
+    res = api.post(f"{S(api)}/monitoring-projects/{p['id']}/discover").json()
+    assert res["status"] == "ok" and res["new"] == 6, res
+    sent = [q["q"] for q in free_google["queries"]]
+    assert sent[0].startswith("site:")                   # one refused query, then plain words
+    assert not any(_advanced(q) for q in sent[1:])
+    assert "Djezzy groupe facebook" in sent
+    with owner_engine.begin() as c:
+        problem = c.execute(text("SELECT problem FROM connector_health WHERE key='serper'")
+                            ).scalar_one()
+    assert "free accounts" in problem
+    providers = {x["key"]: x for x in api.get(f"{S(api)}/social-sources").json()["providers"]}
+    assert "free accounts" in providers["serper"]["problem"]     # operator console only
+    # The next discovery goes straight to plain words.
+    n = len(free_google["queries"])
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE monitoring_projects SET discovery_at = NULL"))
+    api.post(f"{S(api)}/monitoring-projects/{p['id']}/discover")
+    assert not any(_advanced(q["q"]) for q in free_google["queries"][n:])
+
+
+def test_collection_searches_plain_words_on_a_free_account(make_user, free_google,
+                                                           owner_engine):
+    api = make_user()
+    b = _brand(api, aliases=("جازي",), competitors=("Mobilis",))
+    p = _project(api, b["id"])
+    _automation(api, p["id"], facebook_discovery="off")
+    api.post(f"/api/v1/monitoring-projects/{p['id']}/runs")
+    drain()
+    serper = _summary(owner_engine, p["id"])["connectors"]["serper"]
+    assert serper["status"] == "ok" and serper["mode"] == "plain", serper
+    plain = [q for q in free_google["queries"] if not _advanced(q["q"])]
+    words = {q["q"] for q in plain}
+    assert {"Djezzy", "جازي", "Mobilis"} <= words
+    assert {q["hl"] for q in plain if q["q"] == "جازي"} == {"ar"}
+
+
+def test_refused_searches_are_an_error_and_discovery_retries_tomorrow(make_user, google,
+                                                                     owner_engine):
+    api = make_user()
+    b = _brand(api, aliases=())
+    p = _project(api, b["id"])
+    google_refuses = httpx.Client(transport=httpx.MockTransport(
+        lambda req: httpx.Response(400, json={"message": "Bad request"})))
+    serper_mod.serper_client = lambda: google_refuses  # restored by the `google` fixture
+    api.post(f"/api/v1/monitoring-projects/{p['id']}/runs")
+    drain()
+    summary = _summary(owner_engine, p["id"])
+    assert summary["connectors"]["serper"]["status"] == "error"
+    assert summary["facebook_discovery"]["status"] == "error"
+    with owner_engine.begin() as c:
+        due = c.execute(text("SELECT now() - discovery_at > interval '5 days' "
+                             "FROM monitoring_projects")).scalar_one()
+    assert due                                     # due again within a day, not in a week

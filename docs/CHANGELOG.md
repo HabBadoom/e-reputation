@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.27.0 — Web search on a free Serper account (2026-12-14)
+
+### Fixed
+- A free Serper account refuses advanced queries (`OR`, `-word`, `site:`): every web search and every Facebook / Instagram discovery since early December returned nothing while the run said "ok". The collection and the discovery now switch to plain words (one tracked name per query, Arabic names searched in Arabic; `<name> groupe facebook`, `<name> instagram`, `<name> page facebook`) and keep doing so for 12 hours. Exclusions and context words still apply, on the results.
+- A web search whose every query was refused is reported as an error, with the reason.
+- A discovery that got no answer tries again the next day instead of a week later.
+
+### Added
+- Operator console → Sources sociales: a Serper card with the last lasting problem reported (free account, credits, key) — migration 0038 `connector_health`. Clients see nothing.
+
 ## 0.26.5 — Fonts shipped with the app (2026-12-14)
 
 ### Changed

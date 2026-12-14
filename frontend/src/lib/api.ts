@@ -466,7 +466,7 @@ export interface NameVariants { variants: NameVariant[]; ai: "used" | "not_confi
 export interface SocialOverview {
   sources: SocialSource[];
   usage: { metric: SocialMetric; used: number; limit: number | null }[];
-  providers: { key: "apify" | "youtube"; configured: boolean; review_status: string; allowed: boolean; note: string }[];
+  providers: { key: "apify" | "youtube" | "serper"; configured: boolean; review_status: string; allowed: boolean; note: string; problem?: string | null; problem_at?: string | null }[];
 }
 
 // Brand assistant (backend app/brand_assistant, docs/brand-assistant.md)

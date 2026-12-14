@@ -10,7 +10,7 @@ meaning. Nothing is invented: unknown dates stay NULL, unverified hits are label
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -26,7 +26,7 @@ from app.connectors.serper import HL, SerperConnector
 from app.connectors.web import BlockedByRobots, ChallengeDetected, WebPageConnector
 from app.core.config import get_settings
 from app.db.models import Mention, MonitoringProject, MonitoringRun, Source
-from app.modules.monitoring.query_plan import QueryGroup, load_query_plan
+from app.modules.monitoring.query_plan import QueryGroup, load_query_plan, plain_queries
 
 log = logging.getLogger("repintel.collection")
 
@@ -70,8 +70,30 @@ def _tbs(project: MonitoringProject) -> str:
 
 
 # ---------------------------------------------------------------- discovery / collection
+# A free Serper account refuses operators (OR, -word, site:). Once seen, runs go straight to
+# plain queries for a while instead of spending one refused query each time.
+PLAIN_FOR = timedelta(hours=12)
+_plain_until: datetime | None = None
+
+
+def plain_search_only() -> bool:
+    return _plain_until is not None and datetime.now(UTC) < _plain_until
+
+
+def remember_plain_search() -> None:
+    global _plain_until
+    _plain_until = datetime.now(UTC) + PLAIN_FOR
+
+
+def _hl_for(term: str, hls: list[str | None]) -> str | None:
+    if "ar" in hls and any("\u0600" <= ch <= "\u06ff" for ch in term):
+        return "ar"
+    return hls[0]
+
+
 def _search_candidates(db: Session, project: MonitoringProject, plan: list[QueryGroup],
                        stats: Stats) -> list[Candidate]:
+    from app.connectors import health
     s = get_settings()
     conn = SerperConnector()
     info: dict[str, Any] = {"queries": 0, "results": 0}
@@ -89,32 +111,53 @@ def _search_candidates(db: Session, project: MonitoringProject, plan: list[Query
         info["note"] = perm.reason
 
     hls = list(dict.fromkeys(HL[lang] for lang in project.languages if lang in HL)) or [None]
-    out: list[Candidate] = []
-    budget = s.max_search_queries_per_run
     tbs = _tbs(project)
-    for group in plan:
-        query = group.as_search_string()
-        if not query:
+
+    def advanced() -> list[tuple[QueryGroup, str, str | None, str]]:
+        return [(g, g.as_search_string(), hl, ep) for g in plan if g.as_search_string()
+                for hl in hls for ep in s.search_endpoints]
+
+    def plain() -> list[tuple[QueryGroup, str, str | None, str]]:
+        return [(g, t, _hl_for(t, hls), ep) for g, t in plain_queries(plan)
+                for ep in s.search_endpoints]
+
+    mode = "plain" if plain_search_only() else "advanced"
+    todo = plain() if mode == "plain" else advanced()
+    out: list[Candidate] = []
+    budget, failed, ok = s.max_search_queries_per_run, 0, 0
+    i = 0
+    while i < len(todo):
+        group, query, hl, endpoint = todo[i]
+        i += 1
+        if info["queries"] >= budget:
+            info["truncated"] = True
+            break
+        info["queries"] += 1
+        try:
+            items = conn.search(query, hl=hl, endpoint=endpoint, tbs=tbs)
+        except ConnectorError as e:
+            stats.error(f"serper: {e}")
+            failed += 1
+            info["reason"] = e.reason
+            if e.reason == "plan_restricted" and mode == "advanced":
+                remember_plain_search()
+                health.note(db, conn.key, ok=False, problem=str(e))
+                mode, todo, i = "plain", plain(), 0
+                continue
+            if e.fatal:
+                health.note(db, conn.key, ok=False, problem=str(e))
+                break
             continue
-        for hl in hls:
-            for endpoint in s.search_endpoints:
-                if info["queries"] >= budget:
-                    info["status"] = "ok"
-                    info["truncated"] = True
-                    return out
-                info["queries"] += 1
-                try:
-                    items = conn.search(query, hl=hl, endpoint=endpoint, tbs=tbs)
-                except ConnectorError as e:
-                    stats.error(f"serper: {e}")
-                    if e.fatal:
-                        info["status"] = "error"
-                        info["reason"] = e.reason
-                        return out
-                    continue
-                info["results"] += len(items)
-                out += [Candidate(group, it, conn.key, conn.version) for it in items]
-    info["status"] = "ok"
+        ok += 1
+        info["results"] += len(items)
+        out += [Candidate(group, it, conn.key, conn.version) for it in items]
+    info["mode"] = mode
+    if ok:
+        info["status"] = "ok"
+        if mode == "advanced":
+            health.note(db, conn.key, ok=True)
+    else:
+        info["status"] = "error" if failed else "ok"
     return out
 
 

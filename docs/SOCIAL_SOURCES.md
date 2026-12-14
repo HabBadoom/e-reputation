@@ -138,7 +138,12 @@ coverage of their projects, never sources, candidates or providers.
   Google (Serper, `gl=dz`, up to 2 interface languages) is asked
   `site:facebook.com/groups "<term>"`, `site:instagram.com "<term>"` and
   `site:facebook.com "<term>"` (every term in the first language first, at most
-  `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` = 12 queries). Result links are reduced to the Page,
+  `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` = 12 queries). A free Serper account refuses `site:`
+  ("Query pattern not allowed for free accounts"): discovery then asks plain words
+  (`<term> groupe facebook`, `<term> instagram`, `<term> page facebook`) and keeps only the
+  Facebook / Instagram links, for 12 hours without trying `site:` again. When no query answers,
+  the next attempt is the next day, not a week later. The refusal is shown on the Serper card of
+  the console (table `connector_health`, never to clients). Result links are reduced to the Page,
   group or account address (`facebook_candidate`, `instagram_candidate`: posts, reels, tags,
   `watch`, `profile.php`… and other hosts are rejected) and stored as `source_suggestions` with
   title, snippet, terms and hits. Runs every `REPINTEL_FACEBOOK_DISCOVERY_DAYS` (7) after the web

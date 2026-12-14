@@ -108,6 +108,8 @@ class ProviderStatus(BaseModel):
     review_status: str
     allowed: bool
     note: str
+    problem: str | None = None          # lasting refusal (free account, credits, key)
+    problem_at: datetime | None = None
 
 
 class SocialOverview(BaseModel):
@@ -145,15 +147,20 @@ def _get(db: Session, ctx: AuthContext, source_id: uuid.UUID) -> Source:
 
 
 def _providers(db: Session) -> list[ProviderStatus]:
+    from app.connectors import health
+    from app.connectors.serper import SerperConnector
     out = []
-    for conn in (ApifyConnector(), YouTubeConnector()):
+    # Serper: Google searches behind discovery and the web collection.
+    for conn in (ApifyConnector(), YouTubeConnector(), SerperConnector()):
         perm = conn.check_permissions(db)
         pol = db.get(ConnectorPolicy, conn.key)
+        h = health.get(db, conn.key) or {}
         out.append(ProviderStatus(
             key=conn.key, configured=conn.configured,
             review_status=pol.review_status if pol else "missing",
             allowed=perm.allowed and conn.configured,
-            note=perm.reason if conn.configured else "not configured on this server"))
+            note=perm.reason if conn.configured else "not configured on this server",
+            problem=h.get("problem"), problem_at=h.get("problem_at")))
     return out
 
 

@@ -64,6 +64,9 @@ def owner_engine():
 def _clean_db(owner_engine):
     with owner_engine.begin() as c:
         c.execute(text(f"TRUNCATE {', '.join(DATA_TABLES)} CASCADE"))
+        c.execute(text("DELETE FROM connector_health"))
+    from app.collection import pipeline
+    pipeline._plain_until = None      # free-search-account memo of an earlier test
     lim = get_limiter()
     if isinstance(lim, MemoryLimiter):
         lim.reset()

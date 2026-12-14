@@ -187,7 +187,7 @@ def test_social_source_validation_and_listing(make_user, apify, owner_engine):
 
     overview = api.get(f"{S(api)}/social-sources", params={"project_id": pid}).json()
     assert len(overview["sources"]) == 4
-    assert {p["key"] for p in overview["providers"]} == {"apify", "youtube"}
+    assert {p["key"] for p in overview["providers"]} == {"apify", "youtube", "serper"}
     usage = {u["metric"]: u for u in overview["usage"]}
     assert usage["facebook_posts"]["used"] == 0
     # Social sources are not mixed into the website/RSS registry

@@ -77,6 +77,9 @@ class SerperConnector(Connector):
                 message = r.text[:200]
             if "credit" in message.lower():
                 raise ConnectorError("quota_exhausted", f"Serper: {message}", fatal=True)
+            if "not allowed" in message.lower():
+                # Free accounts refuse operators (OR, -word, site:): callers retry plain queries.
+                raise ConnectorError("plan_restricted", f"Serper: {message}")
             raise ConnectorError("http_error", f"Serper returned {r.status_code}: {message}")
         try:
             data = r.json()

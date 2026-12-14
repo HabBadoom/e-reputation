@@ -49,6 +49,13 @@ function Providers({ o }: { o: SocialOverview }) {
             </p>
             <p className="text-xs text-ink-soft">{t(`social.providerNote.${p.key}`)}</p>
             {!p.allowed && p.note && <p className="mt-1 text-xs text-signal-warn" dir="ltr">{p.note}</p>}
+            {p.problem && (
+              <p role="alert" className="mt-2 rounded border border-signal-neg/40 p-2 text-xs text-signal-neg">
+                {t("social.providerProblem")}{" "}
+                <span dir="ltr">{p.problem}</span>
+                {p.problem_at && <> · {new Date(p.problem_at).toLocaleString()}</>}
+              </p>
+            )}
           </li>
         ))}
       </ul>

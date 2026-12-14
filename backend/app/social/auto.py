@@ -277,6 +277,8 @@ def discovery_due(project: MonitoringProject) -> bool:
 
 def discover(db: Session, project: MonitoringProject) -> DiscoveryResult:
     from app.billing import usage
+    from app.collection.pipeline import plain_search_only, remember_plain_search
+    from app.connectors import health
     s = get_settings()
     res = DiscoveryResult()
     if project.facebook_discovery == "off":
@@ -294,19 +296,41 @@ def discover(db: Session, project: MonitoringProject) -> DiscoveryResult:
                        include_competitors=project.include_competitors)
     hls = list(dict.fromkeys(HL[lang] for lang in project.languages if lang in HL))[:2] \
         or [None]
-    queries = []                       # every term in the first language, then the second
-    for hl in hls:
-        for t in terms:
-            queries.append((f'site:facebook.com/groups "{t}"', hl, t))
-            queries.append((f'site:instagram.com "{t}"', hl, t))
-            queries.append((f'site:facebook.com "{t}"', hl, t))
+
+    def advanced() -> list[tuple[str, str | None, str]]:
+        out = []                       # every term in the first language, then the second
+        for hl in hls:
+            for t in terms:
+                out.append((f'site:facebook.com/groups "{t}"', hl, t))
+                out.append((f'site:instagram.com "{t}"', hl, t))
+                out.append((f'site:facebook.com "{t}"', hl, t))
+        return out
+
+    def plain() -> list[tuple[str, str | None, str]]:
+        # A free Serper account refuses `site:`: plain words, only the Facebook / Instagram
+        # links of the results are kept (`candidate`).
+        return [(f"{t} {w}", hls[0], t) for t in terms
+                for w in ("groupe facebook", "instagram", "page facebook")]
+
+    mode = "plain" if plain_search_only() else "advanced"
+    queries = plain() if mode == "plain" else advanced()
     found: dict[tuple[str, str], dict[str, Any]] = {}
-    for q, hl, term in queries[: s.facebook_discovery_queries]:
+    sent, i = 0, 0
+    while i < len(queries) and sent < s.facebook_discovery_queries:
+        q, hl, term = queries[i]
+        i += 1
+        sent += 1
         try:
             items = conn.search(q, hl=hl)
         except ConnectorError as e:
             res.status, res.reason = "error", e.reason
+            if e.reason == "plan_restricted" and mode == "advanced":
+                remember_plain_search()
+                health.note(db, conn.key, ok=False, problem=str(e))
+                mode, queries, i = "plain", plain(), 0
+                continue
             if e.fatal:
+                health.note(db, conn.key, ok=False, problem=str(e))
                 break
             continue
         res.queries += 1
@@ -320,6 +344,7 @@ def discover(db: Session, project: MonitoringProject) -> DiscoveryResult:
             f["terms"].add(term)
             f["hits"] += 1
     if res.queries:
+        res.status, res.reason = "ok", ""
         usage.record(db, project.tenant_id, "search_queries", res.queries, project=project.id)
     now = datetime.now(UTC)
     for (kind, url), f in found.items():
@@ -341,7 +366,10 @@ def discover(db: Session, project: MonitoringProject) -> DiscoveryResult:
             sug.last_seen_at = now
             res.seen_again += 1
     db.flush()
-    project.discovery_at = now
+    if res.queries:
+        project.discovery_at = now
+    else:   # nothing answered (refused, no credits): try again tomorrow, not in a week
+        project.discovery_at = now - timedelta(days=max(s.facebook_discovery_days - 1, 0))
     if project.facebook_discovery == "auto":
         res.auto_added = _auto_accept(db, project)
     return res

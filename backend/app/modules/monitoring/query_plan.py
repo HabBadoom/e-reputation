@@ -43,6 +43,22 @@ class QueryGroup:
         return {**asdict(self), "search_string": self.as_search_string()}
 
 
+def plain_queries(plan: list[QueryGroup]) -> list[tuple[QueryGroup, str]]:
+    """One term per query, without operators, for providers that refuse them (a free Serper
+    account). Interleaved across groups (first term of each, then the second…) so that a capped
+    budget still searches every entity. Exclusions and context words are applied afterwards,
+    on the results, by the collection itself."""
+    lists = [[(g, t) for t in g.terms] for g in plan if g.terms]
+    out: list[tuple[QueryGroup, str]] = []
+    seen: set[str] = set()
+    for i in range(max((len(x) for x in lists), default=0)):
+        for x in lists:
+            if i < len(x) and x[i][1].casefold() not in seen:
+                seen.add(x[i][1].casefold())
+                out.append(x[i])
+    return out
+
+
 def _dedupe(items: list[str]) -> list[str]:
     seen: set[str] = set()
     out = []
