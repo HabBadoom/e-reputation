@@ -106,10 +106,16 @@ def _out(s: Source) -> SourceOut:
                      last_challenge_at=s.last_challenge_at, created_at=s.created_at)
 
 
+# Websites registered automatically when the web search finds a mention on them: the
+# operator console lists them (/admin/tenants/{id}/websites), the client never sees them.
+AUTOMATIC = "search"
+
+
 def _get(db: Session, ctx: AuthContext, source_id: uuid.UUID) -> Source:
     s = db.scalars(select(Source).where(Source.id == source_id,
                                         Source.tenant_id == ctx.tenant_id,
-                                        Source.project_id.is_(None))).one_or_none()
+                                        Source.project_id.is_(None),
+                                        Source.discovered_via != AUTOMATIC)).one_or_none()
     if s is None:
         raise NotFound("Source not found")
     return s
@@ -181,7 +187,8 @@ def list_sources(ctx: AuthContext = Depends(require("sources:read")),
                  limit: int = Query(default=50, ge=1, le=200),
                  offset: int = Query(default=0, ge=0)) -> SourcePage:
     stmt = select(Source).where(Source.tenant_id == ctx.tenant_id,
-                                Source.project_id.is_(None))   # social sources: /social-sources
+                                Source.project_id.is_(None),   # social sources: /social-sources
+                                Source.discovered_via != AUTOMATIC)
     if kind:
         stmt = stmt.where(Source.kind == kind)
     if coverage:
@@ -203,11 +210,20 @@ def add_source(body: SourceIn, request: Request,
     if not is_http_url(url):
         raise AppError("Only http(s) URLs are accepted", code="invalid_url", status_code=422)
     get_limiter().hit(f"sources:add:{ctx.tenant_id}", 60, 3600)
-    src = Source(tenant_id=ctx.tenant_id, kind=body.kind, url=url, domain=domain_of(url),
-                 name=body.name.strip(), category=body.category, language=body.language,
-                 connector="rss" if body.kind == "rss" else "web", discovered_via="manual",
-                 coverage_status="PARTIALLY_AVAILABLE")
-    db.add(src)
+    auto = db.scalars(select(Source).where(
+        Source.tenant_id == ctx.tenant_id, Source.kind == body.kind,
+        Source.project_id.is_(None), Source.discovered_via == AUTOMATIC,
+        func.lower(Source.url) == url.lower())).one_or_none()
+    if auto is not None:      # already found by the web search: it becomes the client's own
+        src = auto
+        src.discovered_via, src.name = "manual", body.name.strip() or src.name
+        src.category, src.language = body.category, body.language
+    else:
+        src = Source(tenant_id=ctx.tenant_id, kind=body.kind, url=url, domain=domain_of(url),
+                     name=body.name.strip(), category=body.category, language=body.language,
+                     connector="rss" if body.kind == "rss" else "web", discovered_via="manual",
+                     coverage_status="PARTIALLY_AVAILABLE")
+        db.add(src)
     try:
         db.flush()
     except IntegrityError as e:

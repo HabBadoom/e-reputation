@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.27.1 — Automatic discovery, operator console only (2026-12-14)
+
+### Added
+- Weekly discovery also looks for **TikTok accounts** and **YouTube channels** (`site:tiktok.com`, `site:youtube.com`, or `<name> tiktok` / `<name> youtube` on a free search account); they wait in the agents' queue like Facebook Pages and Instagram accounts and become TikTok / YouTube sources when accepted. 20 searches per discovery (was 12). Migration 0039.
+- Console → organisation → Sources sociales: **websites found automatically** by the web search, with their mentions and coverage.
+
+### Changed
+- Websites registered automatically by the web search are no longer shown in the client's Sources page (the client sees only the sources he added). If he adds one of them, it becomes his.
+
 ## 0.27.0 — Web search on a free Serper account (2026-12-14)
 
 ### Fixed

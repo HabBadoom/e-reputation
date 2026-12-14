@@ -10,7 +10,7 @@ import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import {
   api, type AdminCoverage, type AdminProject, type ChannelStatus, type Coverage, type DiscoveryResult,
-  type FacebookDiscovery, type SocialKind, type SocialOverview, type SocialSource, type SourceSyncInfo,
+  type FacebookDiscovery, type SocialKind, type SocialOverview, type SocialSource, type Source, type SourceSyncInfo,
 } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
@@ -307,6 +307,33 @@ function SourceRow({ base, s }: { base: string; s: SocialSource }) {
 }
 
 /** Everything the agents manage for one organisation: automation, coverage, sources. */
+/** Websites the web search registered on its own (a mention was found there). The client never
+ * sees them; every collection keeps the list up to date. */
+function AutoWebsites({ base }: { base: string }) {
+  const { t } = useI18n();
+  const q = useQuery({ queryKey: ["admin-social", base, "websites"], queryFn: () => api.get<Source[]>(`${base}/websites`) });
+  return (
+    <Card title={t("social.autoWebsites")}>
+      <p className="mb-3 text-xs text-ink-soft">{t("social.autoWebsitesHint")}</p>
+      <ErrorBanner error={q.error} />
+      {!q.data ? <Spinner /> : q.data.length === 0 ? <p className="text-sm text-ink-mute">{t("social.autoWebsitesEmpty")}</p> : (
+        <ul className="-my-2 divide-y divide-line text-sm">
+          {q.data.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <a href={s.url} target="_blank" rel="noreferrer noopener" className="font-medium hover:underline" dir="ltr">{s.domain}</a>
+              <span className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                <span className="tabular-nums">{t("social.autoWebsitesMentions", { n: s.mentions_count })}</span>
+                {s.last_collected_at && <span>{new Date(s.last_collected_at).toLocaleDateString()}</span>}
+                <Badge tone={COVERAGE_TONE[s.coverage_status]}>{t(`coverage.${s.coverage_status}`)}</Badge>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 export function TenantSocial({ tenantId }: { tenantId: string }) {
   const { t } = useI18n();
   const base = `/admin/tenants/${tenantId}`;
@@ -347,6 +374,7 @@ export function TenantSocial({ tenantId }: { tenantId: string }) {
                 <Providers o={q.data} />
                 <Usage o={q.data} />
               </div>
+              <AutoWebsites base={base} />
               <AddSocialSource base={base} projectId={p.id} />
               <Card title={t("social.list")}>
                 {q.data.sources.length === 0 ? <p className="text-sm text-ink-mute">{t("social.empty")}</p> : (

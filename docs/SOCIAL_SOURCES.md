@@ -137,10 +137,13 @@ coverage of their projects, never sources, candidates or providers.
 - **Discovery** (`discover`): Facebook and Instagram have no keyword search we may use, so
   Google (Serper, `gl=dz`, up to 2 interface languages) is asked
   `site:facebook.com/groups "<term>"`, `site:instagram.com "<term>"` and
-  `site:facebook.com "<term>"` (every term in the first language first, at most
-  `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` = 12 queries). A free Serper account refuses `site:`
+  `site:facebook.com "<term>"`, `site:tiktok.com "<term>"` and `site:youtube.com "<term>"`
+  (every term in the first language first, at most `REPINTEL_FACEBOOK_DISCOVERY_QUERIES` = 20
+  queries). TikTok accounts (`/@name`) and YouTube channels (`/@name`, `/channel/UC…`) found
+  this way wait in the agents' queue like Pages and Instagram accounts (0.27.1). A free Serper account refuses `site:`
   ("Query pattern not allowed for free accounts"): discovery then asks plain words
-  (`<term> groupe facebook`, `<term> instagram`, `<term> page facebook`) and keeps only the
+  (`<term> groupe facebook`, `<term> instagram`, `<term> page facebook`, `<term> tiktok`,
+  `<term> youtube`) and keeps only the
   Facebook / Instagram links, for 12 hours without trying `site:` again. When no query answers,
   the next attempt is the next day, not a week later. The refusal is shown on the Serper card of
   the console (table `connector_health`, never to clients). Result links are reduced to the Page,
@@ -189,3 +192,12 @@ See API_DOCUMENTATION: `/admin/tenants/{tid}/social-sources…` (platform agents
 `/admin/social/suggestions`, `/admin/tenants/{tid}/suggestions/{sid}/accept|dismiss`,
 `/admin/tenants/{tid}/monitoring-projects/{pid}/automation|coverage|discover`; for clients
 `/monitoring-projects/{id}/coverage` and `/onboarding/variants`.
+
+
+## Websites found by the web search (0.27.1)
+Every collection registers the website of each mention the web search finds (`sources.kind =
+'website'`, `discovered_via = 'search'`, `SourceRegistry`), so the list of the client's websites
+grows by itself. These websites are listed in the console (organisation → Sources sociales →
+"Sites web trouvés automatiquement", `GET /admin/tenants/{id}/websites`) and never in the
+client's Sources page. When the client adds one of them himself, the existing source becomes his
+(`discovered_via = 'manual'`).

@@ -186,6 +186,9 @@ def test_static_challenge_answered_autonomously(make_user, site, owner_engine):
     assert [h["state"] for h in ev["history"]] == ["DETECTED", "PAUSED", "FALLBACK"]
     assert ev["response"]["fallback"] == "search_snippet" and ev["response"]["cooldown_until"]
 
+    with owner_engine.begin() as c:      # the client adopts the website the search found
+        c.execute(text("UPDATE sources SET discovered_via = 'manual' WHERE domain = :d"),
+                  {"d": HOST})
     src = next(x for x in api.get("/api/v1/sources").json()["items"]
                if x["domain"] == HOST)
     assert src["challenge_count"] == 1 and src["last_challenge_kind"] == "cloudflare_challenge"

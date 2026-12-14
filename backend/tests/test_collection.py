@@ -101,7 +101,7 @@ def _run(api, pid):
     return api.get(f"/api/v1/monitoring-projects/{pid}/runs").json()[0]
 
 
-def test_full_collection_run(make_user, internet):
+def test_full_collection_run(make_user, internet, platform_admin):
     api = make_user()
     brand_id, pid = _setup(api)
     run = _run(api, pid)
@@ -148,8 +148,12 @@ def test_full_collection_run(make_user, internet):
     assert detail["provider_fields"]["date"] == "3 hours ago"
     assert detail["connector"] == "web" and detail["source"]["domain"] == "tsa-algerie.com"
 
-    # Registry: discovered websites with honest coverage states
-    srcs = {x["domain"]: x for x in api.get("/api/v1/sources").json()["items"]}
+    # Registry: discovered websites with honest coverage states, in the operator console only
+    mine = api.get("/api/v1/sources").json()["items"]
+    assert mine and all(x["discovered_via"] != "search" for x in mine)
+    platform_admin(api)
+    srcs = {x["domain"]: x for x in api.get(
+        f"/api/v1/admin/tenants/{api.tenant_id}/websites").json()}
     assert srcs["tsa-algerie.com"]["coverage_status"] == "AVAILABLE"
     assert srcs["tsa-algerie.com"]["discovered_via"] == "search"
     assert srcs["blocked.dz"]["coverage_status"] == "RESTRICTED"

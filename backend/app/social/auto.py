@@ -225,8 +225,44 @@ def instagram_candidate(url: str) -> tuple[str, str] | None:
         return None
 
 
+TIKTOK_RESERVED = {"tag", "discover", "music", "search", "explore", "live", "foryou"}
+
+
+def tiktok_candidate(url: str) -> tuple[str, str] | None:
+    """(kind, address) of the public TikTok account a Google result points to (/@name…)."""
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return None
+    host = (p.hostname or "").lower()
+    if not (host == "tiktok.com" or host.endswith(".tiktok.com")):
+        return None
+    m = re.match(r"^/@([\w.]{2,24})(?:/|$)", p.path or "")
+    if not m or m.group(1).lower() in TIKTOK_RESERVED:
+        return None
+    return "tiktok_profile", f"https://www.tiktok.com/@{m.group(1)}"
+
+
+def youtube_candidate(url: str) -> tuple[str, str] | None:
+    """(kind, address) of the YouTube channel a Google result points to (/@name, /channel/UC…).
+    A video link (/watch) does not name its channel: ignored."""
+    try:
+        p = urlsplit(url)
+    except ValueError:
+        return None
+    host = (p.hostname or "").lower()
+    if host not in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+        return None
+    if m := re.match(r"^/channel/(UC[\w-]{20,})(?:/|$)", p.path or ""):
+        return "youtube_channel", f"https://www.youtube.com/channel/{m.group(1)}"
+    if m := re.match(r"^/(@[\w.\-]{3,})(?:/|$)", p.path or ""):
+        return "youtube_channel", f"https://www.youtube.com/{m.group(1)}"
+    return None
+
+
 def candidate(url: str) -> tuple[str, str] | None:
-    return facebook_candidate(url) or instagram_candidate(url)
+    return (facebook_candidate(url) or instagram_candidate(url) or tiktok_candidate(url)
+            or youtube_candidate(url))
 
 
 def facebook_candidate(url: str) -> tuple[str, str] | None:
@@ -304,13 +340,15 @@ def discover(db: Session, project: MonitoringProject) -> DiscoveryResult:
                 out.append((f'site:facebook.com/groups "{t}"', hl, t))
                 out.append((f'site:instagram.com "{t}"', hl, t))
                 out.append((f'site:facebook.com "{t}"', hl, t))
+                out.append((f'site:tiktok.com "{t}"', hl, t))
+                out.append((f'site:youtube.com "{t}"', hl, t))
         return out
 
     def plain() -> list[tuple[str, str | None, str]]:
         # A free Serper account refuses `site:`: plain words, only the Facebook / Instagram
         # links of the results are kept (`candidate`).
         return [(f"{t} {w}", hls[0], t) for t in terms
-                for w in ("groupe facebook", "instagram", "page facebook")]
+                for w in ("groupe facebook", "instagram", "page facebook", "tiktok", "youtube")]
 
     mode = "plain" if plain_search_only() else "advanced"
     queries = plain() if mode == "plain" else advanced()
@@ -390,20 +428,29 @@ def _auto_accept(db: Session, project: MonitoringProject) -> list[str]:
     return added
 
 
+# Suggestion kind → (domain, connector) of the source it becomes.
+SUGGESTION_TARGET = {
+    "facebook_page": ("facebook.com", "apify"), "facebook_group": ("facebook.com", "apify"),
+    "instagram_profile": ("instagram.com", "apify"), "tiktok_profile": ("tiktok.com", "apify"),
+    "youtube_channel": ("youtube.com", "youtube"),
+}
+
+
 def accept(db: Session, project: MonitoringProject, sug: SourceSuggestion, *,
            match_mode: str, user_id: uuid.UUID | None) -> Source | None:
     """Create the social source of a suggestion (or link the existing one)."""
-    url, _ = normalize(sug.kind, sug.url, "")
-    domain = "instagram.com" if sug.kind.startswith("instagram") else "facebook.com"
+    query = sug.url.rsplit("@", 1)[-1] if sug.kind == "tiktok_profile" else ""
+    url, query = normalize(sug.kind, sug.url, query)
+    domain, connector = SUGGESTION_TARGET[sug.kind]
     existing = db.scalars(select(Source).where(
         Source.tenant_id == project.tenant_id, Source.project_id == project.id,
         Source.kind == sug.kind, func.lower(Source.url) == url.lower())).one_or_none()
     src = existing or Source(
         id=uuid.uuid4(), tenant_id=project.tenant_id, kind=sug.kind, url=url,
         domain=domain, name=(sug.title or "")[:200], category="social",
-        connector="apify", discovered_via="facebook_discovery",
+        connector=connector, discovered_via="facebook_discovery",
         coverage_status="PARTIALLY_AVAILABLE", project_id=project.id, match_mode=match_mode,
-        query="", next_sync_at=datetime.now(UTC), sync_state={})
+        query=query, next_sync_at=datetime.now(UTC), sync_state={})
     if existing is None:
         db.add(src)
     sug.status, sug.source_id = "accepted", src.id

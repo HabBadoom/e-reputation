@@ -205,7 +205,7 @@ class Settings(BaseSettings):
     auto_social_brand_terms: int = 3        # brand name + first aliases → automatic searches
     auto_social_competitors: int = 3        # competitor names, when the project includes them
     facebook_discovery_days: int = 7        # Google discovery of Facebook / Instagram accounts
-    facebook_discovery_queries: int = 12    # Serper queries per discovery
+    facebook_discovery_queries: int = 20    # Serper queries per discovery
     facebook_discovery_auto_max: int = 3    # public groups followed automatically per discovery
     scanner_attribution_min_confidence: float = Field(default=0.7, ge=0, le=1)
     # Phase 6 retention (D9): images kept N days after sending; unsent collections deleted after

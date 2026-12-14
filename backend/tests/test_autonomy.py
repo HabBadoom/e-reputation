@@ -17,7 +17,12 @@ from sqlalchemy import text
 from app.connectors import serper as serper_mod
 from app.core.config import get_settings
 from app.nlp import llm
-from app.social.auto import facebook_candidate, instagram_candidate
+from app.social.auto import (
+    facebook_candidate,
+    instagram_candidate,
+    tiktok_candidate,
+    youtube_candidate,
+)
 from tests.conftest import drain
 from tests.test_social import OLD, S, apify, make_user, no_automation, youtube  # noqa: F401
 
@@ -230,10 +235,12 @@ def test_discovery_groups_automatic_pages_and_accounts_to_agents(  # noqa: F811
     r = api.post(f"{S(api)}/monitoring-projects/{p['id']}/discover")
     assert r.status_code == 200, r.text
     res = r.json()
-    assert res["status"] == "ok" and res["queries"] == 6 and res["new"] == 6
+    assert res["status"] == "ok" and res["queries"] == 10 and res["new"] == 6
     assert {q["q"] for q in google["queries"]} == {'site:facebook.com/groups "Djezzy"',
                                                     'site:instagram.com "Djezzy"',
-                                                    'site:facebook.com "Djezzy"'}
+                                                    'site:facebook.com "Djezzy"',
+                                                    'site:tiktok.com "Djezzy"',
+                                                    'site:youtube.com "Djezzy"'}
     assert {q["hl"] for q in google["queries"]} == {"fr", "ar"}
     # Public groups are followed at once; nothing waits for the client
     groups = [s for s in _social(api, p["id"]) if s["kind"] == "facebook_group"]
@@ -605,3 +612,57 @@ def test_refused_searches_are_an_error_and_discovery_retries_tomorrow(make_user,
         due = c.execute(text("SELECT now() - discovery_at > interval '5 days' "
                              "FROM monitoring_projects")).scalar_one()
     assert due                                     # due again within a day, not in a week
+
+
+# ------------------------------------------------------------- TikTok / YouTube discovery
+def test_tiktok_and_youtube_candidates():
+    assert tiktok_candidate("https://www.tiktok.com/@djezzy_dz/video/7312") == (
+        "tiktok_profile", "https://www.tiktok.com/@djezzy_dz")
+    assert tiktok_candidate("https://www.tiktok.com/tag/djezzy") is None
+    assert tiktok_candidate("https://www.tiktok.com/discover/djezzy") is None
+    assert tiktok_candidate("https://www.facebook.com/@x") is None
+    assert youtube_candidate("https://www.youtube.com/@DjezzyOfficiel/videos") == (
+        "youtube_channel", "https://www.youtube.com/@DjezzyOfficiel")
+    assert youtube_candidate("https://m.youtube.com/channel/UCabcdefghijklmnopqrstuv") == (
+        "youtube_channel", "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv")
+    assert youtube_candidate("https://www.youtube.com/watch?v=abc") is None
+
+
+def test_discovered_tiktok_and_youtube_accounts_wait_for_the_agents(make_user, monkeypatch,
+                                                                   owner_engine):
+    results = {
+        "tiktok": [{"link": "https://www.tiktok.com/@djezzy_dz/video/1", "title": "Djezzy",
+                    "snippet": ""}],
+        "youtube": [{"link": "https://www.youtube.com/@DjezzyOfficiel", "title": "Djezzy",
+                     "snippet": ""}],
+    }
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        q = json.loads(req.content)["q"]
+        for host, items in results.items():
+            if q.startswith(f"site:{host}.com"):
+                return httpx.Response(200, json={"organic": items})
+        return httpx.Response(200, json={"organic": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(serper_mod, "serper_client", lambda: client)
+    monkeypatch.setattr(get_settings(), "serper_api_key", SecretStr("serper-key"))
+    api = make_user()
+    b = _brand(api, aliases=())
+    p = _project(api, b["id"])
+    res = api.post(f"{S(api)}/monitoring-projects/{p['id']}/discover").json()
+    assert res["new"] == 2 and res["auto_added"] == []
+    queue = {x["kind"]: x for x in _queue(api) if x["tenant_id"] == api.tenant_id}
+    assert set(queue) == {"tiktok_profile", "youtube_channel"}
+    base = f"{S(api)}/suggestions"
+    for kind in ("tiktok_profile", "youtube_channel"):
+        r = api.post(f"{base}/{queue[kind]['id']}/accept", json={})
+        assert r.status_code == 200, r.text
+    with owner_engine.begin() as c:
+        rows = {r.kind: r for r in c.execute(text(
+            "SELECT kind, url, connector, query, domain FROM sources "
+            "WHERE discovered_via = 'facebook_discovery'"))}
+    assert rows["tiktok_profile"].url == "https://www.tiktok.com/@djezzy_dz"
+    assert rows["tiktok_profile"].query == "djezzy_dz"
+    assert rows["youtube_channel"].connector == "youtube"
+    assert rows["youtube_channel"].url == "https://www.youtube.com/@DjezzyOfficiel"

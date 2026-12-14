@@ -253,6 +253,20 @@ def dismiss_suggestion(suggestion_id: uuid.UUID, request: Request,
     return {"status": sug.status}
 
 
+@admin_router.get("/tenants/{tenant_id}/websites")
+def tenant_websites(ctx: AuthContext = Depends(platform_tenant),
+                    db: Session = Depends(get_db),
+                    limit: int = Query(default=200, ge=1, le=500)) -> list[dict[str, Any]]:
+    """Websites the web search registered on its own (a mention was found there): the list is
+    kept up to date by every collection. Operator console only."""
+    from app.modules.sources.router import AUTOMATIC, _out
+    rows = db.scalars(select(Source).where(
+        Source.tenant_id == ctx.tenant_id, Source.project_id.is_(None),
+        Source.discovered_via == AUTOMATIC)
+        .order_by(Source.mentions_count.desc(), Source.domain).limit(limit))
+    return [_out(s).model_dump(mode="json") for s in rows]
+
+
 @admin_router.get("/tenants/{tenant_id}/monitoring-projects",
                   response_model=list[AdminProjectOut])
 def tenant_projects(ctx: AuthContext = Depends(platform_tenant),
