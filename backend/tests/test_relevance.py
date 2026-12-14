@@ -66,7 +66,7 @@ def _brand(api, name):
     return r.json()["id"]
 
 
-def _add(api, brand_id, name, text, *, domain="facebook.com"):
+def _add(api, brand_id, name, text, *, domain="facebook.com", parent=None):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://{domain}/{uuid.uuid4().hex[:10]}"
     mid = uuid.uuid4()
@@ -78,7 +78,8 @@ def _add(api, brand_id, name, text, *, domain="facebook.com"):
                        published_at=NOW - timedelta(hours=2),
                        published_at_source="page_metadata", collection_method="search_api",
                        connector="serper", connector_version="1",
-                       verification_status="snippet_only",
+                       verification_status="snippet_only", parent_mention_id=parent,
+                       content_type="comment" if parent else None,
                        content_hash=hashlib.sha256(url.encode()).hexdigest()))
     return mid
 
@@ -172,3 +173,19 @@ def test_foreign_is_the_reason_shown_first():
     burn = QueryGroup("competitor", "Burn", ["Burn"], [], ["boisson"])
     assert relevance_of(text="Burn 400 calories at home with this workout", group=burn,
                         geo="foreign", country_only=True, checked=True) == "foreign"
+
+
+def test_comments_follow_their_post(make_user):
+    api = make_user()
+    b = _brand(api, "Burn")
+    post = _add(api, b, "Burn", "Burn 400 calories at home with this workout today",
+                domain="youtube.com")
+    comment = _add(api, b, "Burn", "Nice", domain="youtube.com", parent=post)
+    assert _assess(api, b) == {"foreign": 1, "parent": 1}
+    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    assert {m["id"]: m["relevance"] for m in aside["items"]} == {str(post): "foreign",
+                                                                 str(comment): "parent"}
+    # Restoring the post brings its comments back.
+    api.patch(f"/api/v1/mentions/{post}/analysis", json={"about_target": "yes"})
+    kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
+    assert {m["id"] for m in kept["items"]} == {str(post), str(comment)}

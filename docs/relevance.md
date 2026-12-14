@@ -59,3 +59,11 @@ name whose social mentions of the last 30 days are mostly set aside (at least 10
 not `ok`: a common word such as "Burn", a first name such as "Afia") is searched as
 "<name> Algérie" from the next monitoring run (no hashtag source for it); the old source is
 disabled. When both apply, "foreign" is now the reason shown before "no_context".
+
+
+## Comments follow their post (0.26.4)
+
+A comment or reply whose post is set aside (by a rule or a person) gets `parent`; restoring
+the post (or marking it "not the brand") re-checks its comments at once. Comments are no
+longer fetched for posts that are set aside (YouTube and Apify comment queues), which also
+saves the social quotas. Migration 0037 re-checks all mentions.

@@ -13,7 +13,8 @@ Each mention gets:
     engines also return near spellings: "La Belle" for "LaBelle");
   - `no_context`: the brand has context words (huile, sucre…), none is in the text and the
     text shows no Algerian sign (a first name or a common word that is also the brand: "Afia");
-  - `foreign`: the brand watches its country only and the item is from abroad.
+  - `foreign`: the brand watches its country only and the item is from abroad;
+  - `parent`: a comment or reply whose post is set aside (by a rule or a person).
 
 A human decision always wins: "about the brand: yes" restores a set-aside mention, "no" hides
 one (`MentionAnalysis.corrected_about_target`).
@@ -44,7 +45,7 @@ OK = "ok"
 # name (feeds, social posts and verified pages were matched on their own text).
 UNCONFIRMED = frozenset({"snippet_only", "not_found_on_page", "page_unavailable",
                          "blocked_by_robots", "blocked_by_challenge"})
-REASONS = ("excluded_word", "term_not_found", "no_context", "foreign")
+REASONS = ("excluded_word", "term_not_found", "no_context", "foreign", "parent")
 GEOS = ("dz", "foreign", "unknown")
 
 # Two-letter endings that are used as generic names, not for their country.
@@ -196,7 +197,18 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
         stmt = stmt.where(Mention.id.in_(id_list))
     counts: dict[str, int] = {}
     now = datetime.now(UTC)
-    for m in db.scalars(stmt.execution_options(yield_per=500)):
+    from app.db.models import MentionAnalysis
+
+    def parent_aside(pid: uuid.UUID) -> bool:
+        """A comment goes with its post: set aside when the post is (rule or human)."""
+        p = db.get(Mention, pid)
+        a = db.get(MentionAnalysis, pid)
+        human = a.corrected_about_target if a else None
+        return p is not None and ((p.relevance != OK and human != "yes") or human == "no")
+
+    # Posts first, so their comments see their new state.
+    rows = db.scalars(stmt.order_by(Mention.parent_mention_id.is_not(None))).all()
+    for m in rows:
         src = sources.get(m.source_id) if m.source_id else None
         body = _text(m)
         geo = geo_of(domain=m.domain, text=body, wilayas=m.wilayas or (),
@@ -208,6 +220,8 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
         rel = relevance_of(text=body, group=group, geo=geo, country_only=country_only,
                            checked=checked, context_found=(m.raw or {}).get("context_found") or (),
                            unconfirmed=m.verification_status in UNCONFIRMED)
+        if rel == OK and m.parent_mention_id is not None and parent_aside(m.parent_mention_id):
+            rel = "parent"
         if (m.geo, m.relevance) != (geo, rel) or m.relevance_checked_at is None:
             m.geo, m.relevance, m.relevance_checked_at = geo, rel, now
         counts[rel] = counts.get(rel, 0) + 1

@@ -146,6 +146,8 @@ def _queue_pending(src: Source, posts: list[Any]) -> None:
         n = (m.engagement or {}).get("comments")
         if m.external_id in known or n == 0 or not m.url.startswith("http"):
             continue
+        if m.relevance_checked_at is not None and m.relevance != "ok":
+            continue                  # set aside (abroad, not the brand): skip its comments
         pending.append({"external_id": m.external_id, "url": m.url,
                         "published": m.published_at.isoformat() if m.published_at else None,
                         "queued": datetime.now(UTC).isoformat()})
@@ -153,11 +155,31 @@ def _queue_pending(src: Source, posts: list[Any]) -> None:
     src.sync_state = state
 
 
-def _take_mature(src: Source, limit: int) -> list[dict[str, Any]]:
+def _set_aside_posts(db: Session, src: Source, external_ids: list[str]) -> set[str]:
+    """Posts of this source now set aside (relevance.py, or a person): their comments are not
+    fetched."""
+    from app.db.models import Mention, MentionAnalysis
+    if not external_ids:
+        return set()
+    rows = db.execute(select(Mention.external_id, Mention.relevance,
+                             MentionAnalysis.corrected_about_target)
+                      .outerjoin(MentionAnalysis, MentionAnalysis.mention_id == Mention.id)
+                      .where(Mention.tenant_id == src.tenant_id,
+                             Mention.external_id.in_(external_ids),
+                             Mention.parent_mention_id.is_(None))).all()
+    return {e for e, rel, human in rows
+            if human == "no" or (rel not in (None, "ok") and human != "yes")}
+
+
+def _take_mature(src: Source, limit: int, db: Session | None = None) -> list[dict[str, Any]]:
     now = datetime.now(UTC)
     state = dict(src.sync_state or {})
     keep, ready = [], []
-    for p in state.get("pending_comments") or []:
+    pending = list(state.get("pending_comments") or [])
+    if db is not None:
+        aside = _set_aside_posts(db, src, [p["external_id"] for p in pending])
+        pending = [p for p in pending if p["external_id"] not in aside]
+    for p in pending:
         queued = to_datetime(p.get("queued")) or now
         if now - queued > timedelta(days=PENDING_MAX_AGE_DAYS):
             continue                                   # too old: give up on its comments
@@ -231,7 +253,7 @@ def _apify_start(db: Session, src: Source, conn: ApifyConnector, trigger: str, *
         posts: list[dict[str, Any]] = []
     else:
         per_post = s.apify_comments_per_post
-        posts = _take_mature(src, max(1, budget // max(1, per_post)))
+        posts = _take_mature(src, max(1, budget // max(1, per_post)), db)
         if not posts:                      # nothing ready yet: no run, no row
             assert parent is not None
             return parent
@@ -419,9 +441,10 @@ def _youtube(db: Session, src: Source, project: MonitoringProject, trigger: str)
         sync.items_fetched = len(videos)
         ing.posts(videos)
         _remember_newest(src, videos)
+        ing.check_kept_posts()
         _queue_pending(src, ing.stats.kept_posts)
         fetched_comments = 0
-        for p in _take_mature(src, s.youtube_videos_per_sync):
+        for p in _take_mature(src, s.youtube_videos_per_sync, db):
             video = SocialItem("youtube", p["external_id"], p["url"], "", "video")
             comments = yt.comments(video, limit=s.youtube_comments_per_video)
             for c in comments:

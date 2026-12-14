@@ -277,6 +277,13 @@ class Ingestor:
             self._comment(c, post, group, {})
         return self.stats
 
+    def check_kept_posts(self) -> None:
+        """Check the posts kept so far (relevance.py) before their comments are fetched:
+        comments of a post from abroad or about something else are not worth fetching."""
+        from app.collection.relevance import assess_new
+        assess_new(self.db, self.project.tenant_id,
+                   [m.id for m in self.stats.kept_posts if m.relevance_checked_at is None])
+
     def finish(self) -> None:
         from app.billing import usage
         t = self.project.tenant_id

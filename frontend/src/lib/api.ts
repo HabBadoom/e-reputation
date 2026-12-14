@@ -77,7 +77,7 @@ export interface Me {
 }
 export interface Alias { id: string; alias: string; script: string; kind: string; created_at: string }
 export type MentionGeo = "dz" | "foreign" | "unknown";
-export type Relevance = "ok" | "excluded_word" | "term_not_found" | "no_context" | "foreign";
+export type Relevance = "ok" | "excluded_word" | "term_not_found" | "no_context" | "foreign" | "parent";
 
 export interface Brand {
   id: string; name: string; description: string; website: string | null; country: string;

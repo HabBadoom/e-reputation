@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.4 — Comments follow their post (2026-12-14)
+
+### Fixed
+- Comments and replies under an irrelevant post (a foreign "Burn" video…) were kept: they were never checked on their own. They now follow their post: set aside with it ("publication d'origine écartée"), back with it when the post is restored. Their comments are no longer fetched at all, saving YouTube and Apify quotas. Migration 0037 re-checks all mentions.
+
 ## 0.26.3 — Comments never counted as posts (2026-12-13)
 
 ### Fixed

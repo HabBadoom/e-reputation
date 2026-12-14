@@ -287,6 +287,14 @@ def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request
         setattr(a, f"corrected_{k}", v)
     a.corrected_by, a.corrected_at = ctx.user_id, datetime.now(UTC)
     db.flush()
+    if body.about_target is not None:
+        # Its comments follow the post (relevance.py: "parent").
+        from app.collection.relevance import assess
+        children = list(db.scalars(select(Mention.id).where(
+            Mention.tenant_id == ctx.tenant_id, Mention.parent_mention_id == m.id)))
+        if children:
+            db.flush()
+            assess(db, ctx.tenant_id, m.brand_id, children)
     if body.about_target == "yes" and a.status != "done":
         # Restored by a human: analyse it now (it was skipped while set aside).
         enqueue(db, "nlp.analyze", {"mention_ids": [str(m.id)]}, tenant_id=ctx.tenant_id,
