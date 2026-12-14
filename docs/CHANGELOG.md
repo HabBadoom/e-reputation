@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.5 — Fonts shipped with the app (2026-12-14)
+
+### Changed
+- IBM Plex Sans, Sans Arabic and Mono are part of the app (`frontend/src/app/fonts`, SIL Open Font License 1.1) instead of being downloaded from Google at build time: the frontend build no longer fails now and then on the font download, and pages make no request to Google.
+
 ## 0.26.4 — Comments follow their post (2026-12-14)
 
 ### Fixed
