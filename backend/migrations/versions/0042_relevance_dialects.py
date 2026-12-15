@@ -1,14 +1,14 @@
 """Comments under an Algerian post are Algerian unless written in another language;
 Moroccan / Tunisian dialect is foreign. Re-checks every brand.
 
-Revision ID: 0042_relevance_neighbour_dialects
+Revision ID: 0042_relevance_dialects
 Revises: 0041_relevance_comment_language
 Create Date: 2026-12-15
 """
 
 from alembic import op
 
-revision = "0042_relevance_neighbour_dialects"
+revision = "0042_relevance_dialects"
 down_revision = "0041_relevance_comment_language"
 branch_labels = None
 depends_on = None
