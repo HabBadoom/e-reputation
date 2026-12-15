@@ -106,6 +106,16 @@ _INNER_DIGIT = re.compile(r"[a-z][23579][a-z]|^[23579][a-z]{2,}", re.IGNORECASE)
 _DARIJA_LATIN = _DARIJA_LATIN_ALL - {"win", "ki", "dir", "bla", "ida", "fih", "wla"}
 
 
+# Words of Moroccan or Tunisian dialect that Algerians hardly use, and Algerian-only words
+# that win over them (a text from Oran can say "ديال").
+_NEIGHBOUR_ARABIC = {
+    "ديال", "ديالي", "ديالك", "ديالو", "ديالها", "ديالنا", "ديالهم", "دابا", "شنو", "مزيان",
+    "مزيانة", "هادشي", "غادي", "تيقول", "تيعاون", "كنقول", "برشا", "توا", "نحبو", "ياسر",
+}
+_DZ_ONLY_ARABIC = {"نتاع", "تاع", "درك", "دروك", "راني", "ماكانش", "ماكاش", "بصح", "قاع",
+                   "كيفاش", "واش", "شحال", "الجزاير", "الجزائر", "دج"}
+
+
 def _language_signs(text: str) -> tuple[bool, bool]:
     """(Darija seen, written in a language not used in Algeria). Algerian texts are in Arabic,
     French, Darija (Arabic letters or Latin letters with digits: "3lach", "sa7a") or Tamazight.
@@ -116,6 +126,9 @@ def _language_signs(text: str) -> tuple[bool, bool]:
         return False, False
     darija = (sum(w in DARIJA_MARKERS_ARABIC for w in words) >= 1
               or len({w for w in words if w in _DARIJA_LATIN}) >= 2)
+    if _ARABIC_CHAR.search(text) and not any(w in _DZ_ONLY_ARABIC for w in words) \
+            and any(w in _NEIGHBOUR_ARABIC for w in words):
+        return False, True          # Moroccan / Tunisian dialect ("ديال", "دابا", "برشا")
     if darija or _ARABIC_CHAR.search(text):
         return darija, False
     latin = [w for w in words if not w.isdigit()]
@@ -125,7 +138,7 @@ def _language_signs(text: str) -> tuple[bool, bool]:
     if len(latin) >= 5 and english >= 1 and french == 0:     # short English text
         return False, True
     # English with a few words French spells the same ("a", "on", "pour"…): still English.
-    if len(latin) >= 5 and english >= 3 and english >= 3 * french:
+    if len(latin) >= 5 and english >= 3 and english > french:
         return False, True
     if len(latin) < 8:
         return False, False
@@ -260,16 +273,18 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
             aside, post_geo = thread(m.parent_mention_id)
             if aside:
                 rel = "parent"
-            elif country_only and geo == "foreign" \
-                    and (post_geo != "dz" or foreign_language(body)) \
-                    and not (src is not None and src.match_mode == "brand") \
-                    and human(m.id) != "yes":
-                # A foreign comment under a post that is not clearly Algerian (an English
-                # thread under a video a common word like "Burn" brought in), or written in a
-                # language not used in Algeria (English) even under an Algerian post. Under an
-                # Algerian post, a French or Arabic comment that only names another country
-                # ("le rachat d'Evcon en Allemagne") stays.
-                rel = "foreign"
+            else:
+                if geo != "dz" and post_geo == "dz" and not foreign_language(body):
+                    # Under an Algerian post, a comment that only names another country
+                    # ("le rachat d'Evcon en Allemagne", "يا مصر") is Algerian too.
+                    geo = "dz"
+                if country_only and geo == "foreign" \
+                        and not (src is not None and src.match_mode == "brand") \
+                        and human(m.id) != "yes":
+                    # Foreign under a post that is not clearly Algerian (an English thread
+                    # under a video a common word like "Burn" brought in), or written in a
+                    # language not used in Algeria (English) even under an Algerian post.
+                    rel = "foreign"
         if (m.geo, m.relevance) != (geo, rel) or m.relevance_checked_at is None:
             m.geo, m.relevance, m.relevance_checked_at = geo, rel, now
         counts[rel] = counts.get(rel, 0) + 1

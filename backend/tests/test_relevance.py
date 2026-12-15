@@ -218,6 +218,9 @@ def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
     assert {m["id"] for m in aside["items"]} == {str(reply), str(under_dz), str(moroccan)}
     kept = {m["id"] for m in api.get("/api/v1/mentions", params={"brand_id": b}).json()["items"]}
     assert {str(post), str(comment), str(algerian), str(french), str(flag)} <= kept
+    with session_scope() as db:      # under an Algerian post, naming Germany is not foreign
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        assert db.get(Mention, french).geo == "dz"
     # A person keeping the reply wins; a person hiding the comment takes its replies along.
     api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": "yes"})
     assert _assess(api, b) == {"ok": 6, "foreign": 2}
@@ -228,6 +231,11 @@ def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
 
 
 def test_algerian_signs_in_comments():
+    moroccan = ("لابال ديستريبيتور ديال لابال تيعاون ديفونص عاد يماركي راه وحدو فرقة")
+    assert geo_of(domain="google.com", text=moroccan) == "foreign"
+    assert geo_of(domain="google.com", text="واش راك خويا ديال الحومة") == "dz"
+    assert geo_of(domain="youtube.com", text="shame french dd's are just meh. like if you had "
+                  "to choose a cl line today its just usa wooster or des moin.") == "foreign"
     assert geo_of(domain="youtube.com", text="Foumek rabi . Amine y'a rabi Tahia El Djazaïr "
                   "inchallah y'a rab \U0001F1E9\U0001F1FF") == "dz"
     assert geo_of(domain="youtube.com", text="Mash'Allah the AWAKEN of this giant country "

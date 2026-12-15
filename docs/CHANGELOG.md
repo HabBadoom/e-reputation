@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.27.4 — Zone of comments, neighbouring dialects (2026-12-15)
+
+### Fixed
+- A comment or reply under an Algerian post is in zone Algérie unless it is written in another language: "le rachat d'Evcon en Allemagne", "يا مصر…" or "تونس" under an Algerian video were labelled Étranger.
+- Moroccan and Tunisian dialect ("ديال", "دابا", "تيعاون", "برشا"…) without an Algerian-only word ("تاع", "درك", "واش"…) is foreign: a Moroccan football snippet that named "لابال" was in zone Algérie.
+- English with a couple of French-looking words ("a", "des") is English.
+- Every brand is re-checked (migration 0042).
+
 ## 0.27.3 — Foreign comments under Algerian posts (2026-12-15)
 
 ### Fixed
