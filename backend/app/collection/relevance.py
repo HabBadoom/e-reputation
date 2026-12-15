@@ -122,6 +122,9 @@ def _language_signs(text: str) -> tuple[bool, bool]:
     english = sum(w in ENGLISH_STOPWORDS for w in latin)
     if len(latin) >= 5 and english >= 1 and french == 0:     # short English text
         return False, True
+    # English with a few words French spells the same ("a", "on", "pour"…): still English.
+    if len(latin) >= 5 and english >= 3 and english >= 3 * french:
+        return False, True
     if len(latin) < 8:
         return False, False
     arabizi = sum(bool(_INNER_DIGIT.search(w)) and not _NUMBER_UNIT.fullmatch(w)
