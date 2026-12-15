@@ -290,8 +290,15 @@ def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request
     if body.about_target is not None:
         # Its comments follow the post (relevance.py: "parent").
         from app.collection.relevance import assess
-        children = list(db.scalars(select(Mention.id).where(
-            Mention.tenant_id == ctx.tenant_id, Mention.parent_mention_id == m.id)))
+        # Its whole thread: comments, then their replies.
+        children: list[uuid.UUID] = []
+        level = [m.id]
+        for _ in range(4):
+            level = list(db.scalars(select(Mention.id).where(
+                Mention.tenant_id == ctx.tenant_id, Mention.parent_mention_id.in_(level))))
+            if not level:
+                break
+            children += level
         if children:
             db.flush()
             assess(db, ctx.tenant_id, m.brand_id, children)

@@ -15,6 +15,8 @@ Each mention gets:
     text shows no Algerian sign (a first name or a common word that is also the brand: "Afia");
   - `foreign`: the brand watches its country only and the item is from abroad;
   - `parent`: a comment or reply whose post is set aside (by a rule or a person).
+  - a comment or reply is also `foreign` when it is foreign and its post is not Algerian
+    (0.27.2).
 
 A human decision always wins: "about the brand: yes" restores a set-aside mention, "no" hides
 one (`MentionAnalysis.corrected_about_target`).
@@ -199,12 +201,29 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
     now = datetime.now(UTC)
     from app.db.models import MentionAnalysis
 
-    def parent_aside(pid: uuid.UUID) -> bool:
-        """A comment goes with its post: set aside when the post is (rule or human)."""
-        p = db.get(Mention, pid)
-        a = db.get(MentionAnalysis, pid)
-        human = a.corrected_about_target if a else None
-        return p is not None and ((p.relevance != OK and human != "yes") or human == "no")
+    def human(mid: uuid.UUID) -> str | None:
+        a = db.get(MentionAnalysis, mid)
+        return a.corrected_about_target if a else None
+
+    def thread(pid: uuid.UUID) -> tuple[bool, str | None]:
+        """(set aside, geo of the post) for a comment or reply whose parent is `pid`.
+        A reply's parent is a comment: the chain is followed up to the post, so a reply goes
+        with its post whatever order the pass takes; a person's "not the brand" on any
+        comment of the chain sets the replies under it aside too."""
+        mid: uuid.UUID | None = pid
+        for _ in range(8):
+            p = db.get(Mention, mid) if mid else None
+            if p is None:
+                return False, None
+            h = human(p.id)
+            if h == "no":
+                return True, p.geo
+            if p.parent_mention_id is None:      # the post
+                if h == "yes":                   # a person kept it: its thread comes along
+                    return False, "dz"
+                return p.relevance != OK, p.geo
+            mid = p.parent_mention_id
+        return False, None
 
     # Posts first, so their comments see their new state.
     rows = db.scalars(stmt.order_by(Mention.parent_mention_id.is_not(None))).all()
@@ -220,8 +239,17 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
         rel = relevance_of(text=body, group=group, geo=geo, country_only=country_only,
                            checked=checked, context_found=(m.raw or {}).get("context_found") or (),
                            unconfirmed=m.verification_status in UNCONFIRMED)
-        if rel == OK and m.parent_mention_id is not None and parent_aside(m.parent_mention_id):
-            rel = "parent"
+        if rel == OK and m.parent_mention_id is not None:
+            aside, post_geo = thread(m.parent_mention_id)
+            if aside:
+                rel = "parent"
+            elif country_only and geo == "foreign" and post_geo != "dz" \
+                    and not (src is not None and src.match_mode == "brand") \
+                    and human(m.id) != "yes":
+                # A foreign comment under a post that is not clearly Algerian (an English
+                # thread under a video a common word like "Burn" brought in). Comments under
+                # an Algerian post stay, whatever their language.
+                rel = "foreign"
         if (m.geo, m.relevance) != (geo, rel) or m.relevance_checked_at is None:
             m.geo, m.relevance, m.relevance_checked_at = geo, rel, now
         counts[rel] = counts.get(rel, 0) + 1

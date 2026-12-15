@@ -189,3 +189,31 @@ def test_comments_follow_their_post(make_user):
     api.patch(f"/api/v1/mentions/{post}/analysis", json={"about_target": "yes"})
     kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
     assert {m["id"] for m in kept["items"]} == {str(post), str(comment)}
+
+
+def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
+    """0.27.2: English replies under a video a common word ("Burn") brought in."""
+    api = make_user()
+    b = _brand(api, "Burn")
+    post_text = "Franchement Burn est devenue trop chère ce mois-ci, je ne sais pas pourquoi"
+    english = "it's not the main route. it's a different route called pride if, you understand"
+    darija = "rak tchouf burn wla elio, 3lach ghalia hakda khouya sa7a"
+    assert geo_of(domain="youtube.com", text=post_text) == "unknown"
+    assert geo_of(domain="youtube.com", text=english) == "foreign"
+    post = _add(api, b, "Burn", post_text, domain="youtube.com")
+    comment = _add(api, b, "Burn", darija, domain="youtube.com", parent=post)
+    reply = _add(api, b, "Burn", english, domain="youtube.com", parent=comment)
+    algerian = _add(api, b, "Burn", "Burn à 120 DA à Alger, ça vaut le coup", domain="youtube.com")
+    under_dz = _add(api, b, "Burn", english, domain="youtube.com", parent=algerian)
+    assert _assess(api, b) == {"ok": 4, "foreign": 1}
+    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    assert [m["id"] for m in aside["items"]] == [str(reply)]
+    kept = {m["id"] for m in api.get("/api/v1/mentions", params={"brand_id": b}).json()["items"]}
+    assert {str(post), str(comment), str(algerian), str(under_dz)} <= kept
+    # A person keeping the reply wins; a person hiding the comment takes its replies along.
+    api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": "yes"})
+    assert _assess(api, b) == {"ok": 5}
+    api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": None})
+    api.patch(f"/api/v1/mentions/{comment}/analysis", json={"about_target": "no"})
+    counts = _assess(api, b)
+    assert counts.get("parent") == 1, counts

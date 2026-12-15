@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.2 — Foreign threads set aside (2026-12-15)
+
+### Fixed
+- English replies under YouTube videos that a common word ("Burn") brought in were kept: a reply's parent is a comment, which was never checked, so the reply did not follow its post. Replies now follow their post through the whole thread, and a foreign comment or reply under a post that is not Algerian is set aside (`foreign`) for a brand that watches Algeria only. Comments under an Algerian post or on the brand's own pages stay, whatever their language; a person's decision still wins. Every brand is re-checked (migration 0040).
+- "About the brand: yes/no" on a comment now re-checks its replies too.
+
 ## 0.27.1 — Automatic discovery, operator console only (2026-12-14)
 
 ### Added
