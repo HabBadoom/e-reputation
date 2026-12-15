@@ -204,16 +204,31 @@ def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
     comment = _add(api, b, "Burn", darija, domain="youtube.com", parent=post)
     reply = _add(api, b, "Burn", english, domain="youtube.com", parent=comment)
     algerian = _add(api, b, "Burn", "Burn à 120 DA à Alger, ça vaut le coup", domain="youtube.com")
+    # Under an Algerian post: English or a stated other nationality goes, French naming another
+    # country or English with the Algerian flag stays.
     under_dz = _add(api, b, "Burn", english, domain="youtube.com", parent=algerian)
-    assert _assess(api, b) == {"ok": 4, "foreign": 1}
+    moroccan = _add(api, b, "Burn", "الله ينصر المملكة المغربية ملكا و شعبا", domain="youtube.com",
+                    parent=algerian)
+    french = _add(api, b, "Burn", "Exactement ! Le rachat d'Evcon en Allemagne est un très bel "
+                  "exemple de transfert de technologie.", domain="youtube.com", parent=algerian)
+    flag = _add(api, b, "Burn", "Mash'Allah the AWAKEN of this giant country \U0001F1E9\U0001F1FF",
+                domain="youtube.com", parent=algerian)
+    assert _assess(api, b) == {"ok": 5, "foreign": 3}
     aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
-    assert [m["id"] for m in aside["items"]] == [str(reply)]
+    assert {m["id"] for m in aside["items"]} == {str(reply), str(under_dz), str(moroccan)}
     kept = {m["id"] for m in api.get("/api/v1/mentions", params={"brand_id": b}).json()["items"]}
-    assert {str(post), str(comment), str(algerian), str(under_dz)} <= kept
+    assert {str(post), str(comment), str(algerian), str(french), str(flag)} <= kept
     # A person keeping the reply wins; a person hiding the comment takes its replies along.
     api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": "yes"})
-    assert _assess(api, b) == {"ok": 5}
+    assert _assess(api, b) == {"ok": 6, "foreign": 2}
     api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": None})
     api.patch(f"/api/v1/mentions/{comment}/analysis", json={"about_target": "no"})
     counts = _assess(api, b)
     assert counts.get("parent") == 1, counts
+
+
+def test_algerian_signs_in_comments():
+    assert geo_of(domain="youtube.com", text="Foumek rabi . Amine y'a rabi Tahia El Djazaïr "
+                  "inchallah y'a rab \U0001F1E9\U0001F1FF") == "dz"
+    assert geo_of(domain="youtube.com", text="Mash'Allah the AWAKEN of this giant country "
+                  "\U0001F1E9\U0001F1FF") == "dz"

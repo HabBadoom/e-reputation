@@ -16,7 +16,7 @@ Each mention gets:
   - `foreign`: the brand watches its country only and the item is from abroad;
   - `parent`: a comment or reply whose post is set aside (by a rule or a person).
   - a comment or reply is also `foreign` when it is foreign and its post is not Algerian
-    (0.27.2).
+    (0.27.2), or when it is written in a language not used in Algeria (0.27.3).
 
 A human decision always wins: "about the brand: yes" restores a set-aside mention, "no" hides
 one (`MentionAnalysis.corrected_about_target`).
@@ -50,13 +50,15 @@ UNCONFIRMED = frozenset({"snippet_only", "not_found_on_page", "page_unavailable"
 REASONS = ("excluded_word", "term_not_found", "no_context", "foreign", "parent")
 GEOS = ("dz", "foreign", "unknown")
 
+DZ_FLAG = "\U0001F1E9\U0001F1FF"      # 🇩🇿
+
 # Two-letter endings that are used as generic names, not for their country.
 _GENERIC_CC = {"io", "co", "tv", "me", "ai", "fm", "gg", "cc", "ws", "to", "so", "ly", "la"}
 
 # On text normalised by normalize_for_match: lower case, no accents, أ→ا, ة→ه, ئ→ي.
 _DZ_TEXT = re.compile(
     r"(?<![^\W_])(?:"
-    r"algerie|algerien(?:ne)?s?|algeria|algerian?s?|dzair|dzayer|bled\s+dz"
+    r"algerie|algerien(?:ne)?s?|algeria|algerian?s?|dzair|dzayer|bled\s+dz|dj?aza[iy]e?r"
     r"|\d[\d\s.,]*\s?(?:da|dzd|dinars?)"
     r"|الجزاير|جزايري(?:ه|ين|ون)?|دج|دينار"
     r")(?![^\W_])"
@@ -132,13 +134,25 @@ def _language_signs(text: str) -> tuple[bool, bool]:
     return False, french / len(latin) < 0.05 and arabizi < 2
 
 
+# Someone stating another nationality, not just naming a country.
+_FOREIGN_IDENTITY = re.compile(
+    r"المملكه\s+المغربيه|عاش\s+الملك|الله\s+الوطن\s+الملك|(?<![^\W_])(?:dima\s+maghrib"
+    r"|vive\s+le\s+maroc|vive\s+la\s+tunisie|tahya\s+tounes)(?![^\W_])")
+
+
+def foreign_language(text: str) -> bool:
+    """Written in a language not used in Algeria (English…), or stating another nationality;
+    not just naming a country."""
+    return _language_signs(text)[1] or bool(_FOREIGN_IDENTITY.search(normalize_for_match(text)))
+
+
 def geo_of(*, domain: str, text: str, wilayas: Iterable[str] = (),
            source_country: str | None = None) -> str:
     cc = _cc(domain)
     norm = normalize_for_match(text)
     darija, foreign_language = _language_signs(text)
     if (cc == "dz" or _dz_site(domain) or source_country == "DZ" or list(wilayas)
-            or _DZ_TEXT.search(norm) or darija):
+            or _DZ_TEXT.search(norm) or darija or DZ_FLAG in (text or "")):
         return "dz"
     if ((cc and cc not in _GENERIC_CC) or (source_country and source_country != "DZ")
             or _FOREIGN_TEXT.search(norm) or foreign_language):
@@ -246,12 +260,15 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
             aside, post_geo = thread(m.parent_mention_id)
             if aside:
                 rel = "parent"
-            elif country_only and geo == "foreign" and post_geo != "dz" \
+            elif country_only and geo == "foreign" \
+                    and (post_geo != "dz" or foreign_language(body)) \
                     and not (src is not None and src.match_mode == "brand") \
                     and human(m.id) != "yes":
                 # A foreign comment under a post that is not clearly Algerian (an English
-                # thread under a video a common word like "Burn" brought in). Comments under
-                # an Algerian post stay, whatever their language.
+                # thread under a video a common word like "Burn" brought in), or written in a
+                # language not used in Algeria (English) even under an Algerian post. Under an
+                # Algerian post, a French or Arabic comment that only names another country
+                # ("le rachat d'Evcon en Allemagne") stays.
                 rel = "foreign"
         if (m.geo, m.relevance) != (geo, rel) or m.relevance_checked_at is None:
             m.geo, m.relevance, m.relevance_checked_at = geo, rel, now

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.3 — Foreign comments under Algerian posts (2026-12-15)
+
+### Fixed
+- A comment or reply written in English (or another language not used in Algeria), or stating another nationality ("المملكة المغربية"), is set aside (`foreign`) even under an Algerian post. A French or Arabic comment that only names another country ("le rachat d'Evcon en Allemagne") stays.
+- "Djazaïr" / "El Djazair" and the Algerian flag 🇩🇿 are Algerian signs: "Tahia El Djazaïr 🇩🇿" was marked foreign.
+- Every brand is re-checked (migration 0041).
+
 ## 0.27.2 — Foreign threads set aside (2026-12-15)
 
 ### Fixed
