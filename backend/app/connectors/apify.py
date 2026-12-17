@@ -131,7 +131,8 @@ class ApifyConnector(Connector):
             if kind in ("actor-is-not-rented", "rental-expired", "paid-actor-requires-payment"):
                 raise ConnectorError("subscription", f"Apify: this actor must be rented or paid "
                                      f"({r.status_code}){detail}", fatal=True)
-            if r.status_code == 402 or "limit" in kind or "usage" in kind or "credit" in why:
+            low = f"{kind} {why}".lower()
+            if r.status_code == 402 or any(w in low for w in ("limit", "usage", "credit")):
                 raise ConnectorError("quota", f"Apify account credit or limit exhausted "
                                      f"({r.status_code}){detail}", fatal=True)
         if r.status_code in (401, 403):
