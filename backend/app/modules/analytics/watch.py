@@ -138,7 +138,7 @@ def themes(now: dict, before: dict) -> list[Theme]:
             status = "critical"
         elif prev == 0 and before:          # nothing to compare with: nothing is "new"
             status = "new"
-        elif n - prev >= 3 and (n - prev) / prev >= 0.5:
+        elif prev and n - prev >= 3 and (n - prev) / prev >= 0.5:
             status = "rising"
         if status:
             out.append(Theme(label=label, kind=kind, status=status, count=n, previous=prev,
