@@ -293,7 +293,7 @@ def _detail(e: ConnectorError) -> str:
 
 def _category(e: ConnectorError) -> str:
     allowed = {"not_configured", "auth", "rate_limit", "provider", "network", "timeout",
-               "parse", "not_found", "input", "quota"}
+               "parse", "not_found", "input", "quota", "subscription"}
     return e.reason if e.reason in allowed else "provider"
 
 

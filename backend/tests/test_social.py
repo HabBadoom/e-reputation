@@ -65,7 +65,8 @@ def apify(monkeypatch):
         path = req.url.path
         if req.method == "POST" and path.startswith("/v2/acts/") and path.endswith("/runs"):
             if state["start_status"] != 201:
-                return httpx.Response(state["start_status"], json={"error": {}})
+                return httpx.Response(state["start_status"],
+                                      json={"error": state.get("start_error", {})})
             actor = path.split("/")[3]
             rid = f"run{len(state['runs']) + 1}"
             state["runs"][rid] = {"actor": actor, "input": json.loads(req.content),
@@ -342,6 +343,17 @@ def test_provider_errors_are_recorded(make_user, apify):
     s = _sync(api, g["id"])[0]
     assert s["status"] == "failed" and s["error_category"] == "auth"
     assert "apify-test-token" not in (s["error"] or "")
+    # Apify says why: an actor to rent is not "a refused token".
+    apify["start_status"] = 403
+    apify["start_error"] = {"type": "actor-is-not-rented",
+                            "message": "You must rent this paid Actor in order to run it."}
+    s = _sync(api, g["id"])[0]
+    assert s["error_category"] == "subscription" and "rent" in s["error"]
+    apify["start_error"] = {"type": "platform-feature-disabled",
+                            "message": "Monthly usage hard limit exceeded"}
+    s = _sync(api, g["id"])[0]
+    assert s["error_category"] == "quota" and "hard limit" in s["error"]
+    apify["start_error"] = {}
     apify["start_status"] = 201
     apify["status"] = "FAILED"
     s = _sync(api, g["id"])[0]

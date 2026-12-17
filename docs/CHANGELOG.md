@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.3 — Apify refusals explained (2026-12-17)
+
+### Fixed
+- An Apify refusal showed "Apify refused the token (403)" whatever the reason. The connector now reads Apify's own error: an actor that must be rented or paid is reported as `subscription`, an exhausted monthly limit or credit as `quota`, with Apify's message; a real token problem stays `auth`.
+
+### Added
+- `scripts/apify-status.sh` (read-only): the Apify account's plan and monthly usage, whether each configured actor can be read, the last Apify errors of the worker. Starts no run, never prints the token.
+
 ## 0.29.2 — Emerging themes and crises found on the period (2026-12-17)
 
 ### Fixed

@@ -119,10 +119,24 @@ class ApifyConnector(Connector):
                                        headers={"Authorization": f"Bearer {self.token}"}, **kw)
         except httpx.HTTPError as e:
             raise ConnectorError("network", type(e).__name__) from e
+        if r.status_code >= 400:
+            # Apify says why: {"error": {"type": "actor-is-not-rented", "message": "…"}}.
+            try:
+                err = (r.json() or {}).get("error") or {}
+            except ValueError:
+                err = {}
+            kind = str(err.get("type") or "")
+            why = " ".join(str(err.get("message") or "").split())[:200]
+            detail = f" — {kind}: {why}" if kind or why else ""
+            if kind in ("actor-is-not-rented", "rental-expired", "paid-actor-requires-payment"):
+                raise ConnectorError("subscription", f"Apify: this actor must be rented or paid "
+                                     f"({r.status_code}){detail}", fatal=True)
+            if r.status_code == 402 or "limit" in kind or "usage" in kind or "credit" in why:
+                raise ConnectorError("quota", f"Apify account credit or limit exhausted "
+                                     f"({r.status_code}){detail}", fatal=True)
         if r.status_code in (401, 403):
-            raise ConnectorError("auth", f"Apify refused the token ({r.status_code})", fatal=True)
-        if r.status_code == 402:
-            raise ConnectorError("quota", "Apify account credit or limit exhausted", fatal=True)
+            raise ConnectorError("auth", f"Apify refused the request ({r.status_code}){detail}",
+                                 fatal=True)
         if r.status_code == 404:
             raise ConnectorError("not_found", "actor, run or dataset not found", fatal=True)
         if r.status_code == 429:
