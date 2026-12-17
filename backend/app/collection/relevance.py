@@ -165,12 +165,21 @@ def geo_of(*, domain: str, text: str, wilayas: Iterable[str] = (),
     norm = normalize_for_match(text)
     darija, foreign_language = _language_signs(text)
     if (cc == "dz" or _dz_site(domain) or source_country == "DZ" or list(wilayas)
-            or _DZ_TEXT.search(norm) or darija or DZ_FLAG in (text or "")):
+            or darija or DZ_FLAG in (text or "")):
+        return "dz"
+    # Naming Algeria makes a French or Arabic text Algerian, not an English one: "Malik
+    # Rebrab – CEO, Cevital Group (Algeria)" in a list of North African nominees is foreign
+    # press (it stays listed for the brand itself: see `relevance_of`).
+    if _DZ_TEXT.search(norm) and not foreign_language:
         return "dz"
     if ((cc and cc not in _GENERIC_CC) or (source_country and source_country != "DZ")
             or _FOREIGN_TEXT.search(norm) or foreign_language):
         return "foreign"
     return "unknown"
+
+
+def names_algeria(text: str) -> bool:
+    return bool(_DZ_TEXT.search(normalize_for_match(text)))
 
 
 # Words that make a tracked name a place ("Météo Ifri", "Tizi N'Berber", "Auberge de jeunes
@@ -208,6 +217,11 @@ def relevance_of(*, text: str, group: QueryGroup | None, geo: str, country_only:
     """`checked` False for items the rules do not apply to (Scanner, comments, own pages).
     `context_found`: context words seen on the full page at collection (only an excerpt of
     the page is stored)."""
+    if geo == "foreign" and group is not None and group.entity_type != "competitor" \
+            and names_algeria(text):
+        # Foreign press about the Algerian brand itself ("Cevital Group (Algeria)"): kept,
+        # zone foreign. A competitor's name is too often a common word for this.
+        geo = "dz"
     if checked and group is not None:
         if group.exclude and find_terms(text, group.exclude):
             return "excluded_word"

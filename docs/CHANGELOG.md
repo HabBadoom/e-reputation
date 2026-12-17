@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.6 — English texts that name Algeria (2026-12-17)
+
+### Fixed
+- An English text that only names Algeria ("Malik Rebrab – CEO, Cevital Group (Algeria)" in a list of North African nominees) is in zone foreign, not Algérie. French and Arabic texts naming Algeria stay Algerian; Darija, the Algerian flag, an Algerian site or a wilaya still make any text Algerian.
+- Foreign press about the brand itself (or its products) that names Algeria stays kept, in zone foreign; for a competitor's name it is set aside.
+- Every brand is re-checked (migration 0044).
+
 ## 0.27.5 — Place names, competitor words, zone Algeria by default (2026-12-17)
 
 ### Fixed

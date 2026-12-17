@@ -258,7 +258,9 @@ def test_place_names_and_competitor_words_on_web_pages():
     assert rel("N'gaous", "Auberge de jeunes N'Gaous") == "no_context"
     assert rel("N'gaous", "Gâteaux Sola, Dessert Shop. Batna , N'Gaous, Algeria.") == "no_context"
     assert rel("BERBER", "Amazigh (Berber) women are indigenous to North Africa, including "
-               "Algeria") == "no_context"
+               "Algeria") == "foreign"
+    assert rel("BERBER", "Les femmes amazighes (Berber) d'Afrique du Nord, dont l'Algérie"
+               ) == "no_context"
     # The brand at work, a product with a price, or a context word: kept.
     assert rel("Ifri", "L'usine Ifri d'Ifri Ouzellaguen recrute en Algérie", entity="brand",
                strict=False) == "ok"
@@ -268,3 +270,17 @@ def test_place_names_and_competitor_words_on_web_pages():
                strict=False) == "ok"
     # On social networks (not strict), an Algerian post naming a competitor stays.
     assert rel("N'gaous", "N'gaous ghalia bezaf had les jours fi Dzayer", strict=False) == "ok"
+
+
+def test_foreign_press_about_the_brand_is_kept_with_zone_foreign():
+    text = ("The nominees for North African of the Year: Hassan Allam – CEO, Hassan Allam Holding "
+            "(Egypt) • Malik Rebrab – CEO, Cevital Group (Algeria) • Tarak Belghith")
+    assert geo_of(domain="google.com", text=text) == "foreign"
+    brand = QueryGroup("brand", "Cevital", ["Cevital"], [], ["huile", "sucre"])
+    assert relevance_of(text=text, group=brand, geo="foreign", country_only=True, checked=True,
+                        unconfirmed=False) == "ok"
+    competitor = QueryGroup("competitor", "Cevital", ["Cevital"], [], ["huile"])
+    assert relevance_of(text=text, group=competitor, geo="foreign", country_only=True,
+                        checked=True, unconfirmed=False) == "foreign"
+    # In French, naming Algeria still makes it Algerian.
+    assert geo_of(domain="google.com", text="Malik Rebrab, PDG de Cevital (Algérie)") == "dz"
