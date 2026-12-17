@@ -166,6 +166,8 @@ def test_competition_tab_numbers_and_drilldowns(api, make_user):
     assert (e["Djezzy"]["positive"], e["Djezzy"]["neutral"], e["Djezzy"]["negative"],
             e["Djezzy"]["other"]) == (2, 1, 1, 2)
     assert e["Djezzy"]["nss"] is None                       # 5 analysed < 10
+    assert e["Djezzy"]["matrix_nss"] == 20.0                # the matrix places it anyway
+    assert x["medians"]["nss"] is not None
     assert sum(b["counts"]["Djezzy"] for b in x["timeline"]) == 6
     for b in x["timeline"]:
         if sum(b["counts"].values()):

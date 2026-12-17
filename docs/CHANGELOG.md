@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.1 — Positioning matrix with small samples (2026-12-17)
+
+### Changed
+- Competition → positioning matrix: every brand and competitor with at least one analysed mention is placed (NSS on what was analysed, `matrix_nss`), instead of requiring two with 10 analysed mentions. Under 10 analysed mentions the point is pale with a dashed border and a "*" (indicative position, sample shown in the tooltip). KPIs and rankings keep the minimum sample.
+
 ## 0.29.0 — Analytics PDF reports (2026-12-17)
 
 ### Added

@@ -80,9 +80,13 @@ export function CompetitionTab({ filters, onDrill }: {
     };
   }, [x, names, colors, locale]);
 
-  const placed = useMemo(() => (x?.entities ?? []).filter((e) => e.nss !== null), [x]);
+  // Every entity with at least one analysed mention is placed; under the minimum sample its
+  // point is pale with a dashed border and a "*" (indicative position).
+  const MIN = 10;
+  const placed = useMemo(() => (x?.entities ?? []).filter((e) => (e.matrix_nss ?? e.nss) !== null && (e.matrix_nss ?? e.nss) !== undefined), [x]);
+  const pos = (e: Data["entities"][number]) => (e.matrix_nss ?? e.nss ?? 0);
   const matrix = useMemo<EChartsCoreOption | null>(() => {
-    if (!x || placed.length < 2) return null;
+    if (!x || placed.length < 1) return null;
     const maxEng = Math.max(1, ...placed.map((e) => e.engagement));
     const mv = x.medians.volume ?? 0, mn = x.medians.nss ?? 0;
     const corner = (text: string, pos: Record<string, string | number>) => ({
@@ -91,7 +95,7 @@ export function CompetitionTab({ filters, onDrill }: {
       grid: { left: 52, right: 24, top: 24, bottom: 44 },
       tooltip: { trigger: "item", formatter: (p: { dataIndex: number }) => {
         const e = placed[p.dataIndex];
-        return `${e.entity}<br/>${t("an.k.volume")} : ${n(e.volume)}<br/>NSS : ${e.nss !== null && e.nss > 0 ? "+" : ""}${n(e.nss ?? 0)}<br/>${t("an.k.engagement")} : ${n(e.engagement)}`;
+        return `${e.entity}<br/>${t("an.k.volume")} : ${n(e.volume)}<br/>NSS : ${pos(e) > 0 ? "+" : ""}${n(pos(e))}<br/>${t("an.k.engagement")} : ${n(e.engagement)}<br/>${t("an.col.sample")} : ${n(e.analysed)}${e.analysed < MIN ? ` — ${t("an.lowSample")}` : ""}`;
       } },
       xAxis: { type: "value", name: t("an.k.volume"), nameLocation: "middle", nameGap: 28, minInterval: 1, scale: true },
       yAxis: { type: "value", name: "NSS", min: -100, max: 100, interval: 50 },
@@ -101,9 +105,13 @@ export function CompetitionTab({ filters, onDrill }: {
       ],
       series: [{
         type: "scatter",
-        data: placed.map((e) => ({ value: [e.volume, e.nss], name: e.entity,
-                                   symbolSize: 14 + 36 * Math.sqrt(e.engagement / maxEng),
-                                   itemStyle: { color: colors[e.entity], opacity: 0.85, borderColor: "#ffffff" } })),
+        data: placed.map((e) => {
+          const low = e.analysed < MIN;
+          return { value: [e.volume, pos(e)], name: low ? `${e.entity}*` : e.entity,
+                   symbolSize: 14 + 36 * Math.sqrt(e.engagement / maxEng),
+                   itemStyle: { color: colors[e.entity], opacity: low ? 0.4 : 0.85,
+                                borderColor: low ? colors[e.entity] : "#ffffff", borderType: low ? "dashed" : "solid", borderWidth: low ? 2 : 1 } };
+        }),
         label: { show: true, position: "top", color: COLORS.ink, fontWeight: 600, formatter: "{b}" },
         markLine: { symbol: "none", silent: true, lineStyle: { color: COLORS.mute, type: "dashed" }, label: { show: false },
                     data: [{ xAxis: mv }, { yAxis: mn }] },
@@ -206,10 +214,13 @@ export function CompetitionTab({ filters, onDrill }: {
           {matrix ? (
             <EChart ref={r13} option={matrix} height={340} label={t("an.c13")}
                     onClick={(p) => { const e = placed[p.dataIndex]; if (e) onDrill(entityDrill(e.entity), `${t("an.c13")} — ${e.entity}`); }} />
-          ) : <ChartState kind="unavailable" height={300} message={t("an.matrixNeeds", { min: 10 })} />}
-          {x.entities.some((e) => e.nss === null) && (
+          ) : <ChartState kind="unavailable" height={300} message={t("an.matrixNone")} />}
+          {placed.some((e) => e.analysed < MIN) && (
+            <p className="mt-2 text-xs text-ink-mute">{t("an.matrixLow", { min: MIN })}</p>
+          )}
+          {x.entities.some((e) => !placed.includes(e)) && (
             <p className="mt-2 text-xs text-ink-mute">
-              {t("an.notPlaced", { list: x.entities.filter((e) => e.nss === null).map((e) => e.entity).join(", ") })}
+              {t("an.notPlaced", { list: x.entities.filter((e) => !placed.includes(e)).map((e) => e.entity).join(", ") })}
             </p>
           )}
         </ChartCard>

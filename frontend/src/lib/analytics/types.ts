@@ -107,6 +107,7 @@ export interface SentimentTab {
 export interface EntityRow {
   entity: string; is_brand: boolean; volume: number; engagement: number; sov_volume: number; sov_engagement: number;
   positive: number; neutral: number; negative: number; other: number; analysed: number; nss: number | null;
+  matrix_nss?: number | null;     // positioning matrix: NSS on whatever was analysed (≥ 1)
 }
 export interface CompetitionTab {
   period: Executive["period"];

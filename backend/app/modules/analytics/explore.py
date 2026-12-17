@@ -544,7 +544,9 @@ class EntityRow(BaseModel):
     negative: int
     other: int
     analysed: int
-    nss: float | None
+    nss: float | None                  # None under the minimum sample (KPIs, rankings)
+    # Positioning matrix: placed with whatever was analysed (≥ 1); `analysed` tells how sure.
+    matrix_nss: float | None = None
 
 
 class SovBucket(BaseModel):
@@ -611,7 +613,8 @@ def competition_tab(ctx: AuthContext = Depends(require("mentions:read")),
             engagement=int(r.engagement), sov_volume=sov_v[r.e], sov_engagement=sov_e[r.e],
             positive=c["positive"], neutral=c["neutral"], negative=c["negative"],
             other=c["mixed"] + c["uncertain"] + c["unanalysed"], analysed=mx.analysed(c),
-            nss=mx.nss(c["positive"], c["negative"], mx.analysed(c), m)))
+            nss=mx.nss(c["positive"], c["negative"], mx.analysed(c), m),
+            matrix_nss=mx.nss(c["positive"], c["negative"], mx.analysed(c), 1)))
     entities.sort(key=lambda x: (not x.is_brand, -x.volume))
     names = [x.entity for x in entities]
 
@@ -637,11 +640,11 @@ def competition_tab(ctx: AuthContext = Depends(require("mentions:read")),
         topic=k, counts={e: tc[k].get(e, 0) for e in names},
         shares={e: round(tc[k].get(e, 0) / vol[e], 4) if vol[e] else None for e in names})
         for k in top]
-    with_nss = [x for x in entities if x.nss is not None]
+    placed = [x for x in entities if x.matrix_nss is not None]
     return CompetitionTab(
         period=period, available=True, brand=brand.name, entities=entities, timeline=timeline,
-        medians={"volume": _median([float(x.volume) for x in with_nss]),
-                 "nss": _median([x.nss for x in with_nss if x.nss is not None])},
+        medians={"volume": _median([float(x.volume) for x in placed]),
+                 "nss": _median([x.matrix_nss for x in placed if x.matrix_nss is not None])},
         topics=topics)
 
 
