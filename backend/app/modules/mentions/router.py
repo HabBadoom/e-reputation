@@ -116,8 +116,8 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
         stmt = stmt.where(_visible)
     elif status == "set_aside":
         stmt = stmt.where(not_(_visible))
-    if zone:
-        stmt = stmt.where(Mention.geo == zone)
+    if zone:                    # one or several zones (none: every zone)
+        stmt = stmt.where(Mention.geo.in_(list(zone)))
     if sentiment:
         stmt = stmt.where(_sent == sentiment)
     if language:
@@ -188,7 +188,8 @@ class Filters:
                                    "UNCERTAIN"] | None = None,
                  about_target: Literal["yes", "no", "UNCERTAIN"] | None = None,
                  status: Literal["kept", "set_aside", "all"] = "kept",
-                 zone: Literal["dz", "unknown", "foreign"] | None = None) -> None:
+                 zone: list[Literal["dz", "unknown", "foreign"]] | None = Query(default=None)
+                 ) -> None:
         self.args = (brand_id, project_id, entity_type, verification, domain, since, until, q,
                      include_reposts, sentiment, language, about_target, status, zone)
 

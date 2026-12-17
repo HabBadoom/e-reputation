@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.27.5 — Place names, competitor words, zone Algeria by default (2026-12-17)
+
+### Fixed
+- A tracked name used as a place ("Météo Ifri", "Cette nuit à Tizi N'Berber", "Auberge de jeunes N'Gaous", "Batna, N'Gaous, Algeria") is set aside (`no_context`) unless the text has a context word, even in Algeria.
+- A competitor's name on a web page needs a context word, a price or a quantity (DA, دج, kg, litre…), even in Algeria: "Amazigh (Berber) women…", "Gâteaux Sola | N'Gaous" are set aside; "فرينة لابال … 150 دج" stays. Social networks are unchanged.
+- Every brand is re-checked (migration 0043).
+
+### Changed
+- Zone filter is a list of checkboxes with **Algérie checked by default**, in Mentions and in Analytics; unchecking every zone shows all of them (`zone=all` in an Analytics link). The mentions API accepts several `zone` values.
+
 ## 0.27.4 — Zone of comments, neighbouring dialects (2026-12-15)
 
 ### Fixed

@@ -104,8 +104,10 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
   );
 }
 
-function MultiSelect({ title, options, selected, render, onChange }: {
+export function MultiSelect({ title, options, selected, render, onChange, showCount = true, className = "" }: {
   title: string;
+  showCount?: boolean;
+  className?: string;
   options: readonly string[];
   selected: string[];
   render: (o: string) => string;
@@ -124,8 +126,8 @@ function MultiSelect({ title, options, selected, render, onChange }: {
   return (
     <div className="relative" ref={box}>
       <button type="button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}
-              className={`rounded border px-2.5 py-1 text-sm ${selected.length ? "border-brand bg-brand-tint text-brand-strong" : "border-line bg-paper-raised text-ink-soft"}`}>
-        {title}{selected.length ? ` (${selected.length})` : ""} <span aria-hidden>▾</span>
+              className={`rounded border px-2.5 py-1 text-sm ${className} ${selected.length ? "border-brand bg-brand-tint text-brand-strong" : "border-line bg-paper-raised text-ink-soft"}`}>
+        {title}{showCount && selected.length ? ` (${selected.length})` : ""} <span aria-hidden>▾</span>
       </button>
       {open && (
         <fieldset className="absolute start-0 z-30 mt-1 w-56 rounded border border-line bg-paper-raised p-2 shadow-lg">

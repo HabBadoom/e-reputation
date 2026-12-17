@@ -218,6 +218,10 @@ def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
     assert {m["id"] for m in aside["items"]} == {str(reply), str(under_dz), str(moroccan)}
     kept = {m["id"] for m in api.get("/api/v1/mentions", params={"brand_id": b}).json()["items"]}
     assert {str(post), str(comment), str(algerian), str(french), str(flag)} <= kept
+    def total(*zones: str) -> int:
+        q = [("brand_id", b), ("status", "all")] + [("zone", z) for z in zones]
+        return api.get("/api/v1/mentions", params=q).json()["total"]
+    assert total("dz", "foreign") == total("dz") + total("foreign") > total("dz") > 0
     with session_scope() as db:      # under an Algerian post, naming Germany is not foreign
         set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
         assert db.get(Mention, french).geo == "dz"
@@ -240,3 +244,27 @@ def test_algerian_signs_in_comments():
                   "inchallah y'a rab \U0001F1E9\U0001F1FF") == "dz"
     assert geo_of(domain="youtube.com", text="Mash'Allah the AWAKEN of this giant country "
                   "\U0001F1E9\U0001F1FF") == "dz"
+
+
+def test_place_names_and_competitor_words_on_web_pages():
+    """0.27.5: "Météo Ifri", "Tizi N'Berber", "Auberge de jeunes N'Gaous", "Amazigh (Berber)"."""
+    def rel(name: str, text: str, *, strict: bool = True, entity: str = "competitor") -> str:
+        g = QueryGroup(entity, name, [name], [], ["jus", "eau", "boisson"])
+        return relevance_of(text=text, group=g, geo=geo_of(domain="example.com", text=text),
+                            country_only=True, checked=True, unconfirmed=False, strict=strict)
+    assert rel("Ifri", "Meteo Ifri - Algérie (Béjaïa) : Aujourd'hui à Ifri, le ciel restera "
+               "très chargé.", entity="brand", strict=False) == "no_context"
+    assert rel("BERBER", "Cette nuit à Tizi N'Berber, ciel peu nuageux.") == "no_context"
+    assert rel("N'gaous", "Auberge de jeunes N'Gaous") == "no_context"
+    assert rel("N'gaous", "Gâteaux Sola, Dessert Shop. Batna , N'Gaous, Algeria.") == "no_context"
+    assert rel("BERBER", "Amazigh (Berber) women are indigenous to North Africa, including "
+               "Algeria") == "no_context"
+    # The brand at work, a product with a price, or a context word: kept.
+    assert rel("Ifri", "L'usine Ifri d'Ifri Ouzellaguen recrute en Algérie", entity="brand",
+               strict=False) == "ok"
+    assert rel("N'gaous", "Le jus N'gaous à Alger, c'est le meilleur") == "ok"
+    assert rel("N'gaous", "N'gaous 1 litre à 120 DA chez tous les commerçants d'Alger") == "ok"
+    assert rel("Ifri", "Météo : il pleut, l'eau Ifri se vend bien à Béjaïa", entity="brand",
+               strict=False) == "ok"
+    # On social networks (not strict), an Algerian post naming a competitor stays.
+    assert rel("N'gaous", "N'gaous ghalia bezaf had les jours fi Dzayer", strict=False) == "ok"

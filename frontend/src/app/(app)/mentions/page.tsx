@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { AnalysisBadges, AnalysisDetails, CorrectionForm, langLabel, SENTIMENTS } from "@/components/analysis";
+import { MultiSelect } from "@/components/analytics/FilterBar";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type Brand, type Mention, type MentionDetail, type Page, type Verification } from "@/lib/api";
@@ -150,7 +151,9 @@ function MentionCard({ m }: { m: Mention }) {
 
 export default function MentionsPage() {
   const { t } = useI18n();
-  const [f, setF] = useState({ brand_id: "", verification: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", zone: "", include_reposts: false });
+  const [f, setF] = useState({ brand_id: "", verification: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", include_reposts: false });
+  // Algeria by default; unchecking every zone shows all of them.
+  const [zones, setZones] = useState<string[]>(["dz"]);
   const canCorrect = useCan("nlp:correct");
   const qc = useQueryClient();
   const backlog = useMutation({
@@ -164,6 +167,7 @@ export default function MentionsPage() {
     if (k === "since" && v) params.set(k, new Date(String(v)).toISOString());
     else if (v) params.set(k, String(v));
   });
+  zones.forEach((z) => params.append("zone", z));
   const qs = params.toString();
   const list = useQuery({
     queryKey: ["mentions", qs, offset],
@@ -230,10 +234,10 @@ export default function MentionsPage() {
           <span className="shrink-0 text-ink-soft">{t("mentions.since")}</span>
           <input className="field" type="date" value={f.since} onChange={set("since")} />
         </label>
-        <select className="field" value={f.zone} onChange={set("zone")} aria-label={t("zone.label")}>
-          <option value="">{t("zone.all")}</option>
-          {(["dz", "unknown", "foreign"] as const).map((z) => <option key={z} value={z}>{t(`zone.${z}`)}</option>)}
-        </select>
+        <MultiSelect title={`${t("zone.label")} : ${zones.length ? zones.map((z) => t(`zone.${z}` as MessageKey)).join(", ") : t("zone.all")}`}
+                     showCount={false} className="field w-full text-start"
+                     options={["dz", "unknown", "foreign"]} selected={zones} render={(z) => t(`zone.${z}` as MessageKey)}
+                     onChange={(v) => { setOffset(0); setZones(v); }} />
         <label className="flex items-center gap-2 text-sm md:col-span-3 lg:col-span-6">
           <input type="checkbox" checked={f.include_reposts} onChange={set("include_reposts")} />
           {t("mentions.showReposts")}

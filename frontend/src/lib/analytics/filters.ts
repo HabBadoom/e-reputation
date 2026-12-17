@@ -32,8 +32,13 @@ const LIST_PARAM: Record<ListKey, string> = {
 
 export const DEFAULTS: PageFilters = {
   tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null, sector: null,
-  channels: [], sentiments: [], languages: [], contents: [], zones: [], tags: [],
+  // Algeria first: the clients watch the Algerian market (unchecking every zone shows all).
+  channels: [], sentiments: [], languages: [], contents: [], zones: ["dz"], tags: [],
 };
+
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+// URL value for "every zone" (an empty list would read as the default, Algeria).
+const ALL = "all";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,7 +64,8 @@ export function parseFilters(sp: ParamsLike): PageFilters {
     brand: sp.get("brand") || null,
     sector: sp.get("brand") && UUID.test(sp.get("sector") ?? "") ? sp.get("sector") : null,
     channels: list("channels"), sentiments: list("sentiments"), languages: list("languages"), contents: list("contents"),
-    zones: list("zones"),
+    zones: sp.getAll(LIST_PARAM.zones).includes(ALL) ? []
+      : sp.getAll(LIST_PARAM.zones).length ? list("zones") : [...DEFAULTS.zones],
     tags: Array.from(new Set(sp.getAll("tag").filter((v) => UUID.test(v)))).slice(0, 20),
   };
 }
@@ -74,7 +80,11 @@ export function toSearch(f: PageFilters): string {
   if (!f.compare) p.set("compare", "0");
   if (f.brand) p.set("brand", f.brand);
   if (f.brand && f.sector) p.set("sector", f.sector);
-  for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
+  for (const k of Object.keys(LIST_PARAM) as ListKey[]) {
+    if (k === "zones" && sameList(f.zones, DEFAULTS.zones)) continue;
+    if (k === "zones" && f.zones.length === 0) { p.set(LIST_PARAM.zones, ALL); continue; }
+    for (const v of f[k]) p.append(LIST_PARAM[k], v);
+  }
   for (const v of f.tags) p.append("tag", v);
   return p.toString();
 }
@@ -104,7 +114,8 @@ export function toApiQuery(f: PageFilters): URLSearchParams {
 }
 
 export function activeCount(f: PageFilters): number {
-  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length + f.zones.length + f.tags.length + (f.brand ? 1 : 0) + (f.sector ? 1 : 0);
+  return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length
+    + (sameList(f.zones, DEFAULTS.zones) ? 0 : 1) + f.tags.length + (f.brand ? 1 : 0) + (f.sector ? 1 : 0);
 }
 
 export function resetFilters(f: PageFilters): PageFilters {

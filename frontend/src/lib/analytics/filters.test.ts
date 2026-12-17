@@ -49,6 +49,16 @@ describe("page filters in the URL", () => {
     expect(nextDay("2026-02-28")).toBe("2026-03-01");
   });
 
+  it("zone: Algeria by default, every zone on request", () => {
+    expect(parseFilters(sp("")).zones).toEqual(["dz"]);
+    expect(toApiQuery(DEFAULTS).getAll("zone")).toEqual(["dz"]);
+    const all = { ...DEFAULTS, zones: [] };
+    expect(toSearch(all)).toBe("zone=all");
+    expect(parseFilters(sp(toSearch(all))).zones).toEqual([]);
+    expect(toApiQuery(all).has("zone")).toBe(false);
+    expect(parseFilters(sp("zone=foreign")).zones).toEqual(["foreign"]);
+  });
+
   it("reset keeps the tab", () => {
     expect(resetFilters({ ...DEFAULTS, tab: "crisis", channels: ["web"] })).toEqual({ ...DEFAULTS, tab: "crisis" });
   });

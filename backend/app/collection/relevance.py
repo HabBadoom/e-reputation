@@ -173,9 +173,38 @@ def geo_of(*, domain: str, text: str, wilayas: Iterable[str] = (),
     return "unknown"
 
 
+# Words that make a tracked name a place ("Météo Ifri", "Tizi N'Berber", "Auberge de jeunes
+# N'Gaous", "N'Gaous, Algeria"), on the normalised text.
+_PLACE_BEFORE = (
+    r"(?:meteo|weather|previsions?|temperatures?|climat|auberge(?:\s+de\s+jeunes(?:se)?)?"
+    r"|hotels?|hostels?|communes?|village|daira|douar|ville|tizi\s+n'?|ait|ath|beni|oued|ain"
+    r"|bordj|sidi|draa|hammam|طقس|الطقس|بلديه|قريه|دايره)")
+_PLACE_LINK = r"(?:\s+(?:a|de|d'|du|in|of))?\s*"
+_PLACE_AFTER = r"\s*[,\-–]\s*(?:algerie|algeria|الجزاير)"
+# Price, weight, volume: a product, not a place or a word.
+_COMMERCE = re.compile(r"(?<![^\W_])(?:\d+\s?(?:da|dzd|دج|دينار)|prix|سعر|promo|كلغ|kg|litres?"
+                       r"|لتر|cl|ml)(?![^\W_])")
+
+
+WEB = ("serper", "rss")          # web pages and feeds, not social networks
+
+
+def place_use(text: str, terms: Iterable[str]) -> bool:
+    """The tracked name is used as a place name somewhere in the text."""
+    norm = normalize_for_match(text)
+    for term in terms:
+        t = re.escape(normalize_for_match(term)).replace(r"\ ", r"\s+")
+        if not t:
+            continue
+        if re.search(rf"(?<![^\W_]){_PLACE_BEFORE}{_PLACE_LINK}{t}(?![^\W_])", norm) or \
+                re.search(rf"(?<![^\W_]){t}{_PLACE_AFTER}(?![^\W_])", norm):
+            return True
+    return False
+
+
 def relevance_of(*, text: str, group: QueryGroup | None, geo: str, country_only: bool,
                  checked: bool, context_found: Iterable[str] = (),
-                 unconfirmed: bool = True) -> str:
+                 unconfirmed: bool = True, strict: bool = False) -> str:
     """`checked` False for items the rules do not apply to (Scanner, comments, own pages).
     `context_found`: context words seen on the full page at collection (only an excerpt of
     the page is stored)."""
@@ -187,10 +216,19 @@ def relevance_of(*, text: str, group: QueryGroup | None, geo: str, country_only:
         if country_only and geo == "foreign":
             return "foreign"        # the clearer reason when both apply
         seen = {normalize_for_match(w) for w in context_found}
+        has_context = bool(group.context) and (bool(find_terms(text, group.context)) or any(
+            normalize_for_match(w) in seen for w in group.context))
         # Context words only settle doubtful cases: in an Algerian text, the name is the brand
-        # (a Cevital video about glass or hiring names no "huile" and is still Cevital).
-        if geo != "dz" and not group.context_ok(text) and not any(
-                normalize_for_match(w) in seen for w in group.context):
+        # (a Cevital video about glass or hiring names no "huile" and is still Cevital)…
+        if geo != "dz" and group.context and not has_context:
+            return "no_context"
+        # …unless the name is used as a place ("Météo Ifri", "Tizi N'Berber"), or it is a
+        # competitor's name on a web page (`strict`: "Amazigh (Berber) women", "Gâteaux
+        # Sola | N'Gaous") with neither a context word nor a price or quantity.
+        if not has_context and place_use(text, group.terms):
+            return "no_context"
+        if strict and group.context and not has_context \
+                and not _COMMERCE.search(normalize_for_match(text)):
             return "no_context"
     if country_only and geo == "foreign" and checked:
         return "foreign"
@@ -268,7 +306,8 @@ def assess(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID,
         group = groups.get((m.entity_type, m.entity_name))
         rel = relevance_of(text=body, group=group, geo=geo, country_only=country_only,
                            checked=checked, context_found=(m.raw or {}).get("context_found") or (),
-                           unconfirmed=m.verification_status in UNCONFIRMED)
+                           unconfirmed=m.verification_status in UNCONFIRMED,
+                           strict=m.entity_type == "competitor" and m.connector in WEB)
         if rel == OK and m.parent_mention_id is not None:
             aside, post_geo = thread(m.parent_mention_id)
             if aside:
