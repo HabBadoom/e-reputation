@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.4 — Apify monthly budget guard (2026-12-17)
+
+### Added
+- Before every Apify run the worker reads the Apify account's spend of the month (at most every 10 minutes): from 80 % of the limit (`REPINTEL_APIFY_BUDGET_SOFT_PCT`) the automatic searches and hashtags wait and only the sources chosen by people go on (an agent can still start one by hand); at 100 % nothing starts until the next Apify cycle, the sources wait until then. The limit is the account's own (`REPINTEL_APIFY_BUDGET_USD` to set a lower one). The operator console's Apify card says why ("Apify monthly budget reached (5.12 / 5.00 USD), resumes 2027-01-14"); clients see nothing.
+
+### Changed
+- Cost cap per Apify run lowered from 2 USD to 0.50 USD (`REPINTEL_APIFY_MAX_RUN_USD`), and never above what is left of the month's budget.
+
 ## 0.29.3 — Apify refusals explained (2026-12-17)
 
 ### Fixed

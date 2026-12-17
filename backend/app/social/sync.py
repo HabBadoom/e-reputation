@@ -247,6 +247,10 @@ def _apify_start(db: Session, src: Source, conn: ApifyConnector, trigger: str, *
         return _skip(db, src, "apify", trigger, "quota",
                      f"monthly {metric.replace('_', ' ')} limit reached", stage=stage,
                      parent=parent.id if parent else None)
+    spend, why = _apify_budget(db, src, conn, trigger)
+    if why:
+        return _skip(db, src, "apify", trigger, "quota", why, stage=stage,
+                     parent=parent.id if parent else None)
     if stage == "items":
         run_input = apify_mod.build_input(src.kind, url=src.url, query=src.query, limit=budget,
                                           since=_since(src))
@@ -269,7 +273,7 @@ def _apify_start(db: Session, src: Source, conn: ApifyConnector, trigger: str, *
     try:
         actor = conn.actor_for(setting_key)
         sync.actor = actor
-        run = conn.start(actor, run_input, max_items=budget)
+        run = conn.start(actor, run_input, max_items=budget, max_usd=spend)
     except ConnectorError as e:
         if stage == "comments":            # put the posts back for the next sync
             state = dict(src.sync_state or {})
@@ -285,6 +289,37 @@ def _apify_start(db: Session, src: Source, conn: ApifyConnector, trigger: str, *
                   run_after=datetime.now(UTC) + timedelta(seconds=s.apify_poll_seconds),
                   max_attempts=3)
     return sync
+
+
+def _apify_budget(db: Session, src: Source, conn: ApifyConnector,
+                  trigger: str) -> tuple[float | None, str | None]:
+    """(cost cap of this run, why it must wait). The Apify account's monthly spend: at the
+    limit nothing starts until the next cycle (the source waits until then); from
+    `apify_budget_soft_pct` %, automatic searches and hashtags wait and only the sources chosen
+    by people (added or accepted) go on. When Apify does not answer, nothing is held back."""
+    from app.connectors import health
+    s = get_settings()
+    u = conn.usage()
+    if u is None or u.limit_usd <= 0:
+        return None, None
+    resume = f", resumes {u.cycle_end:%Y-%m-%d}" if u.cycle_end else ""
+    figures = f"{u.used_usd:.2f} / {u.limit_usd:.2f} USD"
+    if u.used_usd >= u.limit_usd:
+        if u.cycle_end:
+            src.next_sync_at = u.cycle_end + timedelta(minutes=5)
+        health.note(db, "apify", ok=False,
+                    problem=f"Apify monthly budget reached ({figures}){resume}")
+        return None, f"Apify monthly budget reached ({figures}){resume}"
+    if u.used_usd >= u.limit_usd * s.apify_budget_soft_pct / 100:
+        health.note(db, "apify", ok=False,
+                    problem=f"Apify budget at {100 * u.used_usd / u.limit_usd:.0f} % "
+                            f"({figures}): automatic searches paused{resume}")
+        if src.discovered_via == "auto" and trigger != "manual":
+            return None, (f"Apify budget at {100 * u.used_usd / u.limit_usd:.0f} % ({figures}): "
+                          f"automatic searches wait{resume}")
+    else:
+        health.note(db, "apify", ok=True)
+    return max(0.05, u.limit_usd - u.used_usd), None
 
 
 def _detail(e: ConnectorError) -> str:

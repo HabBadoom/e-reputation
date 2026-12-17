@@ -192,7 +192,13 @@ class Settings(BaseSettings):
         "instagram_comments": "apify~instagram-comment-scraper",
     })
     apify_items_per_run: int = 100          # newest items requested per source and sync
-    apify_max_run_usd: float = 2.0          # hard cost cap passed to every Apify run
+    apify_max_run_usd: float = 0.5          # hard cost cap passed to every Apify run
+    # Apify monthly budget guard (app/social/sync.py::_apify_budget): 0 = the account's own
+    # monthly limit. From `soft_pct` %, automatic searches and hashtags wait; at 100 %, nothing
+    # is started until the next Apify cycle.
+    apify_budget_usd: float = 0.0
+    apify_budget_soft_pct: int = 80
+    apify_budget_check_minutes: int = 10
     apify_run_timeout_seconds: int = 900
     apify_poll_seconds: int = 30
     apify_max_wait_minutes: int = 60

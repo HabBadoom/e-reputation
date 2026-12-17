@@ -73,6 +73,15 @@ def apify(monkeypatch):
                                   "params": dict(req.url.params)}
             return httpx.Response(201, json={"data": {"id": rid, "status": "READY",
                                                       "defaultDatasetId": f"ds-{rid}"}})
+        if req.method == "GET" and path == "/v2/users/me/limits":
+            if state.get("limits") is None:
+                return httpx.Response(404, json={"error": {}})
+            used, limit = state["limits"]
+            return httpx.Response(200, json={"data": {
+                "monthlyUsageCycle": {"startAt": "2026-12-15T00:00:00.000Z",
+                                      "endAt": "2027-01-14T23:59:59.999Z"},
+                "limits": {"maxMonthlyUsageUsd": limit},
+                "current": {"monthlyUsageUsd": used}}})
         if req.method == "GET" and path.startswith("/v2/actor-runs/"):
             rid = path.split("/")[3]
             return httpx.Response(200, json={"data": {"id": rid, "status": state["status"],
@@ -92,6 +101,8 @@ def apify(monkeypatch):
     s = get_settings()
     monkeypatch.setattr(s, "apify_token", SecretStr("apify-test-token"))
     monkeypatch.setattr(s, "apify_poll_seconds", 0)
+    monkeypatch.setattr(apify_mod, "_usage", None)          # the account spend is read fresh
+    monkeypatch.setattr(s, "apify_budget_check_minutes", 0)
     return state
 
 
@@ -624,3 +635,50 @@ def test_youtube_key_refusal_says_what_to_change(make_user, monkeypatch):
     assert "HTTP referrers" in s["error"] and "yt-key" not in s["error"]
     src = api.get(f"{S(api)}/social-sources").json()["sources"][0]
     assert src["last_error"].startswith("auth: the key is restricted to websites")
+
+
+def test_apify_monthly_budget_guard(make_user, apify, owner_engine):
+    """Near the Apify account's monthly limit, automatic searches wait; at the limit nothing
+    starts until the next cycle; the operator console says why."""
+    from sqlalchemy import text
+    api = make_user()
+    _, pid = _project(api)
+    g = _add(api, pid, kind="facebook_group", url=GROUP)            # chosen by an agent
+    auto = _add(api, pid, kind="tiktok_hashtag", query="djezzy")["id"]
+    with owner_engine.begin() as c:                  # as the automatic searches create them
+        c.execute(text("UPDATE sources SET discovered_via = 'auto' WHERE id = :i"), {"i": auto})
+
+    def scheduled(sid):
+        from app.db.session import session_scope, set_context
+        from app.social import sync as sync_mod
+        with session_scope() as db:
+            set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+            sync_mod.start(db, uuid.UUID(sid), trigger="schedule")
+        drain()
+        return api.get(f"{S(api)}/social-sources/{sid}/syncs").json()
+
+    apify["limits"] = (1.0, 5.0)                       # 20 %: everything runs, cheap cap
+    s = _sync(api, g["id"])[0]
+    assert s["status"] != "skipped"
+    run = list(apify["runs"].values())[-1]
+    assert float(run["params"]["maxTotalChargeUsd"]) == 0.5
+    apify["limits"] = (4.2, 5.0)                       # 84 %: automatic searches wait
+    s = scheduled(auto)[0]
+    assert s["status"] == "skipped" and s["error_category"] == "quota"
+    assert "automatic searches wait" in s["error"]
+    assert _sync(api, auto)[0]["status"] != "skipped"  # unless an agent starts it by hand
+    s = _sync(api, g["id"])[0]
+    assert s["status"] != "skipped"                    # chosen sources go on…
+    run = list(apify["runs"].values())[-1]
+    assert float(run["params"]["maxTotalChargeUsd"]) == 0.5
+    apify["limits"] = (4.9, 5.0)                       # …within what is left
+    s = _sync(api, g["id"])[0]
+    run = list(apify["runs"].values())[-1]
+    assert float(run["params"]["maxTotalChargeUsd"]) == 0.1
+    apify["limits"] = (5.12, 5.0)                      # limit reached: nothing starts
+    n = len(apify["runs"])
+    s = _sync(api, g["id"])[0]
+    assert s["status"] == "skipped" and "budget reached" in s["error"]
+    assert "2027-01-14" in s["error"] and len(apify["runs"]) == n
+    providers = {p["key"]: p for p in api.get(f"{S(api)}/social-sources").json()["providers"]}
+    assert "budget reached" in providers["apify"]["problem"]

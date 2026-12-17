@@ -12,7 +12,7 @@ Every run carries `maxItems` (results billed) and `maxTotalChargeUsd` (cost cap)
 import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Any, ClassVar
 
@@ -53,6 +53,21 @@ def _followers(d: Any, *paths: str) -> int | None:
     """The author's public follower count when the actor reports it (docs/analytics.md)."""
     n = to_int(pick(d, *paths))
     return n if n is not None and n >= 0 else None
+
+
+@dataclass(frozen=True)
+class Usage:
+    used_usd: float
+    limit_usd: float
+    cycle_end: datetime | None
+
+
+_usage: tuple[datetime, Usage] | None = None     # (read at, value): one read per few minutes
+
+
+def forget_usage() -> None:
+    global _usage
+    _usage = None
 
 
 @lru_cache
@@ -157,11 +172,34 @@ class ApifyConnector(Connector):
                    d.get("defaultDatasetId"),
                    float(cost) if isinstance(cost, int | float) else None)
 
-    def start(self, actor: str, run_input: dict[str, Any], *, max_items: int) -> Run:
+    def usage(self) -> Usage | None:
+        """This month's spend and limit of the Apify account (None when Apify does not say).
+        Read at most every `apify_budget_check_minutes`."""
+        global _usage
         s = get_settings()
+        now = datetime.now(UTC)
+        if _usage and now - _usage[0] < timedelta(minutes=s.apify_budget_check_minutes):
+            return _usage[1]
+        try:
+            d = (self._call("GET", "/v2/users/me/limits") or {}).get("data") or {}
+        except ConnectorError:
+            return None
+        used = (d.get("current") or {}).get("monthlyUsageUsd")
+        limit = (d.get("limits") or {}).get("maxMonthlyUsageUsd")
+        if not isinstance(used, int | float) or not isinstance(limit, int | float):
+            return None
+        end = to_datetime((d.get("monthlyUsageCycle") or {}).get("endAt"))
+        u = Usage(float(used), float(s.apify_budget_usd or limit), end)
+        _usage = (now, u)
+        return u
+
+    def start(self, actor: str, run_input: dict[str, Any], *, max_items: int,
+              max_usd: float | None = None) -> Run:
+        s = get_settings()
+        cap = s.apify_max_run_usd if max_usd is None else min(max_usd, s.apify_max_run_usd)
         run = self._run(self._call(
             "POST", f"/v2/acts/{actor}/runs", json=run_input,
-            params={"maxItems": max_items, "maxTotalChargeUsd": s.apify_max_run_usd,
+            params={"maxItems": max_items, "maxTotalChargeUsd": round(cap, 2),
                     "timeout": s.apify_run_timeout_seconds}))
         if not run.id:
             raise ConnectorError("provider", "Apify returned no run id")
