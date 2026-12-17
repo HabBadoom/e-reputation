@@ -25,6 +25,10 @@ export interface Drilldown {
   /** Not a point filter: the entity types the chart counted (the Competition tab compares the
    *  brand with its competitors), sent as the page-level `entity_type` parameter. */
   entity_types?: ("brand" | "product" | "competitor")[];
+  /** Several values of one dimension (the API takes `d_<key>` more than once): the analysed
+   *  mentions behind a net sentiment, the frictions of the one-page Sales report. */
+  sentiments?: string[];
+  intents?: string[];
 }
 
 export type DrillKey = keyof Drilldown;
@@ -39,6 +43,8 @@ export function drillQuery(d: Drilldown): URLSearchParams {
     if (v !== undefined && v !== null && v !== "") p.set(`d_${k}`, String(v));
   }
   for (const e of d.entity_types ?? []) p.append("entity_type", e);
+  for (const v of d.sentiments ?? []) p.append("d_sentiment", v);
+  for (const v of d.intents ?? []) p.append("d_intent", v);
   return p;
 }
 

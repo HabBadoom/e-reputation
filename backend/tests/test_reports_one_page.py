@@ -1,0 +1,208 @@
+"""One-page insight reports (template "marketing", app/reports/one_page.py)."""
+
+import hashlib
+import uuid
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from pydantic import SecretStr
+
+from app.core.config import get_settings
+from app.db.models import Mention, MentionAnalysis
+from app.db.session import session_scope, set_context
+from app.nlp.llm import LLMResult
+from app.reports import analytics_pdf, one_page
+from tests.conftest import drain
+
+NOW = datetime.now(UTC).replace(microsecond=0)
+
+
+def _add(db, tenant, brand, text, *, days, sentiment, geo="dz", topics=("prix",),
+         entity="Djezzy", etype="brand"):
+    url = f"https://x.dz/{uuid.uuid4().hex[:12]}"
+    m = Mention(id=uuid.uuid4(), tenant_id=tenant, brand_id=brand, entity_type=etype,
+                entity_name=entity, url=url, canonical_url=url, domain="facebook.com",
+                title=None, original_text=text, snippet="",
+                published_at=NOW - timedelta(days=days), published_at_source="page_metadata",
+                collected_at=NOW - timedelta(days=days),
+                collection_method="third_party_provider", connector="apify",
+                connector_version="1", verification_status="feed_item", platform="facebook",
+                content_type="comment", raw={}, author_external_id="karim.dz",
+                engagement={"likes": 3}, geo=geo,
+                content_hash=hashlib.sha256(url.encode()).hexdigest())
+    db.add(m)
+    db.flush()
+    db.add(MentionAnalysis(mention_id=m.id, tenant_id=tenant, status="done", sentiment=sentiment,
+                           language="fr", about_target="yes", emotions=[], topics=list(topics),
+                           intents=[], sarcasm="no", agreement=1.0, analysed_at=NOW))
+
+
+@pytest.fixture
+def setup(make_user, monkeypatch):
+    api = make_user()
+    b = api.post("/api/v1/brands", json={"name": "Djezzy"}).json()["id"]
+    tenant, brand = uuid.UUID(api.tenant_id), uuid.UUID(b)
+    with session_scope() as db:
+        set_context(db, tenant_id=tenant, user_id=None)
+        for i in range(14):
+            _add(db, tenant, brand, "Le réseau Djezzy coupe tout le temps, @karim.dz appelle "
+                 "le 0555 12 34 56 ou https://x.dz/promo", days=2 + i % 10,
+                 sentiment="negative" if i < 8 else "neutral")
+        for i in range(8):
+            _add(db, tenant, brand, "Le nouveau forfait Djezzy est vraiment bien",
+                 days=3 + i, sentiment="positive", topics=("forfait",))
+        _add(db, tenant, brand, "Djezzy is great in Paris", days=2, sentiment="positive",
+             geo="foreign")
+        _add(db, tenant, brand, "Mobilis marche mieux", days=4, sentiment="positive",
+             entity="Mobilis", etype="competitor")
+    seen = {}
+
+    def fake_render(report):
+        seen["url"] = analytics_pdf.page_url(report)
+        return b"%PDF-1.7 one page"
+
+    monkeypatch.setattr(analytics_pdf, "render", fake_render)
+    api.brand_id = b
+    api.seen = seen
+    return api
+
+
+def _post(api, **kw):
+    body = {"kind": "analytics", "format": "pdf", "template": "marketing",
+            "query": f"period=30d&brand={api.brand_id}", **kw}
+    return api.post("/api/v1/reports", json=body)
+
+
+def test_validation(setup, make_user):
+    api = setup
+    for period in ("24h", "7d"):
+        assert _post(api, query=f"period={period}&brand={api.brand_id}").status_code == 422
+    assert _post(api, query="period=30d").status_code == 422                 # no brand
+    assert _post(api, sections=["executive"]).status_code == 422
+    assert _post(api, kind="custom").status_code == 422
+    assert _post(api, query=f"period=custom&start=2024-01-01&end=2026-12-01"
+                 f"&brand={api.brand_id}").status_code == 422             # over 366 days
+    other = make_user()
+    ob = other.post("/api/v1/brands", json={"name": "Autre"}).json()["id"]
+    assert _post(api, query=f"period=30d&brand={ob}").status_code == 404
+    r = _post(api).json()
+    assert other.get(f"/api/v1/reports/{r['id']}/one-page").status_code == 404
+
+
+def test_marketing_report_without_ai(setup):
+    api = setup
+    r = _post(api)
+    assert r.status_code == 202, r.text
+    rep = r.json()
+    assert rep["template"] == "marketing"
+    drain()
+    done = api.get(f"/api/v1/reports/{rep['id']}").json()
+    assert done["status"] == "ready", done
+    assert done["filename"].startswith("djezzy-one-page-marketing-")
+    assert api.seen["url"].endswith(f"/print/one-page?report={rep['id']}&server=1")
+    d = api.get(f"/api/v1/reports/{rep['id']}/one-page").json()
+    # Whole days ending yesterday, frozen in the report.
+    tz_today = datetime.now(one_page.tz()).date()
+    assert d["period"]["end"] == (tz_today - timedelta(days=1)).isoformat()
+    assert date.fromisoformat(d["period"]["end"]) - date.fromisoformat(d["period"]["start"]) \
+        == timedelta(days=29)
+    assert d["mode"] == "signals" and d["ai"] is None            # no AI in tests
+    kpis = {k["label"]: k for k in d["kpis"]}
+    # Zone absent = Algeria: the Paris mention is not counted; each KPI = its mentions.
+    assert kpis["mentions"]["value"] == 22
+    q = [("period", "custom"), ("brand_id", api.brand_id),
+         ("start", f"{d['period']['start']}T00:00:00"),
+         ("end", f"{(date.fromisoformat(d['period']['end']) + timedelta(days=1))}T00:00:00"),
+         ("zone", "dz")]
+    total = api.get("/api/v1/analytics/drilldown", params=q).json()["total"]
+    assert total == 22
+    analysed = api.get("/api/v1/analytics/drilldown", params=q + [
+        ("d_sentiment", s) for s in kpis["nss"]["drill"]["sentiments"]]).json()["total"]
+    assert analysed == kpis["nss"]["sample"] == 22
+    assert d["comparison_available"] is False                    # history shorter than N-1
+    assert kpis["mentions"]["change"] is None
+    assert {e["entity"] for e in d["visuals"]["sov"]} == {"Djezzy", "Mobilis"}
+
+
+def test_insufficient_sample_no_score_no_ai(make_user, monkeypatch):
+    api = make_user()
+    b = api.post("/api/v1/brands", json={"name": "Djezzy"}).json()["id"]
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        for i in range(3):
+            _add(db, uuid.UUID(api.tenant_id), uuid.UUID(b), "Djezzy ok", days=2 + i,
+                 sentiment="positive")
+    monkeypatch.setattr(analytics_pdf, "render", lambda report: b"%PDF")
+    calls = []
+    monkeypatch.setattr("app.nlp.llm.get_provider", lambda: calls.append(1))
+    r = api.post("/api/v1/reports", json={"kind": "analytics", "format": "pdf",
+                                          "template": "marketing",
+                                          "query": f"period=30d&brand={b}"}).json()
+    drain()
+    d = api.get(f"/api/v1/reports/{r['id']}/one-page").json()
+    assert d["insufficient"] is True and d["ai"] is None and calls == []
+    assert {k["label"]: k for k in d["kpis"]}["nss"]["value"] is None
+
+
+class FakeLLM:
+    name = "fake"
+    calls = 0
+
+    def complete_json(self, **kw):
+        FakeLLM.calls += 1
+        assert kw["schema_name"] == "onepage_marketing" and "<data>" in kw["user"]
+        assert "Data Analysis" in kw["system"] and "LECTEUR : directeur marketing" in kw["system"]
+        ok = {"title": "Le réseau déçoit", "text": "Les clients se plaignent de coupures.",
+              "facts": ["F1"], "mentions": [0, 1]}
+        return LLMResult({
+            "verdict": "La qualité du réseau pèse sur l'image.",
+            "summary": ["Les coupures dominent.", "Le forfait plaît.", "Hausse de 987 %."],
+            "insights": [
+                {**ok, "so_what": "Risque d'image.", "tone": "risk"},
+                {**ok, "title": "Inventé", "text": "Les mentions ont bondi de 987 %.",
+                 "so_what": "x", "tone": "risk"},                    # invented number
+                {**ok, "title": "Sans preuve", "facts": ["F99"], "mentions": [500],
+                 "so_what": "x", "tone": "watch"},                   # unknown evidence
+            ],
+            "weak_signals": [], "opportunities": [{**ok, "title": "Forfait apprécié"}],
+            "risks": [],
+            "recommendations": [{"action": "Communiquer sur les travaux réseau.",
+                                 "why": "Les coupures reviennent.", "area": "communication",
+                                 "priority": "high", "horizon": "now", "facts": ["F1"],
+                                 "mentions": []}],
+        }, "fake", 10, 10)
+
+
+def test_marketing_report_with_ai_checked(setup, monkeypatch):
+    api = setup
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("sk-test"))
+    monkeypatch.setattr(get_settings(), "nlp_models", ["test-model"])
+    monkeypatch.setattr("app.nlp.llm.get_provider", lambda: FakeLLM())
+    FakeLLM.calls = 0
+    rep = _post(api, locale="fr").json()
+    drain()
+    d = api.get(f"/api/v1/reports/{rep['id']}/one-page").json()
+    assert d["mode"] == "ai", d
+    ai = d["ai"]
+    assert ai["verdict"] == "La qualité du réseau pèse sur l'image."
+    assert ai["summary"] == ["Les coupures dominent.", "Le forfait plaît."]   # 987 % dropped
+    assert [i["title"] for i in ai["insights"]] == ["Le réseau déçoit"]
+    assert len(ai["recommendations"]) == 1 and ai["opportunities"][0]["facts"] == ["F1"]
+    ids = ai["insights"][0]["mentions"]
+    assert len(ids) == 2 and all(uuid.UUID(i) for i in ids)
+    # Verbatims: the mention's own text, anonymised.
+    texts = [v["text"] for v in d["verbatims"].values()]
+    assert texts and all("@karim" not in x and "0555" not in x and "https://" not in x
+                         and "karim.dz" not in x for x in texts)
+    assert FakeLLM.calls == 1
+    _post(api, locale="fr")
+    drain()
+    assert FakeLLM.calls == 1                       # same data: the checked answer is cached
+
+
+def test_fit_cuts_at_a_sentence_or_between_words():
+    assert one_page.fit("Une phrase. Une autre phrase bien plus longue que la limite.", 20) \
+        == "Une phrase."
+    assert one_page.fit("Un texte sans point qui dépasse la limite", 18) == "Un texte sans…"
+    assert one_page.numbers_ok("La 5G progresse", {"5"})
+    assert not one_page.numbers_ok("Hausse de 40 %", {"5"})

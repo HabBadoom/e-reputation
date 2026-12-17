@@ -365,15 +365,69 @@ def _clean(v: Any, limit: int) -> str:
     return " ".join(str(v or "").split())[:limit]
 
 
-def strategic(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters, lang: str,
-              brand: str | None, total: int, signals_: list[dict]) -> list[Strategic] | None:
-    """The AI's strategic insights, checked against the data; None without AI."""
+# --- AI call shared with the one-page reports (app/reports/one_page.py) ----------------------
+
+
+def cache_key(prompt: str, payload: str) -> str:
+    return hashlib.sha256(f"{prompt}|{payload}".encode()).hexdigest()
+
+
+def read_cache(db: Session, tenant_id: uuid.UUID, key: str) -> Any:
+    return db.execute(text(
+        "SELECT body FROM analytics_insight_texts WHERE tenant_id = :t AND key = :k "
+        "AND created_at > now() - make_interval(secs => :ttl)"),
+        {"t": tenant_id, "k": key, "ttl": CACHE_FOR.total_seconds()}).scalar()
+
+
+def write_cache(db: Session, tenant_id: uuid.UUID, key: str, body: Any) -> None:
+    """Keep a checked answer 24 h (commits: run it in a session of its own)."""
+    db.execute(text("""
+        INSERT INTO analytics_insight_texts (tenant_id, key, body)
+        VALUES (:t, :k, CAST(:b AS jsonb))
+        ON CONFLICT (tenant_id, key) DO UPDATE SET body = EXCLUDED.body, created_at = now()"""),
+        {"t": tenant_id, "k": key, "b": json.dumps(body, ensure_ascii=False, default=str)})
+    db.execute(text("DELETE FROM analytics_insight_texts WHERE tenant_id = :t "
+                    "AND created_at < now() - interval '7 days'"), {"t": tenant_id})
+    db.commit()
+
+
+def ask_ai(db: Session, tenant_id: uuid.UUID, *, system: str, payload: str,
+           schema: dict, schema_name: str, prompt: str, daily_key: str,
+           per_day: int) -> dict | None:
+    """One AI call on `payload` (escaped inside <data>), within the plan's monthly AI calls
+    and `per_day`; None without AI (not configured, not authorised, budget, cap, error)."""
     from app.billing import usage
     from app.core.errors import RateLimited
     from app.core.rate_limit import get_limiter
     from app.modules.billing.entitlements import remaining_this_month
     from app.nlp.llm import LLMError, get_provider
     from app.nlp.service import OpenAIPolicy, ai_configured
+    if not ai_configured() or not OpenAIPolicy().check_permissions(db).allowed:
+        return None
+    left = remaining_this_month(db, tenant_id, "max_ai_calls_per_month")
+    if left is not None and left < 1:
+        return None
+    try:
+        get_limiter().hit(daily_key, per_day, 86400)
+    except RateLimited:
+        return None
+    s = get_settings()
+    safe = payload.replace("<", "\\u003c").replace(">", "\\u003e")
+    try:
+        res = get_provider().complete_json(
+            model=s.insights_model or s.agent_model or s.nlp_models[0], system=system,
+            user=f"<data>\n{safe}\n</data>", schema=schema, schema_name=schema_name)
+    except LLMError:
+        return None
+    usage.record(db, tenant_id, "ai_calls", 1, prompt=prompt)
+    usage.record(db, tenant_id, "ai_tokens", res.input_tokens + res.output_tokens,
+                 prompt=prompt)
+    return res.data if isinstance(res.data, dict) else {}
+
+
+def strategic(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters, lang: str,
+              brand: str | None, total: int, signals_: list[dict]) -> list[Strategic] | None:
+    """The AI's strategic insights, checked against the data; None without AI."""
     # The sample also hears the competitors (the figures stay on the page's entities).
     rows = sample(db, af.AnalyticsFilters(**{**f.__dict__, "entity_types": tuple(
         dict.fromkeys((*f.entity_types, "competitor")))}))
@@ -396,37 +450,20 @@ def strategic(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters, lang: s
                     "type": r["content"]} for i, r in by_index.items()],
     }
     payload = json.dumps(data, ensure_ascii=False, default=str)
-    key = hashlib.sha256(f"{PROMPT_VERSION}|{payload}".encode()).hexdigest()
-    cached = db.execute(text(
-        "SELECT body FROM analytics_insight_texts WHERE tenant_id = :t AND key = :k "
-        "AND created_at > now() - make_interval(secs => :ttl)"),
-        {"t": tenant_id, "k": key, "ttl": CACHE_FOR.total_seconds()}).scalar()
+    key = cache_key(PROMPT_VERSION, payload)
+    cached = read_cache(db, tenant_id, key)
     if cached is not None:
         return [Strategic(**x) for x in cached]
-    if not ai_configured() or not OpenAIPolicy().check_permissions(db).allowed:
+    got = ask_ai(db, tenant_id, system=SYSTEM_STRATEGIC, payload=payload,
+                 schema=SCHEMA_STRATEGIC, schema_name="strategic_insights",
+                 prompt=PROMPT_VERSION, daily_key=f"analytics:insights:{tenant_id}",
+                 per_day=40)
+    if got is None:
         return None
-    left = remaining_this_month(db, tenant_id, "max_ai_calls_per_month")
-    if left is not None and left < 1:
-        return None
-    try:
-        get_limiter().hit(f"analytics:insights:{tenant_id}", 40, 86400)
-    except RateLimited:
-        return None
-    s = get_settings()
-    safe = payload.replace("<", "\\u003c").replace(">", "\\u003e")
-    try:
-        res = get_provider().complete_json(
-            model=s.insights_model or s.agent_model or s.nlp_models[0], system=SYSTEM_STRATEGIC,
-            user=f"<data>\n{safe}\n</data>", schema=SCHEMA_STRATEGIC,
-            schema_name="strategic_insights")
-    except LLMError:
-        return None
-    usage.record(db, tenant_id, "ai_calls", 1, prompt=PROMPT_VERSION)
-    usage.record(db, tenant_id, "ai_tokens", res.input_tokens + res.output_tokens,
-                 prompt=PROMPT_VERSION)
+    res_data = got
     known_topics = {k for k, _ in topics}
     out: list[Strategic] = []
-    for x in (res.data.get("insights") or [])[:TOP]:
+    for x in (res_data.get("insights") or [])[:TOP]:
         if not isinstance(x, dict):
             continue
         ev = [by_index[i] for i in dict.fromkeys(x.get("evidence") or [])
@@ -451,15 +488,7 @@ def strategic(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters, lang: s
             evidence=[Evidence(id=r["id"], excerpt=_clean(r["excerpt"], 220), url=r["url"],
                                channel=r["channel"], sentiment=r["sentiment"])
                       for r in ev[:3]]))
-    db.execute(text("""
-        INSERT INTO analytics_insight_texts (tenant_id, key, body)
-        VALUES (:t, :k, CAST(:b AS jsonb))
-        ON CONFLICT (tenant_id, key) DO UPDATE SET body = EXCLUDED.body, created_at = now()"""),
-        {"t": tenant_id, "k": key,
-         "b": json.dumps([o.model_dump(mode="json") for o in out], ensure_ascii=False)})
-    db.execute(text("DELETE FROM analytics_insight_texts WHERE tenant_id = :t "
-                    "AND created_at < now() - interval '7 days'"), {"t": tenant_id})
-    db.commit()
+    write_cache(db, tenant_id, key, [o.model_dump(mode="json") for o in out])
     return out
 
 

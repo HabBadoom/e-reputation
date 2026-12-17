@@ -272,6 +272,7 @@ export interface Report {
   period_start: string; period_end: string; status: "queued" | "running" | "ready" | "failed";
   filename: string | null; size_bytes: number | null; error: string | null; created_at: string; finished_at: string | null;
   sections?: string[] | null;     // kind "analytics": the Analytics tabs included
+  template?: "marketing" | "sales" | null;   // one-page insight report
 }
 // ---- Milestone 6: browser fleet ---------------------------------------------------------------
 export type MissionStatus = "CREATED" | "VALIDATING" | "QUEUED" | "ASSIGNED" | "RUNNING" | "PAUSED"

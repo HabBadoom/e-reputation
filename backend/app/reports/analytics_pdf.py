@@ -30,6 +30,9 @@ class AnalyticsRenderError(Exception):
 
 def page_url(report: Report) -> str:
     opts = report.options or {}
+    if opts.get("template"):              # one-page report: its own printable page
+        return f"{get_settings().report_web_url.rstrip('/')}/print/one-page?" + \
+            urlencode({"report": str(report.id), "server": "1"})
     extra = urlencode({"sections": ",".join(opts.get("sections") or []), "server": "1"})
     q = opts.get("query") or ""
     return f"{get_settings().report_web_url.rstrip('/')}/print/analytics?" \
@@ -61,7 +64,10 @@ def render(report: Report) -> bytes:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             try:
-                ctx = browser.new_context(locale=report.locale, viewport={"width": 1200,
+                one = bool((report.options or {}).get("template"))
+                ctx = browser.new_context(
+                    locale=report.locale,
+                    viewport={"width": 1080, "height": 1920} if one else {"width": 1200,
                                                                           "height": 1600})
                 ctx.add_cookies([
                     {"name": ACCESS_COOKIE, "value": token, "url": origin, "httpOnly": True},
@@ -76,6 +82,11 @@ def render(report: Report) -> bytes:
                 except PlaywrightTimeout as e:
                     raise AnalyticsRenderError("the analytics page did not finish") from e
                 page.emulate_media(media="print")
+                if (report.options or {}).get("template"):    # exactly one 9:16 page
+                    return page.pdf(width="1080px", height="1920px", print_background=True,
+                                    prefer_css_page_size=True, page_ranges="1",
+                                    margin={"top": "0", "bottom": "0", "left": "0",
+                                            "right": "0"})
                 return page.pdf(format="A4", print_background=True, prefer_css_page_size=True,
                                 margin={"top": "12mm", "bottom": "14mm", "left": "10mm",
                                         "right": "10mm"},

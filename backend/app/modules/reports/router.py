@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import parse_qsl, quote, urlencode
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -45,15 +45,27 @@ class ReportIn(BaseModel):
     # Analytics page's filters, as in its address (period=30d&zone=dz…).
     sections: list[Section] | None = None
     query: str = Field(default="", max_length=2000)
+    # One-page insight report instead of the Analytics tabs (app/reports/one_page.py).
+    template: Literal["marketing"] | None = None
 
     @model_validator(mode="after")
     def _period(self) -> "ReportIn":
+        if self.template and self.kind != "analytics":
+            raise ValueError("a template goes with kind analytics")
         if self.kind == "analytics":
             if self.format != "pdf":
                 raise ValueError("analytics reports are PDF")
             self.query = clean_query(self.query)
             if self.sections is not None and not self.sections:
                 raise ValueError("choose at least one section")
+            if self.template:
+                if self.sections is not None:
+                    raise ValueError("a one-page report has no sections")
+                q = dict(parse_qsl(self.query))
+                if q.get("period", "30d") not in ("30d", "90d", "custom"):
+                    raise ValueError("one-page reports cover 30 days, 90 days or custom dates")
+                if not q.get("brand"):
+                    raise ValueError("choose a brand")
             return self
         if (self.period_start is None) != (self.period_end is None):
             raise ValueError("give both period_start and period_end, or neither")
@@ -100,6 +112,7 @@ class ReportOut(BaseModel):
     period_end: datetime
     status: str
     sections: list[str] | None = None
+    template: str | None = None
     filename: str | None
     size_bytes: int | None
     error: str | None
@@ -118,6 +131,7 @@ def _out(r: Report) -> ReportOut:
     return ReportOut(id=r.id, kind=r.kind, format=r.format, locale=r.locale, brand_id=r.brand_id,
                      period_start=r.period_start, period_end=r.period_end, status=r.status,
                      sections=(r.options or {}).get("sections"),
+                     template=(r.options or {}).get("template"),
                      filename=r.filename, size_bytes=r.size_bytes, error=r.error,
                      created_at=r.created_at, finished_at=r.finished_at)
 
@@ -157,9 +171,25 @@ def create_report(body: ReportIn, request: Request,
         if body.brand_id and db.scalar(select(Brand.id).where(
                 Brand.id == body.brand_id, Brand.tenant_id == ctx.tenant_id)) is None:
             raise NotFound("Brand not found")
-        start, end = analytics_period(body.query, datetime.now(UTC))
-        options = {"sections": [x for x in SECTIONS if body.sections is None
-                                or x in body.sections], "query": body.query}
+        if body.template:
+            # Whole days ending yesterday, frozen now: the figures and the lists of mentions
+            # cover exactly the same days, whenever the report is opened.
+            from app.reports import one_page
+            today = datetime.now(one_page.tz()).date()
+            try:
+                first, last = one_page.frozen_days(body.query, today)
+            except ValueError as e:
+                raise AppError(str(e), code="validation_error", status_code=422) from e
+            keep = [(k, v) for k, v in parse_qsl(body.query)
+                    if k not in ("period", "start", "end")]
+            query = urlencode([("period", "custom"), ("start", first.isoformat()),
+                               ("end", last.isoformat()), *keep])
+            start, end = one_page.bounds(first, last)
+            options = {"template": body.template, "query": query}
+        else:
+            start, end = analytics_period(body.query, datetime.now(UTC))
+            options = {"sections": [x for x in SECTIONS if body.sections is None
+                                    or x in body.sections], "query": body.query}
     elif body.period_start and body.period_end:
         start, end = body.period_start, body.period_end
     else:
@@ -193,6 +223,21 @@ def list_reports(ctx: AuthContext = Depends(require("reports:read")),
 def get_report(report_id: uuid.UUID, ctx: AuthContext = Depends(require("reports:read")),
                db: Session = Depends(get_db)) -> ReportOut:
     return _out(_get(db, ctx, report_id))
+
+
+@router.get("/{report_id}/one-page")
+def one_page_report(report_id: uuid.UUID, ctx: AuthContext = Depends(require("reports:read")),
+                    db: Session = Depends(get_db)) -> dict[str, Any]:
+    """A one-page report's frozen data, with the cited mentions' own words (anonymised)."""
+    from app.reports import one_page
+    r = _get(db, ctx, report_id)
+    data = (r.options or {}).get("data")
+    if not (r.options or {}).get("template"):
+        raise NotFound("Report not found")
+    if data is None:
+        raise AppError("Report is not ready", code="not_ready", status_code=409)
+    return {**data, "id": str(r.id), "status": r.status,
+            "verbatims": one_page.verbatims(db, data)}
 
 
 @router.get("/{report_id}/download")

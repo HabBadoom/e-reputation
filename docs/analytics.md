@@ -285,3 +285,32 @@ data), +50 % and +3, or under fire (≥ 5 negative, ≥ 50 %). Crisis "sustained
 "spike": `assess_crisis` on each day against the 28 days before, consecutive days merged.
 Subjects whose mentions overlap by 60 % or more with one already listed are dropped (product,
 then topic, then word wins).
+
+## One-page reports (0.30.0: Marketing)
+Reports → "Rapports d'insights": `POST /reports {"kind": "analytics", "format": "pdf",
+"template": "marketing", "query": "period=30d|90d|custom&start&end&brand=…&zone…"}`. Brand
+required; 24 h / 7 days, sections or more than 366 days → 422. The period is frozen at the
+request: whole days ending yesterday in `analytics_timezone`, stored as
+`period=custom&start=…&end=…`; zone absent = Algeria, `zone=all` = every zone.
+
+`report.generate` builds the data first, in a session of its own, before the row is marked
+running (`app/reports/one_page.py::build`): KPIs from `explore.executive` (mentions, net
+sentiment, engagement, estimated reach) and the share of voice from `explore.competition_tab`
+(F1–F5), the period-on-period change only when the brand's first collected mention is older
+than the previous period ("historique insuffisant" otherwise); visuals (timeline, sentiment,
+channels, share of voice); `insights.signals` / `rank`; `watch.scan` themes and crises; under
+`reputation_min_sample` analysed mentions: no score, no AI ("échantillon insuffisant").
+Otherwise one AI call (prompt `onepage-marketing-v1`, common base + Marketing block, `facts`
+F1…, signals, emerging themes, crises and `insights.sample`), cached 24 h by its data, within
+the plan's AI calls and 20 a day. Checks (`check_answer`): limits cut at a sentence (or between
+words), evidence must exist (one fact or two sample mentions), any number must be one of the
+facts (value, previous, change %), of a brand or competitor name, or of the period's dates;
+otherwise the element is dropped. Cited mentions are stored as ids; `GET /reports/{id}/one-page`
+returns the frozen data and the mentions' own text with links, e-mails, @accounts, phone
+numbers and the author's handle masked. Without AI the page shows the ranked signals.
+
+Rendering: `/print/one-page?report=…&server=1` printed at 1080 × 1920 px, no margin (named CSS
+page `onepage`), exactly one page: while it overflows, the last items of the lists are dropped
+(weak signals, opportunities, risks, insights, then recommendations down to 3). In the app,
+`/reports/{id}` shows the same page; every KPI and bar opens its mentions (same days and
+filters).

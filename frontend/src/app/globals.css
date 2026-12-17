@@ -25,3 +25,7 @@ body { -webkit-font-smoothing: antialiased; }
   .print-report .card { break-inside: avoid; box-shadow: none; }
   .print-report { padding: 0 !important; max-width: none !important; }
 }
+
+/* One-page reports (/print/one-page): exactly one 9:16 page, no margin (named page). */
+@page onepage { size: 1080px 1920px; margin: 0; }
+.one-page-print { page: onepage; width: 1080px; height: 1920px; overflow: hidden; }

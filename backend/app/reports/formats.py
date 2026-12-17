@@ -145,6 +145,19 @@ def _slug(s: str) -> str:
 
 
 def generate(db: Session, report: Report) -> None:
+    opts = report.options or {}
+    if report.kind == "analytics" and opts.get("template") and "data" not in opts:
+        # Before "running" (which locks the row), in a session of its own: the AI call
+        # commits, and the printed page must find the data.
+        from app.db.session import session_scope, set_context
+        from app.reports import one_page
+        with session_scope() as own:
+            set_context(own, tenant_id=report.tenant_id, user_id=None)
+            data = one_page.build(own, report.tenant_id, report.brand_id, opts["template"],
+                                  opts.get("query") or "", report.locale)
+            r2 = own.get(Report, report.id)
+            r2.options = {**(r2.options or {}), "data": data}
+        db.refresh(report)
     report.status = "running"
     db.flush()
     if report.kind == "analytics":
@@ -152,7 +165,9 @@ def generate(db: Session, report: Report) -> None:
         content = analytics_pdf.render(report)
         if len(content) > get_settings().report_max_bytes:
             raise ReportRenderError("report too large")
-        _done(db, report, content, f"{_slug(_name(db, report))}-analytics-"
+        kind = (report.options or {}).get("template")
+        _done(db, report, content, f"{_slug(_name(db, report))}-"
+                                   f"{f'one-page-{kind}' if kind else 'analytics'}-"
                                    f"{report.period_end:%Y%m%d}.pdf")
         return
     d = build(db, report)

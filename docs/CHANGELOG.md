@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.0 — One-Page Marketing report (2026-12-17)
+
+### Added
+- Reports → **Rapports d'insights (une page)**: the **One-Page Marketing** report for a brand, over the last 30 or 90 whole days (ending yesterday) or custom dates, with zone (Algeria by default) and language. One 9:16 page: verdict and three lessons, five KPIs with their change when the history allows it (mentions, net sentiment, share of voice, engagement, estimated reach), four visuals (mentions over time, sentiment, channels, share of voice), up to five insights, opportunities and risks, weak signals, three to five recommendations, the sample and the date. Read it in the app (`/reports/{id}`, every figure opens its mentions) or download the PDF (exactly one 1080 × 1920 page).
+- Written by the AI from figures computed by the platform; every element must cite existing evidence and may only use the figures given, otherwise it is dropped; verbatims are the mentions' own words, anonymised. Under the minimum sample, no score and no written analysis; without AI, the period's signals. `GET /reports/{id}/one-page`. No migration.
+
 ## 0.29.4 — Apify monthly budget guard (2026-12-17)
 
 ### Added
