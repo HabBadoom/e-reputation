@@ -157,10 +157,24 @@ export function CrisisTab({ filters, onDrill }: {
       <PropagationCard filters={filters} />
 
       <ChartCard title={t("an.emerging")} info={t("an.i.emerging")} file="emerging-topics"
-                 data={{ columns: [t("an.d.day"), t("an.col.topic"), t("an.k.volume"), t("an.usual")],
-                         rows: x.emerging.map((e) => [e.day, e.topic, e.count, Math.round(e.expected * 10) / 10]) }}>
-        {x.emerging.length ? (
+                 data={{ columns: [t("an.col.topic"), t("an.th.status"), t("an.k.volume"), t("an.th.previous"), t("an.th.negative")],
+                         rows: [...(x.themes ?? []).map((e) => [e.label, t(`an.th.${e.status}` as MessageKey), e.count, e.previous, `${e.negative_share} %`]),
+                                ...x.emerging.map((e) => [e.topic, e.day, e.count, Math.round(e.expected * 10) / 10, ""])] }}>
+        {(x.themes?.length ?? 0) + x.emerging.length ? (
           <ul className="divide-y divide-line text-sm">
+            {(x.themes ?? []).map((e) => (
+              <li key={`${e.kind}:${e.label}`} className="flex flex-wrap items-center gap-3 py-2">
+                <span className={`rounded px-1.5 py-0.5 text-xs ${e.status === "critical" ? "bg-signal-neg/10 text-signal-neg" : "bg-brand-tint text-brand-strong"}`}>
+                  {t(`an.th.${e.status}` as MessageKey)}
+                </span>
+                <button type="button" dir="auto" className="font-medium hover:underline"
+                        onClick={() => onDrill(e.drill, `${t("an.emerging")} — ${e.label}`)}>{e.label}</button>
+                <span className="text-xs text-ink-mute">{t(`an.th.kind.${e.kind}` as MessageKey)}</span>
+                <span className="text-ink-soft">
+                  {t(e.status === "critical" ? "an.th.criticalCount" : "an.th.count", { n: e.count, prev: e.previous, neg: e.negative, pct: e.negative_share })}
+                </span>
+              </li>
+            ))}
             {x.emerging.map((e) => (
               <li key={`${e.day}:${e.topic}`} className="flex flex-wrap items-center gap-3 py-2">
                 <span className="text-ink-mute tabular-nums">{e.day}</span>
@@ -174,8 +188,25 @@ export function CrisisTab({ filters, onDrill }: {
       </ChartCard>
 
       <ChartCard title={t("an.crises")} info={t("an.i.crises")} file="crises">
-        {x.crises.length ? (
+        {(x.detected?.length ?? 0) + x.crises.length ? (
           <ul className="divide-y divide-line text-sm">
+            {(x.detected ?? []).map((c, i) => (
+              <li key={`d${i}`} className="flex flex-wrap items-center gap-3 py-2">
+                <SeverityBadge s={c.severity as Severity} />
+                {c.subject ? (
+                  <button type="button" dir="auto" className="font-medium hover:underline"
+                          onClick={() => onDrill(c.drill, `${t("an.crises")} — ${c.subject}`)}>{t("an.cr.sustained", { subject: c.subject })}</button>
+                ) : (
+                  <button type="button" className="font-medium hover:underline"
+                          onClick={() => onDrill(c.drill, t("an.cr.spike"))}>{t("an.cr.spike")}</button>
+                )}
+                <span className="tabular-nums text-ink-soft">{c.started === c.ended ? c.started : `${c.started} → ${c.ended}`}</span>
+                <span className="text-ink-soft">
+                  {t("an.cr.figures", { n: c.negative, pct: c.negative_share, sources: c.sources })}
+                  {c.threats > 0 && ` · ${t("an.cr.threats", { n: c.threats })}`}
+                </span>
+              </li>
+            ))}
             {x.crises.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-3 py-2">
                 <SeverityBadge s={c.severity as Severity} />

@@ -273,3 +273,15 @@ must belong to the organization; the report's period is computed from `period` /
 session made for it (refresh-token family "AynPulse report (PDF)", 10 minutes, revoked after)
 and a read-only access token, waits for `data-report-ready="1"` (every query settled, then 2.5 s
 for the charts), and prints A4 with page numbers. Counted in `reports_generated`.
+
+## Crisis & real time: found on the period (0.29.2)
+`GET /analytics/crisis` also returns `themes` and `detected`, computed on the period shown with
+the page's filters (`app/modules/analytics/watch.py`), because the background detector only
+tests "today": subjects = topics (merged spellings), products, the 40 most frequent words (stop
+words and the brands' names removed). Theme: ≥ 5 mentions and new (when the previous period has
+data), +50 % and +3, or under fire (≥ 5 negative, ≥ 50 %). Crisis "sustained": ≥ 10 negative,
+≥ 50 % negative, ≥ 15 % of the period's negative mentions; severity CRITICAL (≥ 50 negative and
+≥ 10 sources, or ≥ 5 threats), HIGH (≥ 25, ≥ 5 sources or ≥ 2 threats), else MEDIUM. Crisis
+"spike": `assess_crisis` on each day against the 28 days before, consecutive days merged.
+Subjects whose mentions overlap by 60 % or more with one already listed are dropped (product,
+then topic, then word wins).

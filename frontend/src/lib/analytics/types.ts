@@ -1,3 +1,4 @@
+import type { Drilldown } from "./drilldown";
 // Shapes of the Reporting & Analytics API (backend/app/modules/analytics/explore.py,
 // docs/analytics.md). Kept apart from lib/api.ts: this module grows tab by tab.
 import type { Mention } from "@/lib/api";
@@ -137,6 +138,12 @@ export interface CrisisTab {
   detractors: Detractor[];
   crises: CrisisItem[];
   emerging: { day: string; topic: string; count: number; expected: number }[];
+  /** Found on the period itself: themes (topics, products, words) and crises. */
+  themes?: { label: string; kind: "topic" | "product" | "word"; status: "new" | "rising" | "critical";
+             count: number; previous: number; negative: number; negative_share: number; drill: Drilldown }[];
+  detected?: { kind: "spike" | "sustained"; subject: string | null; severity: "MEDIUM" | "HIGH" | "CRITICAL";
+               started: string; ended: string; negative: number; negative_share: number; sources: number;
+               threats: number; drill: Drilldown }[];
 }
 
 export interface AudienceTab {

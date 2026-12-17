@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.29.2 — Emerging themes and crises found on the period (2026-12-17)
+
+### Fixed
+- Crisis & real time showed "no emerging theme / no crisis" while a brand was under sustained criticism: the background detector only tests "today" against the usual level, so criticism that lasts (a high usual level), late collection and subjects named in people's own words were missed.
+
+### Added
+- The tab now also scans the period shown, with the page's filters (`app/modules/analytics/watch.py`):
+  - **Emerging themes**: topics, products and frequent words that are new or grow by half against the previous period (≥ 5 mentions), or that are **under fire** (≥ 5 negative, ≥ 50 %); words and topics carried by the same mentions are shown once.
+  - **Crises**: a **sustained crisis** on a subject with ≥ 10 negative mentions, ≥ 50 % negative, carrying ≥ 15 % of the period's criticism (severity from volume, sources and boycott / escalation threats); and **surges** — every day of the period tested like the detector against the 28 days before, consecutive days merged.
+  - Each line opens its mentions. The detector's own crises and daily surges are still listed.
+
 ## 0.29.1 — Positioning matrix with small samples (2026-12-17)
 
 ### Changed

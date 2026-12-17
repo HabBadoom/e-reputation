@@ -30,6 +30,7 @@ from app.db.models import (
     TrendEvent,
 )
 from app.db.session import get_db
+from app.modules.analytics import watch
 from app.modules.mentions.router import MentionOut, _out
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -701,6 +702,9 @@ class CrisisTab(BaseModel):
     detractors: list[Detractor]
     crises: list[CrisisOut]
     emerging: list[EmergingOut] = []
+    # Found on the period itself (app/modules/analytics/watch.py).
+    themes: list[watch.Theme] = []
+    detected: list[watch.DetectedCrisis] = []
 
 
 @router.get("/crisis", response_model=CrisisTab)
@@ -750,6 +754,7 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
         else (r.domain or r.source),
         url=r.url if r.channel not in ("web", "rss") else f"https://{r.domain}" if r.domain
         else None) for r in rows if r.source and r.source != "scanner.aynpulse"]
+    themes, detected = watch.scan(db, f, _excluded_words(db, f), _merged_topics)
     crises = db.scalars(select(CrisisEvent).where(
         CrisisEvent.tenant_id == ctx.tenant_id, CrisisEvent.last_detected_at >= f.start,
         CrisisEvent.started_at < f.end,
@@ -765,7 +770,8 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
                           resolved_at=c.resolved_at, severity=c.severity, status=c.status,
                           peak_negative=c.peak_negative) for c in crises],
         emerging=[EmergingOut(day=e.day, topic=e.topic, count=e.count, expected=e.expected)
-                  for e in _emerging(db, ctx.tenant_id, f)])
+                  for e in _emerging(db, ctx.tenant_id, f)],
+        themes=themes, detected=detected)
 
 
 def _emerging(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters) -> list[TrendEvent]:
