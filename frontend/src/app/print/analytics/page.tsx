@@ -10,6 +10,7 @@ import { AudienceTab } from "@/components/analytics/AudienceTab";
 import { CompetitionTab } from "@/components/analytics/CompetitionTab";
 import { CrisisTab } from "@/components/analytics/CrisisTab";
 import { ExecutiveTab } from "@/components/analytics/ExecutiveTab";
+import { InsightsTab } from "@/components/analytics/InsightsTab";
 import { PressTab } from "@/components/analytics/PressTab";
 import { SentimentTab } from "@/components/analytics/SentimentTab";
 import { useI18n } from "@/components/providers";
@@ -44,7 +45,8 @@ function Report() {
     const props = { filters: { ...filters, tab: k }, onDrill: noDrill };
     return k === "executive" ? <ExecutiveTab {...props} /> : k === "sentiment" ? <SentimentTab {...props} />
       : k === "competition" ? <CompetitionTab {...props} /> : k === "crisis" ? <CrisisTab {...props} />
-      : k === "press" ? <PressTab {...props} print /> : <AudienceTab {...props} />;
+      : k === "press" ? <PressTab {...props} print /> : k === "insights" ? <InsightsTab {...props} print />
+      : <AudienceTab {...props} />;
   };
   return (
     <div className="print-report mx-auto max-w-[1100px] space-y-8 bg-paper p-8">

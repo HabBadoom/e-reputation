@@ -8,6 +8,7 @@
 import contextlib
 import csv
 import io
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -26,9 +27,11 @@ from app.core.errors import Conflict, NotFound
 from app.db.models import AnalyticsView, Membership, Tenant, User
 from app.db.session import get_db
 from app.modules.analytics import explore as ex
+from app.modules.analytics import insights as ins
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
-Tab = Literal["executive", "sentiment", "competition", "crisis", "audience", "press"]
+Tab = Literal["executive", "insights", "sentiment", "competition", "crisis", "audience",
+              "press"]
 
 
 # --- CSV ------------------------------------------------------------------------------------
@@ -88,6 +91,11 @@ def _sections(tab: str, data: Any) -> list[tuple[str, list[str], list[list[Any]]
             ("Emerging topics", ["day", "topic", "mentions", "expected"],
              [[e.day.isoformat(), e.topic, e.count, e.expected] for e in data.emerging]),
         ]
+    if tab == "insights":
+        return [("Insights", ["rank", "insight", "tone", "impact", "mentions", "numbers", "url"],
+                 [[n + 1, i.text or i.kind, i.tone, i.impact, i.mentions,
+                   json.dumps(i.params, ensure_ascii=False), i.url or ""]
+                  for n, i in enumerate(data.items)])]
     if tab == "press":
         return [
             ("Summary", ["web_articles", "social_posts"], [[data.articles, data.posts]]),
@@ -130,7 +138,8 @@ def _cell(v: Any) -> Any:
 
 TABS = {"executive": ex.executive, "sentiment": ex.sentiment_tab,
         "competition": ex.competition_tab, "crisis": ex.crisis_tab, "audience": ex.audience_tab,
-        "press": lambda **kw: ex.press_review(**kw, sort="recent", limit=200, offset=0)}
+        "press": lambda **kw: ex.press_review(**kw, sort="recent", limit=200, offset=0),
+        "insights": lambda **kw: ins.top_insights(**kw, lang="fr")}
 
 
 @router.get("/export.csv")

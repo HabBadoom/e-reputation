@@ -25,7 +25,8 @@ def api(make_user):
     return api
 
 
-@pytest.mark.parametrize("tab", ["executive", "sentiment", "competition", "crisis", "audience"])
+@pytest.mark.parametrize("tab", ["executive", "insights", "sentiment", "competition", "crisis",
+                                 "audience"])
 def test_csv_export_of_every_tab(api, tab):
     r = api.get("/api/v1/analytics/export.csv", params={"tab": tab, "period": "7d"})
     assert r.status_code == 200, r.text

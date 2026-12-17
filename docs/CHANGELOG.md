@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0 — Analytics "Insights" tab (2026-12-17)
+
+### Added
+- **Insights** tab in Analytics (second tab): the top 5 signals of the period, ranked by impact, with the page's filters (period, brand, zone…) against the previous period — rising or criticised topics, strengths, complaints and boycott threats, purchase intent, a channel turning negative, net sentiment and share of voice moving, a competitor gaining ground or better perceived, a post that took off. Each shows its key numbers, an impact score out of 100, the mentions concerned and a link to them (or to the post).
+- One plain sentence per insight written by the AI from the numbers only, cached by those numbers (24 h; migration 0045 `analytics_insight_texts`), counted in the plan's AI calls; a template sentence otherwise. Included in the CSV export and the printed report. `GET /analytics/top-insights`, docs/analytics.md.
+
 ## 0.27.6 — English texts that name Algeria (2026-12-17)
 
 ### Fixed

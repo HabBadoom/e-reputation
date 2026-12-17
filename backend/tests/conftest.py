@@ -40,6 +40,7 @@ DATA_TABLES = [
     "approval_requests", "ai_actions", "agent_runs", "ai_tasks",
     "captcha_events", "browser_session_events", "browser_sessions", "browser_missions",
     "browser_workers", "browser_domain_state",
+    "analytics_insight_texts",
     "reports", "alerts", "alert_rules", "webhooks", "crisis_events", "trend_events",
     "language_evaluation_runs", "language_annotations", "mention_analysis",
     "source_syncs", "mentions", "sources", "jobs", "monitoring_runs", "monitoring_projects",

@@ -214,3 +214,35 @@ post, never comments; a `content` filter on the page narrows it), set-aside ment
 Returns the number of articles and of posts, the sentiment counts, the 10 sources that published
 most and a page of mentions (as the drill-down). The screen groups them by day when sorted by
 date; the printed report includes the first 100; the CSV export (`tab=press`) the first 200.
+
+## Tab "Insights" (0.28.0)
+`GET /analytics/top-insights?<page filters>&lang=fr|en|ar` (`app/modules/analytics/insights.py`),
+the second tab. The five most important signals of the period, with the page's filters,
+compared with the previous period of the same length:
+
+| Kind | When |
+|---|---|
+| `volume_up` / `volume_down` | ≥ 10 mentions before and a change of ≥ 25 % |
+| `nss_up` / `nss_down` | both NSS defined (`min_sample`), change ≥ 8 points |
+| `topic_rising` | ≥ 5 mentions, +3 and +50 % (or new); tone from its negative / positive share |
+| `topic_negative` / `topic_positive` | ≥ 5 negative (≥ 40 %) / ≥ 5 positive (≥ 60 %) |
+| `threats` | ≥ 2 boycott or escalation intents |
+| `complaints`, `purchase`, `recommendations` | ≥ 5 mentions with that intent |
+| `channel_negative` | ≥ 10 analysed on a channel, ≥ 40 % negative |
+| `sov_up` / `sov_down` | brand vs followed competitors, ≥ 5 points |
+| `competitor_rising` / `competitor_better` | a competitor +50 % (≥ +5) / NSS ≥ 15 points above |
+| `viral` | the post or article with the most engagement, ≥ 100 and ≥ 5× the median |
+
+Impact = mentions concerned × (1 + size of the change, at most 3), × 1.2 for a risk; the five
+largest are kept, at most two of a family and one per topic, channel or competitor; the score
+is shown out of 100 (relative to twice the period's mentions). Each insight carries its
+drill-down (`drill`, or the post's `url`).
+
+Sentences: one AI call writes them from the numbers only (system prompt: no invented number,
+cause or name, no provider); cached in `analytics_insight_texts` (migration 0045) by a hash of
+the numbers, the brand and the language for 24 h, so the same numbers never cost a second call.
+Counted in the plan's monthly AI calls (`ai_calls`, prompt `insights-v1`), at most 60
+generations a day per organization. Without AI (not configured, not authorised, budget used,
+daily cap, error) the interface writes the sentence from its template (`an.insight.<kind>`),
+with the same numbers; the client is never told why. CSV export and the printed report include
+the tab.
