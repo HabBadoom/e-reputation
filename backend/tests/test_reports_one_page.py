@@ -110,7 +110,7 @@ def test_marketing_report_without_ai(setup):
     kpis = {k["label"]: k for k in d["kpis"]}
     # Zone absent = Algeria: the Paris mention is not counted; each KPI = its mentions.
     assert kpis["mentions"]["value"] == 22
-    q = [("period", "custom"), ("brand_id", api.brand_id),
+    q = [("brand_id", api.brand_id),
          ("start", f"{d['period']['start']}T00:00:00"),
          ("end", f"{(date.fromisoformat(d['period']['end']) + timedelta(days=1))}T00:00:00"),
          ("zone", "dz")]
