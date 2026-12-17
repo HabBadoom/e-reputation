@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     crisis_quiet_hours: int = 48         # a crisis is resolved after this long undetected
     alerts_per_rule_per_run: int = 20    # flood guard
     report_render_timeout_seconds: int = 60
+    # Analytics PDF reports: the worker's Chromium opens the web app's printable page.
+    report_web_url: str = "http://web:3000"
+    report_analytics_timeout_seconds: int = 180
     # Browser fleet (Milestone 6)
     browser_enabled: bool = True            # render JavaScript pages when static HTML is empty
     browser_worker_max_contexts: int = 2    # isolated contexts per worker process

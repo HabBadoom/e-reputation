@@ -147,6 +147,14 @@ def _slug(s: str) -> str:
 def generate(db: Session, report: Report) -> None:
     report.status = "running"
     db.flush()
+    if report.kind == "analytics":
+        from app.reports import analytics_pdf
+        content = analytics_pdf.render(report)
+        if len(content) > get_settings().report_max_bytes:
+            raise ReportRenderError("report too large")
+        _done(db, report, content, f"{_slug(_name(db, report))}-analytics-"
+                                   f"{report.period_end:%Y%m%d}.pdf")
+        return
     d = build(db, report)
     if report.format == "html":
         content = render_html(d).encode("utf-8")
@@ -159,9 +167,21 @@ def generate(db: Session, report: Report) -> None:
     if len(content) > get_settings().report_max_bytes:
         raise ReportRenderError("report too large")
     name = _slug(d["brand"] or d["organization"])
+    _done(db, report, content, f"{name}-{report.kind}-{d['period_end']:%Y%m%d}.{report.format}")
+
+
+def _name(db: Session, report: Report) -> str:
+    from app.db.models import Brand, Tenant
+    if report.brand_id and (b := db.get(Brand, report.brand_id)):
+        return b.name
+    t = db.get(Tenant, report.tenant_id)
+    return t.name if t else "report"
+
+
+def _done(db: Session, report: Report, content: bytes, filename: str) -> None:
     report.content = content
     report.content_type = CONTENT_TYPES[report.format]
-    report.filename = f"{name}-{report.kind}-{d['period_end']:%Y%m%d}.{report.format}"
+    report.filename = filename
     report.size_bytes = len(content)
     report.status, report.error = "ready", None
     report.finished_at = datetime.now(UTC)

@@ -265,12 +265,13 @@ export interface Webhook {
   id: string; name: string; url: string; enabled: boolean; last_status: number | null;
   last_error: string | null; last_delivery_at: string | null; created_at: string; secret?: string;
 }
-export type ReportKind = "daily" | "weekly" | "monthly" | "crisis" | "competitor" | "custom";
+export type ReportKind = "daily" | "weekly" | "monthly" | "crisis" | "competitor" | "custom" | "analytics";
 export type ReportFormat = "pdf" | "xlsx" | "csv" | "html";
 export interface Report {
   id: string; kind: ReportKind; format: ReportFormat; locale: "fr" | "ar" | "en"; brand_id: string | null;
   period_start: string; period_end: string; status: "queued" | "running" | "ready" | "failed";
   filename: string | null; size_bytes: number | null; error: string | null; created_at: string; finished_at: string | null;
+  sections?: string[] | null;     // kind "analytics": the Analytics tabs included
 }
 // ---- Milestone 6: browser fleet ---------------------------------------------------------------
 export type MissionStatus = "CREATED" | "VALIDATING" | "QUEUED" | "ASSIGNED" | "RUNNING" | "PAUSED"

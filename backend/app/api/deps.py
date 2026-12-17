@@ -90,6 +90,8 @@ def get_auth(request: Request, db: Session = Depends(get_db)) -> AuthContext:
     csrf_ok = constant_time_eq(request.headers.get(CSRF_HEADER), request.cookies.get(CSRF_COOKIE))
     if via_cookie and request.method not in SAFE_METHODS and not csrf_ok:
         raise Forbidden("CSRF token missing or invalid", code="csrf_failed")
+    if claims.read_only and request.method not in SAFE_METHODS:
+        raise Forbidden("Read-only access", code="read_only")
 
     set_context(db, tenant_id=claims.tenant_id, user_id=claims.user_id)
     # Logout, session revocation and password changes take effect immediately, not when

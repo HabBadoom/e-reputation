@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0 — Analytics PDF reports (2026-12-17)
+
+### Added
+- Reports → **Analytics report (PDF)**: all of Analytics, or a custom selection of tabs ticked in a list (Overview, Insights, Sentiment, Competition, Crisis, Influence & topics, Press review), with the period, brand, zones (Algeria by default) and language. The PDF has the charts as on screen, one section per page, page numbers; it is listed with the other reports and downloadable. "Preview / print" opens the printable page at once.
+- Rendering: the worker's Chromium opens the web app's printable page (`REPINTEL_REPORT_WEB_URL`, default `http://web:3000`; the worker joins the `edge` network) as the requester, with a session made for this one rendering (10 minutes, revoked when printed) and a read-only access token (`ro`: anything but GET is refused). Migration 0046 (`reports.kind = 'analytics'`, `reports.options`).
+
 ## 0.28.1 — Strategic insights for the board (2026-12-17)
 
 ### Changed

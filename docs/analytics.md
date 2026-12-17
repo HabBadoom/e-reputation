@@ -262,3 +262,14 @@ generations a day per organization. Without AI (not configured, not authorised, 
 daily cap, error) the interface writes the sentence from its template (`an.insight.<kind>`),
 with the same numbers; the client is never told why. CSV export and the printed report include
 the tab.
+
+## PDF report (0.29.0)
+Reports → "Rapport Analytics (PDF)": `POST /reports {"kind": "analytics", "format": "pdf",
+"locale", "query": "<Analytics filters as in the page address>", "sections": [tabs] | null}`
+(null = every tab). Only the filter parameters are kept from `query` (`clean_query`); the brand
+must belong to the organization; the report's period is computed from `period` / `start` /
+`end`. The `report.generate` job (`app/reports/analytics_pdf.py`) opens
+`{REPINTEL_REPORT_WEB_URL}/print/analytics?<query>&sections=…&server=1` in Chromium with a
+session made for it (refresh-token family "AynPulse report (PDF)", 10 minutes, revoked after)
+and a read-only access token, waits for `data-report-ready="1"` (every query settled, then 2.5 s
+for the charts), and prints A4 with page numbers. Counted in `reports_generated`.

@@ -98,7 +98,8 @@ services:
   worker:   # jobs, schedulers, collection, NLP, reports, daily maintenance
     <<: *backend
     command: ["python", "-m", "app.jobs.worker"]
-    networks: [data, egress]
+    # edge: the Analytics PDF reports open the web app's printable page (http://web:3000)
+    networks: [data, egress, edge]
     depends_on: { migrate: { condition: service_completed_successfully } }
     shm_size: "512mb"     # Chromium for PDF reports
 

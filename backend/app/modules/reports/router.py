@@ -1,12 +1,12 @@
 """Reports: request generation (queued job), list, download."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlencode
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, undefer
 
@@ -22,7 +22,14 @@ from app.reports.data import default_period
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
-Kind = Literal["daily", "weekly", "monthly", "crisis", "competitor", "custom"]
+Kind = Literal["daily", "weekly", "monthly", "crisis", "competitor", "custom", "analytics"]
+Section = Literal["executive", "insights", "sentiment", "competition", "crisis", "audience",
+                  "press"]
+SECTIONS: tuple[str, ...] = Section.__args__  # type: ignore[attr-defined]
+# Analytics page filters a report may carry (the printable page reads the same parameters).
+QUERY_KEYS = {"period", "start", "end", "compare", "brand", "sector", "channel", "sentiment",
+              "language", "content", "zone", "tag"}
+PERIOD_DAYS = {"24h": 1, "7d": 7, "30d": 30, "90d": 90}
 Format = Literal["pdf", "xlsx", "csv", "html"]
 CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 
@@ -34,9 +41,20 @@ class ReportIn(BaseModel):
     brand_id: uuid.UUID | None = None
     period_start: datetime | None = None
     period_end: datetime | None = None
+    # kind "analytics": the Analytics tabs to include (all of them by default) and the
+    # Analytics page's filters, as in its address (period=30d&zone=dz…).
+    sections: list[Section] | None = None
+    query: str = Field(default="", max_length=2000)
 
     @model_validator(mode="after")
     def _period(self) -> "ReportIn":
+        if self.kind == "analytics":
+            if self.format != "pdf":
+                raise ValueError("analytics reports are PDF")
+            self.query = clean_query(self.query)
+            if self.sections is not None and not self.sections:
+                raise ValueError("choose at least one section")
+            return self
         if (self.period_start is None) != (self.period_end is None):
             raise ValueError("give both period_start and period_end, or neither")
         if self.period_start and self.period_end:
@@ -52,6 +70,26 @@ class ReportIn(BaseModel):
         return self
 
 
+def clean_query(q: str) -> str:
+    """Only the Analytics filter parameters, re-encoded."""
+    pairs = [(k, v[:100]) for k, v in parse_qsl(q.lstrip("?"), keep_blank_values=False)
+             if k in QUERY_KEYS][:60]
+    return urlencode(pairs)
+
+
+def analytics_period(query: str, now: datetime) -> tuple[datetime, datetime]:
+    q = dict(parse_qsl(query))
+    if q.get("period") == "custom" and q.get("start") and q.get("end"):
+        try:
+            start = datetime.fromisoformat(q["start"]).replace(tzinfo=UTC)
+            end = datetime.fromisoformat(q["end"]).replace(tzinfo=UTC) + timedelta(days=1)
+            if end > start:
+                return start, end
+        except ValueError:
+            pass
+    return now - timedelta(days=PERIOD_DAYS.get(q.get("period", "30d"), 30)), now
+
+
 class ReportOut(BaseModel):
     id: uuid.UUID
     kind: str
@@ -61,6 +99,7 @@ class ReportOut(BaseModel):
     period_start: datetime
     period_end: datetime
     status: str
+    sections: list[str] | None = None
     filename: str | None
     size_bytes: int | None
     error: str | None
@@ -78,6 +117,7 @@ class ReportPage(BaseModel):
 def _out(r: Report) -> ReportOut:
     return ReportOut(id=r.id, kind=r.kind, format=r.format, locale=r.locale, brand_id=r.brand_id,
                      period_start=r.period_start, period_end=r.period_end, status=r.status,
+                     sections=(r.options or {}).get("sections"),
                      filename=r.filename, size_bytes=r.size_bytes, error=r.error,
                      created_at=r.created_at, finished_at=r.finished_at)
 
@@ -107,13 +147,26 @@ def create_report(body: ReportIn, request: Request,
         Report.tenant_id == ctx.tenant_id, Report.status.in_(("queued", "running")))) or 0
     if pending >= 5:
         raise AppError("Too many reports in progress", code="limit_reached", status_code=409)
-    if body.period_start and body.period_end:
+    options: dict = {}
+    if body.kind == "analytics":
+        brand = dict(parse_qsl(body.query)).get("brand")
+        try:
+            body.brand_id = uuid.UUID(brand) if brand else None
+        except ValueError as e:
+            raise AppError("Invalid brand", code="validation_error", status_code=422) from e
+        if body.brand_id and db.scalar(select(Brand.id).where(
+                Brand.id == body.brand_id, Brand.tenant_id == ctx.tenant_id)) is None:
+            raise NotFound("Brand not found")
+        start, end = analytics_period(body.query, datetime.now(UTC))
+        options = {"sections": [x for x in SECTIONS if body.sections is None
+                                or x in body.sections], "query": body.query}
+    elif body.period_start and body.period_end:
         start, end = body.period_start, body.period_end
     else:
         start, end = default_period(body.kind, datetime.now(UTC))
     r = Report(id=uuid.uuid4(), tenant_id=ctx.tenant_id, kind=body.kind, brand_id=body.brand_id,
                period_start=start, period_end=end, format=body.format, locale=body.locale,
-               status="queued", created_by=ctx.user_id)
+               status="queued", created_by=ctx.user_id, options=options)
     db.add(r)
     db.flush()
     enqueue(db, "report.generate", {"report_id": str(r.id)}, tenant_id=ctx.tenant_id,

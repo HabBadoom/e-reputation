@@ -5,7 +5,7 @@
 // no AynPulse chrome. Opens the print dialog once every chart has its data.
 import { useIsFetching } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { AudienceTab } from "@/components/analytics/AudienceTab";
 import { CompetitionTab } from "@/components/analytics/CompetitionTab";
 import { CrisisTab } from "@/components/analytics/CrisisTab";
@@ -33,11 +33,23 @@ function Report() {
   const fetching = useIsFetching();
   const printed = useRef(false);
 
+  // `sections=a,b`: the tabs chosen for a custom report (all of them otherwise).
+  const sections = useMemo(() => {
+    const asked = (sp.get("sections") ?? "").split(",").filter((k) => (TABS as readonly string[]).includes(k));
+    return asked.length ? TABS.filter((k) => asked.includes(k)) : [...TABS];
+  }, [sp]);
+  // `server=1`: printed to PDF by the server (Reports), which waits for `data-report-ready`.
+  const server = sp.get("server") === "1";
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     if (printed.current || fetching > 0 || !me.data) return;
-    const id = setTimeout(() => { printed.current = true; window.print(); }, 2500);   // charts drawn
+    const id = setTimeout(() => {
+      printed.current = true;
+      setReady(true);
+      if (!server) window.print();
+    }, 2500);   // charts drawn
     return () => clearTimeout(id);
-  }, [fetching, me.data]);
+  }, [fetching, me.data, server]);
 
   const period = filters.period === "custom" && filters.start && filters.end
     ? `${filters.start} → ${filters.end}` : t(`an.p.${filters.period}` as MessageKey);
@@ -49,7 +61,7 @@ function Report() {
       : <AudienceTab {...props} />;
   };
   return (
-    <div className="print-report mx-auto max-w-[1100px] space-y-8 bg-paper p-8">
+    <div className="print-report mx-auto max-w-[1100px] space-y-8 bg-paper p-8" data-report-ready={ready ? "1" : "0"}>
       <header className="flex items-end justify-between border-b-2 border-ink pb-3">
         <div>
           <p className="text-sm text-ink-mute">{me.data?.tenant.name}</p>
@@ -58,8 +70,8 @@ function Report() {
         </div>
         <p className="text-xs text-ink-mute">{t("an.generated", { date: fmtDate(new Date().toISOString()) })}</p>
       </header>
-      <p className="no-print text-sm text-ink-mute">{t("an.printHint")}</p>
-      {TABS.map((k) => (
+      {!server && <p className="no-print text-sm text-ink-mute">{t("an.printHint")}</p>}
+      {sections.map((k) => (
         <section key={k} className="print-section space-y-4" lang={locale}>
           <h2 className="border-b border-line pb-1 text-lg font-semibold">{t(`an.tab.${k}` as MessageKey)}</h2>
           {section(k)}

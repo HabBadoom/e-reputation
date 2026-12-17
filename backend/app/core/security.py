@@ -41,23 +41,28 @@ class AccessClaims:
     tenant_id: uuid.UUID
     session_id: uuid.UUID  # refresh-token family; revoking it kills this token immediately
     jti: str
+    read_only: bool = False  # minted for the server's report renderer: GET only
 
 
 def create_access_token(user_id: uuid.UUID, tenant_id: uuid.UUID,
-                        session_id: uuid.UUID) -> tuple[str, int]:
+                        session_id: uuid.UUID, *, ttl_seconds: int | None = None,
+                        read_only: bool = False) -> tuple[str, int]:
     s = get_settings()
     now = datetime.now(UTC)
-    payload = {
+    ttl = ttl_seconds or s.access_token_ttl_seconds
+    payload: dict = {
         "sub": str(user_id),
         "tid": str(tenant_id),
         "sid": str(session_id),
         "jti": secrets.token_hex(8),
         "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(seconds=s.access_token_ttl_seconds)).timestamp()),
+        "exp": int((now + timedelta(seconds=ttl)).timestamp()),
         "typ": "access",
     }
+    if read_only:
+        payload["ro"] = True
     token = jwt.encode(payload, s.jwt_secret.get_secret_value(), algorithm=s.jwt_algorithm)
-    return token, s.access_token_ttl_seconds
+    return token, ttl
 
 
 def decode_access_token(token: str) -> AccessClaims:
@@ -72,7 +77,7 @@ def decode_access_token(token: str) -> AccessClaims:
         if p.get("typ") != "access":
             raise Unauthorized("Invalid token type")
         return AccessClaims(uuid.UUID(p["sub"]), uuid.UUID(p["tid"]), uuid.UUID(p["sid"]),
-                            p["jti"])
+                            p["jti"], read_only=p.get("ro") is True)
     except jwt.ExpiredSignatureError as e:
         raise Unauthorized("Access token expired", code="token_expired") from e
     except (jwt.PyJWTError, ValueError, KeyError) as e:
