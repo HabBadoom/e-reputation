@@ -108,6 +108,7 @@ class Settings(BaseSettings):
     browser_extra_args: list[str] = []      # extra Chromium flags (e.g. an egress proxy)
     # AI agents (Milestone 7)
     agent_model: str = ""                   # default: first of nlp_models
+    insights_model: str = ""                # Analytics insights; default: agent_model
     agent_step_timeout_seconds: int = 60
     agent_task_timeout_seconds: int = 600
     agent_max_response_drafts: int = 3

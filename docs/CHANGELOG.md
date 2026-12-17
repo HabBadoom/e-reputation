@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.1 — Strategic insights for the board (2026-12-17)
+
+### Changed
+- The Insights tab now reads the conversation itself: the AI receives a representative sample of the period's mentions (most engaging, negative, positive, recent, per main topic, competitors included) with the figures, and writes at most 5 board-level insights — headline, category (product, price, distribution, customer service, communication, competition, reputation, employer brand, crisis), risk / opportunity / watch, what people say and why, what it means for the business, a recommended action, and the mentions that support it (their own text, openable).
+- Every insight must cite at least two real mentions; its mention count, share and link come from the database. One AI call per set of data, cached 24 h. Without AI, the quantitative signals of 0.28.0 are shown.
+
 ## 0.28.0 — Analytics "Insights" tab (2026-12-17)
 
 ### Added

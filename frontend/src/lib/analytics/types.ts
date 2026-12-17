@@ -67,7 +67,16 @@ export interface InsightItem {
   params: Record<string, string | number>; drill: import("./drilldown").Drilldown | null;
   url: string | null; text: string | null;
 }
-export interface InsightsOut { period_start: string; period_end: string; total: number; items: InsightItem[] }
+export interface StrategicInsight {
+  title: string; category: string; tone: "risk" | "opportunity" | "info";
+  insight: string; implication: string; action: string; mentions: number; share: number | null;
+  drill: import("./drilldown").Drilldown | null;
+  evidence: { id: string; excerpt: string; url: string | null; channel: string; sentiment: string }[];
+}
+export interface InsightsOut {
+  period_start: string; period_end: string; total: number; mode: "strategic" | "signals";
+  strategic: StrategicInsight[]; signals: InsightItem[];
+}
 /** Tab "Revue de presse": web articles and social posts (never comments). */
 export interface PressReview {
   articles: number; posts: number; sentiment: Record<string, number>;

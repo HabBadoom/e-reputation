@@ -1,5 +1,6 @@
-"""Analytics tab "Insights" (app/modules/analytics/insights.py): signals, ranking, drill-down,
-AI sentences cached by their numbers, templates without AI."""
+"""Analytics tab "Insights" (app/modules/analytics/insights.py): strategic insights written by
+the AI from a sample of the mentions, checked against the data and cached; the quantitative
+signals without AI."""
 
 import hashlib
 import uuid
@@ -72,19 +73,17 @@ def api(make_user):
     return api
 
 
-def test_top_five_by_impact_with_their_mentions(api):
+def test_without_ai_the_signals_by_impact_with_their_mentions(api):
     r = api.get(URL, params={"period": "7d", "brand_id": api.brand_id})
     assert r.status_code == 200, r.text
     body = r.json()
-    items = body["items"]
+    assert body["mode"] == "signals" and body["strategic"] == []
+    items = body["signals"]
     assert 1 <= len(items) <= 5 and body["total"] == 21
     kinds = [i["kind"] for i in items]
     assert {"topic_rising", "complaints", "competitor_rising", "viral"} & set(kinds), kinds
     assert [i["impact"] for i in items] == sorted((i["impact"] for i in items), reverse=True)
-    assert len({i["params"].get("topic") for i in items if i["params"].get("topic")}) == \
-        len([i for i in items if i["params"].get("topic")])          # one insight per topic
     for i in items:
-        assert i["text"] is None                     # no AI in tests: the template is used
         assert i["tone"] in ("risk", "opportunity", "info") and 1 <= i["impact"] <= 100
         if i["drill"]:
             q = [("period", "7d"), ("brand_id", api.brand_id)]
@@ -96,40 +95,60 @@ def test_top_five_by_impact_with_their_mentions(api):
             assert api.get(D, params=q).json()["total"] > 0, i
     viral = next(i for i in items if i["kind"] == "viral")
     assert viral["params"]["engagement"] == 5300 and viral["url"] and viral["tone"] == "risk"
-    rising = next((i for i in items if i["kind"] == "competitor_rising"), None)
-    if rising:
-        assert rising["params"]["competitor"] == "Mobilis"
 
 
 def test_quiet_period_says_nothing_made_up(make_user):
     api = make_user()
     r = api.get(URL, params={"period": "7d"})
-    assert r.status_code == 200 and r.json()["items"] == []
+    assert r.status_code == 200 and r.json()["signals"] == [] and r.json()["strategic"] == []
+
+
+def _insight(evidence, topics, title="Le prix pèse sur la fidélité"):
+    return {"title": title, "category": "price", "tone": "risk",
+            "insight": "Les clients jugent les offres trop chères face à la qualité du réseau.",
+            "implication": "Risque de départ vers la concurrence.",
+            "action": "Revoir les forfaits d'entrée de gamme.", "evidence": evidence,
+            "topics": topics}
 
 
 class FakeLLM:
     name = "fake"
     calls = 0
+    seen = ""
 
     def complete_json(self, **kw):
         FakeLLM.calls += 1
-        assert "<data>" in kw["user"] and "French" in kw["user"]
-        n = kw["user"].count('"kind"')
-        return LLMResult({"insights": [{"id": i, "text": f"Phrase {i}."} for i in range(n)]},
-                         "fake", 10, 10)
+        FakeLLM.seen = kw["user"]
+        assert kw["schema_name"] == "strategic_insights" and "<data>" in kw["user"]
+        return LLMResult({"insights": [
+            _insight([0, 1, 2], ["prix", "inconnu"]),
+            _insight([999, 1000], ["prix"], "Inventé"),       # cites nothing real: dropped
+            _insight([3], [], "Une seule preuve"),             # one mention only: dropped
+            {**_insight([4, 5], []), "tone": "watch", "category": "made_up"},
+        ]}, "fake", 10, 10)
 
 
-def test_ai_sentences_are_cached_by_their_numbers(api, monkeypatch, owner_engine):
+def test_strategic_insights_are_grounded_and_cached(api, monkeypatch, owner_engine):
     from sqlalchemy import text
     monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("sk-test"))
     monkeypatch.setattr(get_settings(), "nlp_models", ["test-model"])
     monkeypatch.setattr("app.nlp.llm.get_provider", lambda: FakeLLM())
     FakeLLM.calls = 0
     q = {"period": "7d", "brand_id": api.brand_id, "lang": "fr"}
-    first = api.get(URL, params=q).json()["items"]
-    assert [i["text"] for i in first] == [f"Phrase {n}." for n in range(len(first))]
-    assert api.get(URL, params=q).json()["items"] == first
-    assert FakeLLM.calls == 1                         # same numbers: no second call
+    body = api.get(URL, params=q).json()
+    assert body["mode"] == "strategic", body
+    got = body["strategic"]
+    assert [g["title"] for g in got] == ["Le prix pèse sur la fidélité"] * 2
+    first, second = got
+    assert first["mentions"] == 15 and first["drill"] == {"topic": "prix"}   # from the database
+    assert first["share"] == round(100 * 15 / 21)
+    assert len(first["evidence"]) == 3 and all(e["excerpt"] == "t Djezzy rani ndir"
+                                               for e in first["evidence"])
+    assert second["tone"] == "info" and second["category"] == "reputation"
+    assert second["mentions"] == 2 and second["drill"] is None
+    assert '"French"' in FakeLLM.seen and "Mobilis" in FakeLLM.seen
+    assert api.get(URL, params=q).json() == body
+    assert FakeLLM.calls == 1                         # same data: no second call
     with owner_engine.begin() as c:
         used = c.execute(text("SELECT coalesce(sum(quantity), 0) FROM usage_events "
                               "WHERE metric = 'ai_calls'")).scalar()

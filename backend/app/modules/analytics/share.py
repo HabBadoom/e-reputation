@@ -92,10 +92,16 @@ def _sections(tab: str, data: Any) -> list[tuple[str, list[str], list[list[Any]]
              [[e.day.isoformat(), e.topic, e.count, e.expected] for e in data.emerging]),
         ]
     if tab == "insights":
-        return [("Insights", ["rank", "insight", "tone", "impact", "mentions", "numbers", "url"],
-                 [[n + 1, i.text or i.kind, i.tone, i.impact, i.mentions,
-                   json.dumps(i.params, ensure_ascii=False), i.url or ""]
-                  for n, i in enumerate(data.items)])]
+        return [
+            ("Insights", ["rank", "title", "category", "tone", "insight", "implication",
+                          "action", "mentions"],
+             [[n + 1, i.title, i.category, i.tone, i.insight, i.implication, i.action,
+               i.mentions] for n, i in enumerate(data.strategic)]),
+            ("Signals", ["rank", "signal", "tone", "impact", "mentions", "numbers", "url"],
+             [[n + 1, i.kind, i.tone, i.impact, i.mentions,
+               json.dumps(i.params, ensure_ascii=False), i.url or ""]
+              for n, i in enumerate(data.signals)]),
+        ]
     if tab == "press":
         return [
             ("Summary", ["web_articles", "social_posts"], [[data.articles, data.posts]]),

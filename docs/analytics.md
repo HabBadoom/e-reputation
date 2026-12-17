@@ -215,7 +215,23 @@ Returns the number of articles and of posts, the sentiment counts, the 10 source
 most and a page of mentions (as the drill-down). The screen groups them by day when sorted by
 date; the printed report includes the first 100; the CSV export (`tab=press`) the first 200.
 
-## Tab "Insights" (0.28.0)
+## Tab "Insights" (0.28.0, strategic since 0.28.1)
+Since 0.28.1 the tab is written for a board, a CEO, a CMO or a CCO: `strategic()` sends the AI a
+sample of the mentions themselves (up to 120: the 30 most engaging, the 35 latest negative, the
+20 latest positive, the 15 latest, 6 per main topic; competitors included; excerpts of 300
+characters, scanner titles left out) with the breakdowns and the quantitative signals below.
+It returns at most five insights: headline, category (product, price, distribution,
+customer_service, communication, competition, reputation, employer, crisis), tone (risk,
+opportunity, watch → info), what people say and why, business implication, recommended action,
+the sample mentions that support it, the topics it is about. Checks: fewer than two real
+supporting mentions → dropped; topics unknown to the period → ignored; the mention count, the
+share and the drill-down come from the database (`af.count` on the topics), the excerpts shown
+are the mentions' own text (3 at most). Cached by a hash of everything sent (prompt
+`insights-v2`, `REPINTEL_INSIGHTS_MODEL`, default the agent model), 40 generations a day per
+organization. Without AI the response has `mode = "signals"` and the tab shows the signals
+below.
+
+### Quantitative signals
 `GET /analytics/top-insights?<page filters>&lang=fr|en|ar` (`app/modules/analytics/insights.py`),
 the second tab. The five most important signals of the period, with the page's filters,
 compared with the previous period of the same length:
