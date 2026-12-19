@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.2 — Demand signals (one-page Sales, step 1) (2026-12-19)
+
+### Added
+- Analytics dimension `demand`: purchase intent and comparisons (from the analysis), and questions of price, availability, point of sale, delivery and promotion found in comments with the validated lexicon (French, Arabic, Darija, Arabizi). Computed when read, no migration; drill-down `d_demand`.
+- `scripts/demand-check.sh`: time of the 90-day breakdown and 100 detected comments to check by hand.
+
 ## 0.30.1 — One-page fixes (2026-12-19)
 
 ### Fixed

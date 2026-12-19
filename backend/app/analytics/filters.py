@@ -24,6 +24,7 @@ from typing import Any, Literal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.analytics import demand as _demand
 from app.core.config import get_settings
 
 SOCIAL_METHODS = ("scanner", "third_party_provider", "platform_api")
@@ -84,9 +85,12 @@ WORDS = (r"ARRAY(SELECT DISTINCT w FROM regexp_split_to_table(lower("
          r"WHERE length(w) >= 3 AND w !~ '^[0-9_]+$' AND w <> ALL(regexp_split_to_array("
          r"lower(coalesce(m.publisher, '')), '[^[:alnum:]_ء-ٟٮ-ۓ]+')))")
 
+# Signals of demand (app/analytics/demand.py): intents + a lexicon on comments, when read.
+DEMAND = _demand.sql(CONTENT, INTENTS)
+
 Dimension = Literal["channel", "sentiment", "language", "entity", "entity_type", "content",
                     "source", "day", "hour", "weekday", "emotion", "topic", "intent",
-                    "hashtag", "emoji", "tag", "word", "wilaya", "zone"]
+                    "hashtag", "emoji", "tag", "word", "wilaya", "zone", "demand"]
 # key → (SQL expression, is an array)
 DIMENSIONS: dict[str, tuple[str, bool]] = {
     "channel": (CHANNEL, False),
@@ -108,6 +112,7 @@ DIMENSIONS: dict[str, tuple[str, bool]] = {
     "word": (WORDS, True),
     "wilaya": ("m.wilayas", True),       # codes "01"…"69" of the wilayas named in the text
     "zone": (ZONE, False),               # dz | foreign | unknown (relevance.py)
+    "demand": (DEMAND, True),            # price, availability… (demand.py)
 }
 
 EntityType = Literal["brand", "product", "competitor"]
@@ -161,6 +166,7 @@ class Drilldown:
     words: tuple[str, ...] = ()
     wilayas: tuple[str, ...] = ()
     zones: tuple[str, ...] = ()
+    demands: tuple[str, ...] = ()
     entity: str | None = None
     entity_type: str | None = None
     source: str | None = None
@@ -175,7 +181,7 @@ class Drilldown:
                   "content": "contents", "emotion": "emotions", "topic": "topics",
                   "intent": "intents", "hashtag": "hashtags", "emoji": "emojis", "tag": "tags",
                   "word": "words", "wilaya": "wilayas",
-                  "zone": "zones"}
+                  "zone": "zones", "demand": "demands"}
         if dimension in plural:
             return cls(**{plural[dimension]: (key,)})
         if dimension in ("entity", "entity_type", "source", "day", "hour", "weekday"):
@@ -224,7 +230,8 @@ def where(f: AnalyticsFilters, d: Drilldown | None = None) -> tuple[str, dict[st
                             ("emotion", d.emotions), ("topic", d.topics),
                             ("intent", d.intents), ("hashtag", d.hashtags),
                             ("emoji", d.emojis), ("tag", d.tags), ("word", d.words),
-                            ("wilaya", d.wilayas), ("zone", d.zones)):
+                            ("wilaya", d.wilayas), ("zone", d.zones),
+                            ("demand", d.demands)):
             expr, arr = DIMENSIONS[key]
             _in(expr, f"d_{key}", values, arr, w, params)
         for key in ("entity", "entity_type", "source", "day", "hour", "weekday"):

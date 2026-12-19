@@ -314,3 +314,13 @@ page `onepage`), exactly one page: while it overflows, the last items of the lis
 (weak signals, opportunities, risks, insights, then recommendations down to 3). In the app,
 `/reports/{id}` shows the same page; every KPI and bar opens its mentions (same days and
 filters).
+
+## Dimension `demand` (0.30.2, one-page Sales)
+`app/analytics/demand.py`, read like `WORDS` (no column): `purchase` (intent purchase_intent)
+and `comparison` (intent comparison) on every mention; `price`, `availability`,
+`point_of_sale`, `delivery`, `promotion` from a lexicon (French, Arabic, Darija, Arabizi,
+validated on 2026-12-19) on **comments only**. The text is lower-cased, accents and Arabic
+letter variants folded, harakat and tatweel dropped; a term matches between non-letters.
+`filters.DEMAND`, breakdown `demand`, drill-down `d_demand`. `scripts/demand-check.sh` times
+the 90-day breakdown per brand and prints 100 detected comments for the precision check
+(≥ 80 % right).

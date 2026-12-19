@@ -89,6 +89,7 @@ class PointParams:
                  d_tag: list[uuid.UUID] = Query(default=[], max_length=20),
                  d_word: list[str] = Query(default=[], max_length=5),
                  d_wilaya: list[str] = Query(default=[], max_length=69),
+                 d_demand: list[str] = Query(default=[], max_length=7),
                  d_zone: list[Literal["dz", "unknown", "foreign"]] = Query(default=[]),
                  d_entity: str | None = Query(default=None, max_length=200),
                  d_entity_type: Literal["brand", "product", "competitor"] | None = None,
@@ -103,6 +104,7 @@ class PointParams:
             hashtags=tuple(h.lower() for h in d_hashtag), emojis=tuple(d_emoji),
             tags=tuple(str(x) for x in d_tag), words=tuple(w.lower() for w in d_word),
             wilayas=tuple(w.zfill(2) for w in d_wilaya), zones=tuple(d_zone),
+            demands=tuple(d_demand),
             entity=d_entity, entity_type=d_entity_type, source=d_source, day=d_day,
             hour=d_hour, weekday=d_weekday)
 
