@@ -256,8 +256,9 @@ def test_sales_report_kpis_match_their_drilldowns(sales):
     assert kpis["purchase_intents"]["value"] == 4 == drilled([("d_intent", "purchase_intent")])
     assert kpis["frictions"]["value"] == 1 == drilled(
         [("d_intent", i) for i in kpis["frictions"]["drill"]["intents"]])
-    # Comments: the 4 purchase intents, plus "matel9ahach" (availability).
-    assert kpis["demand_signals"]["value"] == 5 == drilled(
+    # Comments: the 4 purchase intents, "matel9ahach" (availability) and the 14 of the base
+    # set whose link ends in "/promo" (promotion).
+    assert kpis["demand_signals"]["value"] == 19 == drilled(
         [("d_demand", k) for k in kpis["demand_signals"]["drill"]["demands"]])
     assert kpis["products_nss"]["available"] is False
     assert kpis["products_nss"]["reason"] == "no_product"
