@@ -22,7 +22,8 @@ CASES = {
     "عروض رمضان": ["promotion"], "Bravo pour la vidéo": [], "Combien de temps ça dure": [],
     "kayen wela la?": [], "promotionnel": [],
     "نادرا متلقاها": ["availability"], "ما تلقاهاش هنا": ["availability"],
-    "Nadra matel9ahach": ["availability"],
+    "Nadra matel9ahach": ["availability"], "وين راه الزيت قولو الصح": ["availability"],
+    "win rahi l'huile": ["availability"], "On ne trouve plus Elio": ["availability"],
 }
 
 

@@ -29,7 +29,7 @@ from app.modules.analytics.share import _Ctx
 
 TEMPLATES = ("marketing", "sales")
 LISTS = ("insights", "weak_signals", "opportunities", "risks", "recommendations", "objections")
-PROMPTS = {"marketing": "onepage-marketing-v1", "sales": "onepage-sales-v1"}
+PROMPTS = {"marketing": "onepage-marketing-v1", "sales": "onepage-sales-v2"}
 FRICTIONS = ("complaint", "support_dissatisfaction", "boycott_intent")
 SALES_INTENTS = ("purchase_intent", "question", "comparison", *FRICTIONS)
 PERIODS = {"30d": 30, "90d": 90}
@@ -266,7 +266,11 @@ d'affaires et n'affirme pas une rupture : écris que des clients la signalent.
 
 RECOMMANDATIONS : réseau et distribution, prix et promotion, argumentaire, service client,
 produit. Chacune commence par un verbe d'action et peut être lancée par une équipe
-commerciale. N'aborde pas la stratégie de communication : elle a son propre rapport.
+commerciale. Les insights, risques, objections et recommandations s'appuient sur des messages
+qui parlent de la marque ou de ses produits (`about` = "brand") ; ce qui concerne un
+concurrent ne sert qu'à la Conquête, et une recommandation ne se justifie jamais par la
+situation d'une autre marque. N'aborde pas la stratégie de communication : elle a son propre
+rapport.
 
 FORMAT : verdict (140 caractères), summary (3 enseignements de 130 caractères), insights
 (4 au plus : title 70, text 200, so_what 120, tone risk | opportunity | watch),
@@ -304,10 +308,17 @@ def _first_collected(db: Session, tenant: uuid.UUID, brand: uuid.UUID) -> dateti
 
 
 def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
-                 allowed: set[str]) -> dict:
-    """Keep what the data supports: limits, known evidence, no invented number."""
+                 allowed: set[str], rivals: frozenset[int] = frozenset()) -> dict:
+    """Keep what the data supports: limits, known evidence, no invented number.
+    Sales: `rivals` are the sample mentions about competitors; only "Conquête" may rest on
+    them alone, everything else must cite at least one mention about the brand when it
+    cites mentions, and an objection's quote must be about the brand."""
     fact_ids = {f["id"] for f in facts}
     sizes = SIZES[template]
+
+    def about_rivals_only(key: str, ms: list[int]) -> bool:
+        return template == "sales" and key != "opportunities" and bool(ms) \
+            and all(m in rivals for m in ms)
 
     def evidence(x: dict) -> tuple[list[str], list[int]] | None:
         fs = [f for f in dict.fromkeys(x.get("facts") or []) if f in fact_ids]
@@ -322,7 +333,7 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
                 continue
             ev = evidence(x)
             texts = {k: fit(x.get(k), lim) for k, lim in fields.items()}
-            if ev is None or not all(texts.values()) \
+            if ev is None or about_rivals_only(key, ev[1]) or not all(texts.values()) \
                     or not all(numbers_ok(t, allowed) for t in texts.values()):
                 continue
             out.append({**texts, **{k: x.get(k) for k in extra}, "facts": ev[0],
@@ -344,7 +355,7 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
     for x in (raw.get("objections") or []) if sizes["objections"] else []:
         # An objection stands on the customer's own words: its quote is its evidence.
         q = x.get("quote_id") if isinstance(x, dict) else None
-        if not isinstance(q, int) or not 0 <= q < n_sample:
+        if not isinstance(q, int) or not 0 <= q < n_sample or q in rivals:
             continue
         texts = {"title": fit(x.get("title"), LIMITS["ws_title"]),
                  "text": fit(x.get("text"), LIMITS["ws_text"])}
@@ -601,7 +612,9 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
             return data
         names = [name] + [e.entity for e in comp.entities]
         answer = check_answer(raw, template, facts, len(rows),
-                              allowed_numbers(facts, names, first, last))
+                              allowed_numbers(facts, names, first, last),
+                              frozenset(i for i, r in enumerate(rows)
+                                        if r["etype"] == "competitor"))
         ids = [str(r["id"]) for r in rows]
         for key_ in LISTS:
             for it in answer[key_]:

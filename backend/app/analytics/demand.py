@@ -25,6 +25,9 @@ LEXICON: dict[str, list[str]] = {
         "ماكانش", "ماكاش", "ما لقيتش", "مالقيتهاش", "مقطوعة",
         "makanch", "makach", "ma l9itch", "mal9itech",
         "متلقاها", "ما تلقاهاش", "matel9ahach",                 # added 2026-12-19
+        "وين راه", "وين راهي", "وين راهو", "win rah", "win rahi", "win rahou", "fin rah",
+        "fin rahi",
+        "où est passé", "où sont passés", "on ne trouve plus", "on trouve plus",
     ],
     "point_of_sale": [
         "où trouver", "où acheter", "où se procurer", "point de vente", "magasin", "supérette",

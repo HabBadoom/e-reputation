@@ -310,3 +310,21 @@ def test_sales_report_with_ai_objections_checked(sales, monkeypatch):
     assert [o["title"] for o in obj] == ["Rupture signalée"]
     assert uuid.UUID(obj[0]["quote"]) and obj[0]["quote"] in d["verbatims"]
     assert d["ai"]["recommendations"][0]["area"] == "price"
+
+
+def test_sales_answer_rests_on_the_brand():
+    facts = [{"id": "F1", "label": "frictions", "value": 3, "previous": None, "change": None}]
+    rec = {"action": "Renforcer la présence en rayon.", "why": "Des clients la cherchent.",
+           "area": "network", "priority": "high", "horizon": "now", "facts": []}
+    raw = {"verdict": "La demande existe.", "summary": [], "insights": [], "weak_signals": [],
+           "opportunities": [{"title": "Clients déçus d'un concurrent", "text": "Ils le disent.",
+                              "facts": [], "mentions": [2, 3]}],
+           "risks": [], "recommendations": [
+               {**rec, "mentions": [2, 3]},                  # competitors only: dropped
+               {**rec, "action": "Afficher les points de vente.", "mentions": [0, 3]}],
+           "objections": [{"title": "Concurrent", "text": "x", "quote_id": 2},  # dropped
+                          {"title": "Rupture", "text": "Introuvable.", "quote_id": 1}]}
+    a = one_page.check_answer(raw, "sales", facts, 4, set(), frozenset({2, 3}))
+    assert [r["action"] for r in a["recommendations"]] == ["Afficher les points de vente."]
+    assert [o["title"] for o in a["objections"]] == ["Rupture"]
+    assert len(a["opportunities"]) == 1                     # Conquête may rest on competitors

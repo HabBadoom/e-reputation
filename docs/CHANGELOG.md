@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.2 — One-Page Sales: availability and brand focus (2026-12-19)
+
+### Changed
+- Demand lexicon (availability): « وين راه / راهي / راهو », « win rah(i/ou) », « fin rah(i) », « où est passé », « où sont passés », « on ne trouve plus », « on trouve plus ». "Où est l'huile ?" now counts in "Demande par type".
+- One-Page Sales (prompt `onepage-sales-v2`): insights, risks, objections and recommendations must rest on mentions about the brand or its products; one that cites only competitors' mentions is dropped, and an objection's quote must be about the brand. Only "Conquête" may rest on competitors.
+
 ## 0.31.1 — PDF reports print again (2026-12-19)
 
 ### Fixed
