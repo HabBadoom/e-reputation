@@ -40,7 +40,7 @@ def test_analytics_report_with_chosen_sections(make_user, monkeypatch, owner_eng
     d = api.get(f"/api/v1/reports/{rep['id']}/download")
     assert d.content.startswith(b"%PDF") and d.headers["content-type"] == "application/pdf"
     url = seen["url"]
-    assert url.startswith("http://web:3000/print/analytics?") and "evil" not in url
+    assert url.startswith("http://aynpulse-web:3000/print/analytics?") and "evil" not in url
     assert "tab=" not in url and "zone=dz&zone=unknown" in url
     assert "sections=executive%2Cinsights" in url and "server=1" in url
     assert str(seen["user"]) == _me(api)

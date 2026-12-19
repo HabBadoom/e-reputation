@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     alerts_per_rule_per_run: int = 20    # flood guard
     report_render_timeout_seconds: int = 60
     # Analytics PDF reports: the worker's Chromium opens the web app's printable page.
-    report_web_url: str = "http://web:3000"
+    report_web_url: str = "http://aynpulse-web:3000"   # alias on edge
     report_analytics_timeout_seconds: int = 180
     # Browser fleet (Milestone 6)
     browser_enabled: bool = True            # render JavaScript pages when static HTML is empty

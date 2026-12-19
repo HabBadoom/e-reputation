@@ -17,7 +17,7 @@ dependencies = [
     "redis>=5.0",
     "httpx>=0.27",
     "openpyxl>=3.1",
-    "playwright>=1.47",
+    "playwright==1.63.0",   # pinned: a newer Chromium refused http://web:3000 (0.31.1)
     "sentry-sdk>=2.0",
     # AynPulse Scanner uploads (phase 3)
     "pillow>=11.0",

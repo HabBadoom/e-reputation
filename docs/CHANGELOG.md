@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.1 — PDF reports print again (2026-12-19)
+
+### Fixed
+- One-page and Analytics PDF reports failed ("La génération a échoué"): the worker's Chromium opened `http://web:3000` over TLS (`ERR_SSL_PROTOCOL_ERROR`) although plain HTTP answered. The worker now opens the web app as `http://aynpulse-web:3000` (network alias of `web`), and Playwright is pinned (1.63.0) so an image rebuild no longer brings an untested Chromium.
+- `scripts/report-status.sh` (last reports and worker errors) and `scripts/print-check.sh` (can the worker open the printable page).
+
 ## 0.31.0 — One-Page Sales report (2026-12-19)
 
 ### Added
@@ -67,7 +73,7 @@
 
 ### Added
 - Reports → **Analytics report (PDF)**: all of Analytics, or a custom selection of tabs ticked in a list (Overview, Insights, Sentiment, Competition, Crisis, Influence & topics, Press review), with the period, brand, zones (Algeria by default) and language. The PDF has the charts as on screen, one section per page, page numbers; it is listed with the other reports and downloadable. "Preview / print" opens the printable page at once.
-- Rendering: the worker's Chromium opens the web app's printable page (`REPINTEL_REPORT_WEB_URL`, default `http://web:3000`; the worker joins the `edge` network) as the requester, with a session made for this one rendering (10 minutes, revoked when printed) and a read-only access token (`ro`: anything but GET is refused). Migration 0046 (`reports.kind = 'analytics'`, `reports.options`).
+- Rendering: the worker's Chromium opens the web app's printable page (`REPINTEL_REPORT_WEB_URL`, default `http://web:3000`, `http://aynpulse-web:3000` since 0.31.1; the worker joins the `edge` network) as the requester, with a session made for this one rendering (10 minutes, revoked when printed) and a read-only access token (`ro`: anything but GET is refused). Migration 0046 (`reports.kind = 'analytics'`, `reports.options`).
 
 ## 0.28.1 — Strategic insights for the board (2026-12-17)
 

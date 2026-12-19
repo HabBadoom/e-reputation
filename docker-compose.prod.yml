@@ -98,7 +98,7 @@ services:
   worker:   # jobs, schedulers, collection, NLP, reports, daily maintenance
     <<: *backend
     command: ["python", "-m", "app.jobs.worker"]
-    # edge: the Analytics PDF reports open the web app's printable page (http://web:3000)
+    # edge: the Analytics PDF reports open the web app's printable page (http://aynpulse-web:3000)
     networks: [data, egress, edge]
     depends_on: { migrate: { condition: service_completed_successfully } }
     shm_size: "512mb"     # Chromium for PDF reports
@@ -133,7 +133,10 @@ services:
 
   web:
     image: ghcr.io/${GHCR_OWNER}/repintel-frontend:${REPINTEL_VERSION}
-    networks: [edge]
+    networks:
+      # aynpulse-web: the worker's Chromium opens the printable pages by this name. A bare
+      # "web" was sent over TLS by Chromium (ERR_SSL_PROTOCOL_ERROR, 0.31.1).
+      edge: { aliases: [aynpulse-web] }
     depends_on: { api: { condition: service_healthy } }
     restart: unless-stopped
     read_only: true
