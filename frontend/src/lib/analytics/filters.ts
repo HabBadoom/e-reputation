@@ -9,7 +9,7 @@ export interface PageFilters {
   end: string | null;          // YYYY-MM-DD, inclusive
   compare: boolean;            // show N-1
   brand: string | null;
-  sector: string | null;       // a sector of the chosen brand (its products and competitors)
+  sectors: string[];           // sectors of the chosen brand (their products and competitors); [] = all
   channels: string[];
   sentiments: string[];
   languages: string[];
@@ -31,7 +31,7 @@ const LIST_PARAM: Record<ListKey, string> = {
 };
 
 export const DEFAULTS: PageFilters = {
-  tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null, sector: null,
+  tab: "executive", period: "30d", start: null, end: null, compare: true, brand: null, sectors: [],
   // Algeria first: the clients watch the Algerian market (unchecking every zone shows all).
   channels: [], sentiments: [], languages: [], contents: [], zones: ["dz"], tags: [],
 };
@@ -62,7 +62,7 @@ export function parseFilters(sp: ParamsLike): PageFilters {
     end: custom ? end : null,
     compare: sp.get("compare") !== "0",
     brand: sp.get("brand") || null,
-    sector: sp.get("brand") && UUID.test(sp.get("sector") ?? "") ? sp.get("sector") : null,
+    sectors: sp.get("brand") ? Array.from(new Set(sp.getAll("sector").filter((v) => UUID.test(v)))).slice(0, 20) : [],
     channels: list("channels"), sentiments: list("sentiments"), languages: list("languages"), contents: list("contents"),
     zones: sp.getAll(LIST_PARAM.zones).includes(ALL) ? []
       : sp.getAll(LIST_PARAM.zones).length ? list("zones") : [...DEFAULTS.zones],
@@ -79,7 +79,7 @@ export function toSearch(f: PageFilters): string {
   } else if (f.period !== DEFAULTS.period) p.set("period", f.period);
   if (!f.compare) p.set("compare", "0");
   if (f.brand) p.set("brand", f.brand);
-  if (f.brand && f.sector) p.set("sector", f.sector);
+  if (f.brand) for (const v of f.sectors) p.append("sector", v);
   for (const k of Object.keys(LIST_PARAM) as ListKey[]) {
     if (k === "zones" && sameList(f.zones, DEFAULTS.zones)) continue;
     if (k === "zones" && f.zones.length === 0) { p.set(LIST_PARAM.zones, ALL); continue; }
@@ -107,7 +107,7 @@ export function toApiQuery(f: PageFilters): URLSearchParams {
     p.set("period", f.period === "custom" ? DEFAULTS.period : f.period);
   }
   if (f.brand) p.set("brand_id", f.brand);
-  if (f.brand && f.sector) p.set("sector", f.sector);
+  if (f.brand) for (const v of f.sectors) p.append("sector", v);
   for (const k of Object.keys(LIST_PARAM) as ListKey[]) for (const v of f[k]) p.append(LIST_PARAM[k], v);
   for (const v of f.tags) p.append("tag", v);
   return p;
@@ -115,7 +115,7 @@ export function toApiQuery(f: PageFilters): URLSearchParams {
 
 export function activeCount(f: PageFilters): number {
   return f.channels.length + f.sentiments.length + f.languages.length + f.contents.length
-    + (sameList(f.zones, DEFAULTS.zones) ? 0 : 1) + f.tags.length + (f.brand ? 1 : 0) + (f.sector ? 1 : 0);
+    + (sameList(f.zones, DEFAULTS.zones) ? 0 : 1) + f.tags.length + (f.brand ? 1 : 0) + (f.sectors.length ? 1 : 0);
 }
 
 export function resetFilters(f: PageFilters): PageFilters {

@@ -80,14 +80,14 @@ def _params(query: str, start: datetime, end: datetime, brand_id: uuid.UUID) -> 
     zones = q.get("zone", [])
     zones = [] if "all" in zones else [z for z in zones if z in ("dz", "unknown", "foreign")] \
         or ["dz"]                                 # absent = Algeria, as on the page
-    sector = None
+    sectors = []
     for v in q.get("sector", []):
         with contextlib.suppress(ValueError):
-            sector = uuid.UUID(v)
+            sectors.append(uuid.UUID(v))
     return ex.Params(period=None, start=start, end=end, brand_id=brand_id, project_id=None,
                      entity_type=[], entity=[], channel=[], sentiment=[], language=[],
                      content=[], emotion=[], topic=[], intent=[], tag=[], zone=zones,
-                     sector=sector)
+                     sector=sectors)
 
 
 # --- checks -----------------------------------------------------------------------------------

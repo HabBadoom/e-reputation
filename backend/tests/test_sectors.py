@@ -114,3 +114,17 @@ def test_operator_manages_the_reference_list(make_user, platform_admin):
     assert any(s["catalog_id"] == sid for s in api.get(f"/api/v1/brands/{b}/sectors").json())
     other = _brand(api, "Autre")
     assert api.post(f"/api/v1/brands/{other}/sectors", json={"catalog_id": sid}).status_code == 404
+
+
+def test_several_sectors_add_up(make_user):
+    """Reports tick several sectors: their products and competitors add up."""
+    api = make_user()
+    b = _brand(api)
+    huile = _add_sector(api, b, "oils")
+    sucre = _add_sector(api, b, "sugar")
+    api.post(f"/api/v1/brands/{b}/products", json={"name": "Elio", "sector_id": huile})
+    api.post(f"/api/v1/brands/{b}/products", json={"name": "Skor", "sector_id": sucre})
+    q = [("period", "7d"), ("brand_id", b), ("sector", huile), ("sector", sucre)]
+    assert api.get("/api/v1/analytics/drilldown", params=q).status_code == 200
+    from app.modules.reports.router import clean_query
+    assert clean_query(f"brand={b}&sector={huile}&sector={sucre}").count("sector=") == 2

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.3 — Sectors in Reports (2026-12-19)
+
+### Added
+- Reports (Analytics PDF and insight reports): after the brand, the brand's sectors in a list of checkboxes; none ticked = all ("Tout"). Several sectors add up (their products and competitors). The Analytics API takes `sector` more than once; the Analytics page keeps one sector.
+
 ## 0.30.2 — Demand signals (one-page Sales, step 1) (2026-12-19)
 
 ### Added

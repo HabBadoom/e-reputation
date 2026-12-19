@@ -63,9 +63,11 @@ class Params:
                  intent: list[str] = Query(default=[], max_length=20),
                  tag: list[uuid.UUID] = Query(default=[], max_length=20),
                  zone: list[Literal["dz", "unknown", "foreign"]] = Query(default=[]),
-                 sector: uuid.UUID | None = None) -> None:
+                 sector: list[uuid.UUID] | uuid.UUID | None = Query(default=[],
+                                                                      max_length=20)) -> None:
         self.period, self.start, self.end = period, start, end
-        self.sector = sector
+        # One or several sectors of the brand (Reports may tick several).
+        self.sectors = [sector] if isinstance(sector, uuid.UUID) else list(sector or [])
         self.brand_id, self.project_id = brand_id, project_id
         self.entity_type = tuple(entity_type)
         self.lists = {"entities": entity, "channels": channel, "sentiments": sentiment,
@@ -126,7 +128,7 @@ def _resolve(db: Session, ctx: AuthContext, p: Params) -> af.AnalyticsFilters:
         end = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(minutes=1)
         start = end - PERIODS[p.period or "30d"]
     lists = {k: tuple(v) for k, v in p.lists.items()}
-    if getattr(p, "sector", None):
+    if getattr(p, "sectors", None):
         lists["entities"] = _sector_names(db, ctx, p, lists["entities"])
     return af.AnalyticsFilters(
         tenant_id=ctx.tenant_id, start=start, end=end, brand_id=p.brand_id,
@@ -136,16 +138,19 @@ def _resolve(db: Session, ctx: AuthContext, p: Params) -> af.AnalyticsFilters:
 def _sector_names(db: Session, ctx: AuthContext, p: Params,
                   chosen: tuple[str, ...]) -> tuple[str, ...]:
     """A sector = its products and its competitors (plus the brand's competitors that have no
-    sector: they compete in every line). Combined with any entities already chosen."""
+    sector: they compete in every line); several sectors add up. Combined with any entities
+    already chosen."""
     from app.db.models import Competitor, Product, Sector
-    sector = db.get(Sector, p.sector)
-    if sector is None or sector.tenant_id != ctx.tenant_id or (
-            p.brand_id and sector.brand_id != p.brand_id):
-        raise NotFound("Sector not found")
-    names = set(db.scalars(select(Product.name).where(Product.sector_id == sector.id)))
-    names |= set(db.scalars(select(Competitor.name).where(
-        Competitor.brand_id == sector.brand_id,
-        (Competitor.sector_id == sector.id) | Competitor.sector_id.is_(None))))
+    names: set[str] = set()
+    for sid in dict.fromkeys(p.sectors):
+        sector = db.get(Sector, sid)
+        if sector is None or sector.tenant_id != ctx.tenant_id or (
+                p.brand_id and sector.brand_id != p.brand_id):
+            raise NotFound("Sector not found")
+        names |= set(db.scalars(select(Product.name).where(Product.sector_id == sector.id)))
+        names |= set(db.scalars(select(Competitor.name).where(
+            Competitor.brand_id == sector.brand_id,
+            (Competitor.sector_id == sector.id) | Competitor.sector_id.is_(None))))
     if chosen:
         names &= set(chosen)
     return tuple(sorted(names)) or (" ",)   # empty: a name no entity has (names are trimmed)

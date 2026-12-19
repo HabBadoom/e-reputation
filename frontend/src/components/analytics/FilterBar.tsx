@@ -56,10 +56,10 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
           <input type="checkbox" checked={value.compare} onChange={(e) => set({ compare: e.target.checked })} />
           {t("an.compare")}
         </label>
-        <div className="w-44"><BrandSelect value={value.brand ?? ""} onChange={(v) => set({ brand: v || null, sector: null })} /></div>
+        <div className="w-44"><BrandSelect value={value.brand ?? ""} onChange={(v) => set({ brand: v || null, sectors: [] })} /></div>
         {value.brand && (sectors.data?.length ?? 0) > 0 && (
-          <select className="field w-40" aria-label={t("an.f.sector")} value={value.sector ?? ""}
-                  onChange={(e) => set({ sector: e.target.value || null })}>
+          <select className="field w-40" aria-label={t("an.f.sector")} value={value.sectors[0] ?? ""}
+                  onChange={(e) => set({ sectors: e.target.value ? [e.target.value] : [] })}>
             <option value="">{t("an.f.allSectors")}</option>
             {sectors.data?.map((s) => <option key={s.id} value={s.id}>{sectorLabel(s, locale)}</option>)}
           </select>
