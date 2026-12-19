@@ -58,6 +58,7 @@ def test_sql_matches_python_and_drills(make_user):
                                    sentiment="neutral", language="fr", about_target="yes",
                                    emotions=[], topics=[], intents=intents, sarcasm="no",
                                    agreement=1.0, analysed_at=NOW))
+        db.flush()                                    # the last analysis too
         f = af.AnalyticsFilters(tenant_id=tenant, start=NOW - timedelta(days=3), end=NOW,
                                 brand_id=brand)
         got = af.breakdown(db, f, "demand")
