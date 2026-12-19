@@ -23,7 +23,7 @@ $P "SELECT status, attempts, left(coalesce(last_error, ''), 100) AS erreur,
            created_at::timestamp(0)
       FROM jobs WHERE tenant_id = '$T' AND kind = 'alerts.evaluate'
       ORDER BY created_at DESC LIMIT 3"
-$C exec -T -e IDS="$IDS" worker python - <<'PY'
+$C exec -T -e IDS="$IDS" -e BRAND="$BRAND" worker python - <<'PY'
 import os, uuid
 from app.analytics import queries as q
 from app.analytics.stats import assess_crisis, detect_spike
