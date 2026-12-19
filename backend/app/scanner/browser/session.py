@@ -57,7 +57,8 @@ class Viewport:
         mobile = bool(mobile)
         if mobile:
             return cls(num(width, 320, 480, 412), num(height, 480, 1000, 860), True)
-        return cls(num(width, 800, 1600, DESKTOP["width"]), num(height, 500, 1200,
+        # Computer: the agent's window size, shown at real size (1 page pixel = 1 screen pixel).
+        return cls(num(width, 800, 1920, DESKTOP["width"]), num(height, 500, 1200,
                                                                   DESKTOP["height"]), False)
 
 
@@ -255,17 +256,22 @@ class AgentSession:
         asyncio.ensure_future(self._deliver(params))
 
     async def _deliver(self, params: dict) -> None:
-        with contextlib.suppress(Exception):
-            await self._cdp.send("Page.screencastFrameAck", {"sessionId": params["sessionId"]})
-        if self._sending or self.closed:
-            return     # drop frames while the previous one is still being sent (slow links)
-        self._sending = True
+        """Send the frame, then acknowledge it: Chromium draws the next frame only once this
+        one has left, so frames follow the agent's connection instead of being encoded and
+        dropped (which slowed the page itself down)."""
         try:
-            await self._on_frame(base64.b64decode(params["data"]))
-        except Exception:  # noqa: BLE001 - the client went away; the server loop ends the session
-            log.debug("scanner_browser_frame_dropped")
+            if not self._sending and not self.closed:
+                self._sending = True
+                try:
+                    await self._on_frame(base64.b64decode(params["data"]))
+                except Exception:  # noqa: BLE001 - the client went away; the loop ends it
+                    log.debug("scanner_browser_frame_dropped")
+                finally:
+                    self._sending = False
         finally:
-            self._sending = False
+            with contextlib.suppress(Exception):
+                await self._cdp.send("Page.screencastFrameAck",
+                                     {"sessionId": params["sessionId"]})
 
     # -- agent actions ----------------------------------------------------------------------
     def touch(self) -> None:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.3 — Scanner: faster built-in browser, real size (2026-12-19)
+
+### Changed
+- Scanner's built-in browser on a computer takes the size of the agent's window (up to 1920×1200) and is shown at real size, wider than the page column, instead of 1280×800 shrunk to fit.
+- Fluidity: frames are acknowledged to Chromium after they are sent (no more frames encoded then dropped, which slowed the page), drawn on a canvas off React, and scrolls are added up per displayed frame (page) and merged when they queue up (server), so the view no longer lags behind the wheel or the finger.
+
 ## 0.31.2 — One-Page Sales: availability and brand focus (2026-12-19)
 
 ### Changed

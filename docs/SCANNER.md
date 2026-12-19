@@ -104,7 +104,13 @@ for this agent and is shown live in the page (JPEG frames over a WebSocket):
 
 - **Phone**: standard phone emulation (mobile layout, touch). Tap = tap, drag = scroll, a
   hidden field opens the phone keyboard (Arabic and French input work), plus Erase/Enter
-  buttons. **Computer**: 1280×800, mouse click, wheel scroll, physical keyboard.
+  buttons. **Computer**: the size of the agent's window (800×500 to 1920×1200), shown at real
+  size (one page pixel per screen pixel, wider than the page column), mouse click, wheel
+  scroll, physical keyboard.
+- Fluidity (0.31.3): a frame is acknowledged to Chromium only once it has been sent, so frames
+  follow the agent's connection instead of being encoded and dropped; frames are decoded with
+  `createImageBitmap` and drawn on a canvas (no React render per frame); scroll input is added
+  up once per displayed frame in the page and bursts waiting on the server are merged.
 - Address bar, back / forward / reload. Links that open a new tab open in the same view.
   Downloads, file pickers, permissions (camera, location, notifications) and dialogs are off.
 - **"Capturer l'écran"** takes a sharp PNG of what the agent sees (device resolution on phones)

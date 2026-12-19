@@ -278,6 +278,26 @@ async def _thread(conn: Connection) -> None:
                               "reason": reason, "platform": platform_of(conn.session.page.url)})
 
 
+def merge_scrolls(msg: dict, inbox: asyncio.Queue) -> tuple[dict, Any]:
+    """Add up the scroll messages already waiting after `msg`. Returns the merged scroll and
+    the first other message taken from the queue (handled next), if any."""
+    dx, dy = _num(msg.get("dx")), _num(msg.get("dy"))
+    last = msg
+    while not inbox.empty():
+        nxt = inbox.get_nowait()
+        if not isinstance(nxt, dict) or nxt.get("type") != "scroll":
+            return {**last, "dx": dx, "dy": dy}, nxt
+        dx, dy, last = dx + _num(nxt.get("dx")), dy + _num(nxt.get("dy")), nxt
+    return {**last, "dx": dx, "dy": dy}, None
+
+
+def _num(v: Any) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 async def _handle(conn: Connection, msg: dict) -> None:
     s = conn.session
     assert s is not None
@@ -341,6 +361,7 @@ async def browser_ws(ws: WebSocket) -> None:
     conn = Connection(ws, account_id, family_id)
     service.live[account_id] = conn
     watcher: asyncio.Task | None = None
+    reader: asyncio.Task | None = None
     try:
         first = await asyncio.wait_for(ws.receive_json(), timeout=30)
         if first.get("type") != "start":
@@ -365,10 +386,28 @@ async def browser_ws(ws: WebSocket) -> None:
         elif first.get("url"):
             with contextlib.suppress(BrowserError):
                 await conn.session.navigate(str(first["url"]))
-        while not conn.ended:
-            msg = await ws.receive_json()
+        # Messages are read as they arrive and handled in order; a burst of scroll messages
+        # (trackpad, finger drag) is merged into one, so the page never lags behind the hand.
+        inbox: asyncio.Queue = asyncio.Queue()
+
+        async def read() -> None:
             try:
-                await _handle(conn, msg if isinstance(msg, dict) else {})
+                while True:
+                    await inbox.put(await ws.receive_json())
+            except Exception as e:  # noqa: BLE001 - handed to the loop below
+                await inbox.put(e)
+
+        reader = asyncio.create_task(read())
+        pending: Any = None
+        while not conn.ended:
+            msg, pending = (pending if pending is not None else await inbox.get()), None
+            if isinstance(msg, BaseException):
+                raise msg
+            msg = msg if isinstance(msg, dict) else {}
+            if msg.get("type") == "scroll":
+                msg, pending = merge_scrolls(msg, inbox)
+            try:
+                await _handle(conn, msg)
             except BrowserError as e:
                 await conn.send_json({"type": "error", "code": e.code})
             except AppError as e:      # e.g. collection closed meanwhile, rate limit
@@ -381,6 +420,8 @@ async def browser_ws(ws: WebSocket) -> None:
     finally:
         if watcher:
             watcher.cancel()
+        if reader:
+            reader.cancel()
         await conn.end("closed")
         if service.live.get(account_id) is conn:
             service.live.pop(account_id, None)

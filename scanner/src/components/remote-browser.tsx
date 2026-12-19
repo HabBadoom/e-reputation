@@ -31,7 +31,6 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [remote, setRemote] = useState<Remote | null>(null);
-  const [frame, setFrame] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [address, setAddress] = useState("");
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -40,10 +39,11 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
   const [thread, setThread] = useState<{ n: number; stopping: boolean } | null>(null);
 
   const ws = useRef<WebSocket | null>(null);
-  const screen = useRef<HTMLImageElement | null>(null);
+  const screen = useRef<HTMLCanvasElement | null>(null);
   const keyboard = useRef<HTMLInputElement | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  const frameUrl = useRef<string | null>(null);
+  const frameSeq = useRef(0);                              // newest frame wins
+  const wheel = useRef<{ dx: number; dy: number; x: number; y: number; raf: number } | null>(null);
   const box = useRef<HTMLElement | null>(null);
 
   const send = useCallback((msg: Record<string, unknown>) => {
@@ -62,7 +62,6 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
 
   useEffect(() => () => {           // leaving the page closes the browser (its session is saved)
     ws.current?.close(1000);
-    if (frameUrl.current) URL.revokeObjectURL(frameUrl.current);
   }, []);
 
   async function open(startUrl?: string, linkItemId?: string) {
@@ -78,8 +77,11 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
     }
     const touch = isTouch();
     const avail = (box.current?.clientWidth ?? window.innerWidth) - 32;
-    const width = touch ? Math.round(Math.min(480, Math.max(320, avail))) : 1280;
-    const height = touch ? Math.round(Math.min(1000, Math.max(480, window.innerHeight - 200))) : 800;
+    // Computer: as large as the window, shown at real size (1 page pixel = 1 screen pixel).
+    const width = touch ? Math.round(Math.min(480, Math.max(320, avail)))
+      : Math.round(Math.min(1920, Math.max(800, window.innerWidth - 48)));
+    const height = touch ? Math.round(Math.min(1000, Math.max(480, window.innerHeight - 200)))
+      : Math.round(Math.min(1200, Math.max(500, window.innerHeight - 170)));
     const sock = new WebSocket(browserSocketUrl(i));
     sock.binaryType = "blob";
     ws.current = sock;
@@ -89,10 +91,19 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
     }));
     sock.onmessage = (ev) => {
       if (ev.data instanceof Blob) {
-        const next = URL.createObjectURL(ev.data);
-        if (frameUrl.current) URL.revokeObjectURL(frameUrl.current);
-        frameUrl.current = next;
-        setFrame(next);
+        // Decoded off the main thread and drawn straight on the canvas: no React render per frame.
+        const seq = ++frameSeq.current;
+        void createImageBitmap(ev.data).then((bmp) => {
+          const c = screen.current;
+          if (c && seq === frameSeq.current) {
+            if (c.width !== bmp.width || c.height !== bmp.height) {
+              c.width = bmp.width;
+              c.height = bmp.height;
+            }
+            c.getContext("2d")?.drawImage(bmp, 0, 0);
+          }
+          bmp.close();
+        }).catch(() => undefined);
         return;
       }
       const m = JSON.parse(ev.data as string);
@@ -142,7 +153,7 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
       setPhase("idle");
       setCapturing(false);
       setRemote(null);
-      setFrame(null);
+      frameSeq.current += 1;
       setLink(null);
       setThread(null);
       if (ev.code === 4401) say("err", "browser.closed.session_revoked");
@@ -179,11 +190,28 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
     const r = screen.current!.getBoundingClientRect();
     return { x: ((e.clientX - r.left) * remote!.width) / r.width, y: ((e.clientY - r.top) * remote!.height) / r.height };
   }
-  function onPointerDown(e: PointerEvent<HTMLImageElement>) {
+  // Scrolls are added up and sent once per displayed frame, not once per input event.
+  function scrollBy(dx: number, dy: number, at: { x: number; y: number }) {
+    const w = wheel.current;
+    if (w) {
+      w.dx += dx;
+      w.dy += dy;
+      w.x = at.x;
+      w.y = at.y;
+      return;
+    }
+    const next = { dx, dy, ...at, raf: 0 };
+    next.raf = requestAnimationFrame(() => {
+      wheel.current = null;
+      send({ type: "scroll", dx: next.dx, dy: next.dy, x: next.x, y: next.y });
+    });
+    wheel.current = next;
+  }
+  function onPointerDown(e: PointerEvent<HTMLCanvasElement>) {
     drag.current = { x: e.clientX, y: e.clientY, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
-  function onPointerMove(e: PointerEvent<HTMLImageElement>) {
+  function onPointerMove(e: PointerEvent<HTMLCanvasElement>) {
     const d = drag.current;
     if (!d || !remote) return;
     const dy = e.clientY - d.y, dx = e.clientX - d.x;
@@ -192,11 +220,11 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
     if (e.pointerType === "mouse") return;    // mouse drags do nothing; use the wheel
     const r = screen.current!.getBoundingClientRect();
     const scale = remote.height / r.height;
-    send({ type: "scroll", dx: -dx * scale, dy: -dy * scale, ...point(e) });
+    scrollBy(-dx * scale, -dy * scale, point(e));
     d.x = e.clientX;
     d.y = e.clientY;
   }
-  function onPointerUp(e: PointerEvent<HTMLImageElement>) {
+  function onPointerUp(e: PointerEvent<HTMLCanvasElement>) {
     const d = drag.current;
     drag.current = null;
     if (!d || d.moved || !remote) return;
@@ -208,7 +236,8 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
     if (!el || phase !== "live" || !remote) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      send({ type: "scroll", dx: e.deltaX, dy: e.deltaY, ...point(e) });
+      const line = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? remote.height : 1;
+      scrollBy(e.deltaX * line, e.deltaY * line, point(e));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -305,10 +334,12 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
           <Button type="submit" variant="ghost" className="py-1.5">{t("browser.go")}</Button>
         </form>
 
-        <div className="relative mx-auto overflow-hidden rounded border border-line bg-paper-sunk"
-             style={remote ? { maxWidth: remote.mobile ? remote.width : "100%", aspectRatio: `${remote.width} / ${remote.height}` } : undefined}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img ref={screen} src={frame ?? undefined} alt={url} draggable={false}
+        {/* Computer: wider than the page column, centred on the window, at real size. */}
+        <div className={`relative overflow-hidden rounded border border-line bg-paper-sunk ${remote?.mobile ? "mx-auto" : "start-1/2 ltr:-translate-x-1/2 rtl:translate-x-1/2"}`}
+             style={remote ? { width: remote.mobile ? "100%" : `min(${remote.width}px, calc(100vw - 32px))`,
+                               maxWidth: remote.mobile ? remote.width : undefined,
+                               aspectRatio: `${remote.width} / ${remote.height}` } : undefined}>
+          <canvas ref={screen} role="img" aria-label={url}
                className="block h-full w-full touch-none select-none"
                onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
                onContextMenu={(e) => e.preventDefault()} />

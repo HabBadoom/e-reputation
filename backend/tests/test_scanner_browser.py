@@ -232,3 +232,22 @@ def test_thread_capture_stops_at_the_limit_or_on_request(client, browser, site, 
         ws.send_json({"type": "stop_thread"})
         done = wait_for(ws, "thread_done", limit=8000)
         assert done["reason"] == "stopped" and done["added"] <= 2
+
+
+def test_scroll_bursts_are_merged():
+    import asyncio
+
+    from app.scanner.browser.server import merge_scrolls
+
+    q: asyncio.Queue = asyncio.Queue()
+    for m in ({"type": "scroll", "dx": 0, "dy": 30, "x": 5, "y": 6},
+              {"type": "scroll", "dx": "x", "dy": 40, "x": 7, "y": 8},
+              {"type": "click", "x": 1, "y": 2},
+              {"type": "scroll", "dx": 0, "dy": 99}):
+        q.put_nowait(m)
+    merged, nxt = merge_scrolls({"type": "scroll", "dx": 1, "dy": 10}, q)
+    assert merged == {"type": "scroll", "dx": 1.0, "dy": 80.0, "x": 7, "y": 8}
+    assert nxt == {"type": "click", "x": 1, "y": 2}
+    assert q.qsize() == 1                       # the scroll after the click waits its turn
+    merged, nxt = merge_scrolls(q.get_nowait(), q)
+    assert merged["dy"] == 99.0 and nxt is None
