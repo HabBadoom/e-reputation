@@ -122,6 +122,8 @@ def test_marketing_report_without_ai(setup):
     assert d["comparison_available"] is False                    # history shorter than N-1
     assert kpis["mentions"]["change"] is None
     assert {e["entity"] for e in d["visuals"]["sov"]} == {"Djezzy", "Mobilis"}
+    assert sum(e["pct"] for e in d["visuals"]["sov"]) == 100.0      # percentages, not x100
+    assert kpis["share_of_voice"]["value"] == round(100 * 22 / 23, 1)
 
 
 def test_insufficient_sample_no_score_no_ai(make_user, monkeypatch):

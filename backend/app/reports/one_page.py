@@ -340,12 +340,12 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         _kpi("mentions", kp["volume"], comparable, {}, "F1"),
         _kpi("nss", kp["nss"], comparable,
              {"sentiments": ["positive", "neutral", "negative", "mixed"]}, "F2"),
-        {"id": "F3", "label": "share_of_voice", "value": round(100 * sov, 1)
-         if sov is not None else None, "available": sov is not None,
+        {"id": "F3", "label": "share_of_voice", "value": sov,        # already a percentage
+         "available": sov is not None,
          "reason": None if sov is not None else "no_competitor", "sample": None,
-         "coverage": None, "previous": round(100 * sov_prev, 1) if sov_prev is not None
-         else None, "change": ((sov - sov_prev) / sov_prev) if sov is not None and sov_prev
-         else None, "drill": {"entity_types": ["brand", "competitor"]}},
+         "coverage": None, "previous": sov_prev,
+         "change": ((sov - sov_prev) / sov_prev) if sov is not None and sov_prev else None,
+         "drill": {"entity_types": ["brand", "competitor"]}},
         _kpi("engagement", kp["engagement"], comparable, {}, "F4"),
         _kpi("reach", kp["reach"], comparable, {}, "F5"),
     ]
@@ -358,7 +358,7 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         "sentiment": sentiment,
         "channels": [{"key": k, "v": v} for k, v in channels],
         "sov": [{"entity": e.entity, "is_brand": e.is_brand, "v": e.volume,
-                 "pct": round(100 * e.sov_volume, 1)} for e in comp.entities[:6]]
+                 "pct": e.sov_volume} for e in comp.entities[:6]]
         if rivals else [],
     }
     total = x.kpis["volume"].value or 0

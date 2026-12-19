@@ -255,9 +255,9 @@ export default function ReportsPage() {
         <h1 className="text-2xl font-semibold">{t("rep.title")}</h1>
         <p className="mt-1 text-sm text-ink-soft">{t("rep.subtitle")}</p>
       </div>
-      {canCreate && <InsightReports />}
       {canCreate && <AnalyticsReport />}
       {canCreate && <NewReport />}
+      {canCreate && <InsightReports />}
       <ErrorBanner error={q.error ?? del.error} />
       {q.isLoading ? <Spinner /> : q.data?.items.length === 0 ? (
         <p className="rounded border border-dashed border-line p-6 text-center text-sm text-ink-mute">{t("rep.none")}</p>
