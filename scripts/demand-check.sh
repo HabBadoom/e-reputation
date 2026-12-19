@@ -34,10 +34,10 @@ for line in os.environ["IDS"].splitlines():
         n = af.count(db, f)
         print(f"{name}: {n} mentions sur 90 jours, demande {counts} — calcul {ms:.0f} ms")
         sql, params = af.where(f)
-        for r in db.execute(text(f"SELECT m.original_text AS t, m.author_external_id AS a, "
-                                 f"{af.DEMAND} AS k {sql} AND cardinality({af.DEMAND}) > 0 "
-                                 f"AND {af.CONTENT} = 'comment'"), params):
-            found.append((name, list(r.k), fit(mask(r.t or "", (r.a or "",)), 220)))
+        for body, author, keys in db.execute(text(
+                f"SELECT m.original_text, m.author_external_id, {af.DEMAND} {sql} "
+                f"AND cardinality({af.DEMAND}) > 0 AND {af.CONTENT} = 'comment'"), params):
+            found.append((name, list(keys), fit(mask(body or "", (author or "",)), 220)))
 random.seed(7)
 pick = random.sample(found, min(100, len(found)))
 print(f"\n== {len(pick)} commentaires détectés (sur {len(found)}), tirés au hasard")
