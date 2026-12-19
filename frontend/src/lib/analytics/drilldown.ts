@@ -30,6 +30,7 @@ export interface Drilldown {
    *  mentions behind a net sentiment, the frictions of the one-page Sales report. */
   sentiments?: string[];
   intents?: string[];
+  demands?: string[];
 }
 
 export type DrillKey = keyof Drilldown;
@@ -46,6 +47,7 @@ export function drillQuery(d: Drilldown): URLSearchParams {
   for (const e of d.entity_types ?? []) p.append("entity_type", e);
   for (const v of d.sentiments ?? []) p.append("d_sentiment", v);
   for (const v of d.intents ?? []) p.append("d_intent", v);
+  for (const v of d.demands ?? []) p.append("d_demand", v);
   return p;
 }
 

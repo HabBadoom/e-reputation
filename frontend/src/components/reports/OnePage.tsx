@@ -16,6 +16,8 @@ import { hasMessage, type MessageKey } from "@/lib/i18n";
 
 type Tone = "risk" | "opportunity" | "watch";
 interface Item { title?: string; text?: string; so_what?: string; tone?: Tone; facts: string[]; mentions: string[] }
+interface Objection { title: string; text: string; quote: string; facts: string[]; mentions: string[] }
+interface PanelRow { key: string; label: string; v: number; w: number; strong?: boolean; note?: number | null; drill: Drilldown | null }
 interface Rec { action: string; why: string; area: string; priority: "high" | "medium"; horizon: "now" | "month" | "quarter"; facts: string[]; mentions: string[] }
 interface KpiData {
   id: string; label: string; value: number | null; available: boolean; reason: string | null;
@@ -28,9 +30,12 @@ export interface OnePageData {
   comparison_available: boolean; kpis: KpiData[]; analysed: number; min_sample: number;
   total: number; insufficient: boolean; mode: "ai" | "signals"; generated_at: string;
   visuals: {
-    timeline: { t: string; v: number }[]; granularity: "hour" | "day";
-    sentiment: Record<string, number>; channels: { key: string; v: number }[];
-    sov: { entity: string; is_brand: boolean; v: number; pct: number }[];
+    // Marketing
+    timeline?: { t: string; v: number }[]; granularity?: "hour" | "day";
+    sentiment?: Record<string, number>; channels?: { key: string; v: number }[];
+    sov?: { entity: string; is_brand: boolean; v: number; pct: number }[];
+    // Sales
+    panels?: { key: "demand" | "products" | "wilayas" | "rivals"; rows: PanelRow[]; label_prefix?: string }[];
   };
   signals: { kind: string; tone: "risk" | "opportunity" | "info"; impact: number; mentions: number;
              params: Record<string, string | number>; drill: Drilldown | null }[];
@@ -38,7 +43,7 @@ export interface OnePageData {
   crises: { kind: string; subject: string | null; severity: string; negative: number }[];
   ai: null | {
     verdict: string | null; summary: string[]; insights: Item[]; weak_signals: Item[];
-    opportunities: Item[]; risks: Item[]; recommendations: Rec[];
+    opportunities: Item[]; risks: Item[]; recommendations: Rec[]; objections?: Objection[];
   };
   verbatims: Record<string, { text: string; platform: string | null }>;
 }
@@ -54,10 +59,10 @@ const SENT_COLOR: Record<string, string> = {
   positive: "bg-signal-pos", neutral: "bg-ink-mute", negative: "bg-signal-neg", mixed: "bg-signal-warn",
 };
 // Lists trimmed, one item at a time and in this order, while the printed page overflows.
-const TRIM: ("weak_signals" | "opportunities" | "risks" | "insights" | "recommendations" | "summary")[] =
-  ["weak_signals", "opportunities", "risks", "insights", "recommendations", "weak_signals", "insights",
-   "opportunities", "risks", "summary", "insights", "recommendations"];
-const MIN_LEFT: Record<string, number> = { recommendations: 3, insights: 2, summary: 1 };
+const TRIM: ("weak_signals" | "opportunities" | "risks" | "insights" | "recommendations" | "summary" | "objections")[] =
+  ["weak_signals", "opportunities", "risks", "objections", "insights", "recommendations", "weak_signals", "insights",
+   "opportunities", "risks", "objections", "summary", "insights", "recommendations"];
+const MIN_LEFT: Record<string, number> = { recommendations: 3, insights: 2, summary: 1, objections: 1 };
 
 export function OnePage({ data, print = false, onDrill, onReady }: {
   data: OnePageData; print?: boolean;
@@ -92,12 +97,12 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
 
   const timeline = useMemo<EChartsCoreOption>(() => ({
     grid: { left: 36, right: 8, top: 8, bottom: 22 },
-    xAxis: { type: "category", data: data.visuals.timeline.map((b) => b.t.slice(5, 10)),
+    xAxis: { type: "category", data: (data.visuals.timeline ?? []).map((b) => b.t.slice(5, 10)),
              axisLabel: { fontSize: 12, color: COLORS.soft } },
     yAxis: { type: "value", minInterval: 1, axisLabel: { fontSize: 12, color: COLORS.soft } },
     tooltip: { trigger: "axis" },
     animation: !print,
-    series: [{ type: "line", data: data.visuals.timeline.map((b) => b.v), smooth: true, symbol: "none",
+    series: [{ type: "line", data: (data.visuals.timeline ?? []).map((b) => b.v), smooth: true, symbol: "none",
                lineStyle: { width: 2, color: COLORS.brand }, areaStyle: { color: "rgba(13,107,92,0.10)" } }],
   }), [data.visuals.timeline, print]);
 
@@ -105,14 +110,15 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     d && onDrill && !print ? () => onDrill(d, title) : undefined;
   const kpiValue = (k: KpiData) => {
     if (!k.available || k.value === null) return "—";
-    if (k.label === "nss") return `${k.value > 0 ? "+" : ""}${n(k.value)}`;
+    if (k.label === "nss" || k.label === "products_nss") return `${k.value > 0 ? "+" : ""}${n(k.value)}`;
     if (k.label === "share_of_voice") return `${n(k.value)} %`;
     return fmtNumber(k.value, locale, true);
   };
   const quote = (ids: string[]) => ids.map((i) => data.verbatims[i]).find((v) => v && v.text);
-  const s = data.visuals.sentiment;
+  const s = data.visuals.sentiment ?? {};
   const sTotal = SENTIMENTS.reduce((a, k) => a + (s[k] ?? 0), 0);
-  const maxCh = Math.max(1, ...data.visuals.channels.map((c) => c.v));
+  const channels = data.visuals.channels ?? [];
+  const maxCh = Math.max(1, ...channels.map((c) => c.v));
   const period = `${data.period.start} → ${data.period.end}`;
 
   return (
@@ -168,9 +174,24 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
         })}
       </section>
 
+      {data.visuals.panels ? (
+        <section className="grid gap-3 md:grid-cols-2">
+          {data.visuals.panels.map((pn) => (
+            <Panel key={pn.key} title={t(`op.v.${pn.key}` as MessageKey)}>
+              <Bars rows={pn.rows.map((r) => {
+                const name = pn.label_prefix && hasMessage(`${pn.label_prefix}${r.key}`)
+                  ? t(`${pn.label_prefix}${r.key}` as MessageKey) : r.label;
+                return { key: r.key, label: name, v: r.v, w: r.w, strong: r.strong,
+                         extra: r.note !== undefined && r.note !== null ? `${t("op.nssShort")} ${r.note > 0 ? "+" : ""}${n(r.note)}` : undefined,
+                         onClick: drill(r.drill, name) };
+              })} fmt={(v) => n(v)} empty={t(pn.key === "rivals" ? "op.noCompetitor" : "op.none")} />
+            </Panel>
+          ))}
+        </section>
+      ) : (
       <section className="grid gap-3 md:grid-cols-2">
         <Panel title={t("op.v.timeline")}>
-          {data.visuals.timeline.length > 1
+          {(data.visuals.timeline?.length ?? 0) > 1
             ? <EChart option={timeline} height={print ? 150 : 170} label={t("op.v.timeline")} />
             : <p className="text-sm text-ink-mute">{t("op.none")}</p>}
         </Panel>
@@ -194,16 +215,17 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
           ) : <p className="text-sm text-ink-mute">{t("op.none")}</p>}
         </Panel>
         <Panel title={t("op.v.channels")}>
-          <Bars rows={data.visuals.channels.map((c) => ({ key: c.key, label: label("channel", c.key), v: c.v, w: c.v / maxCh,
+          <Bars rows={channels.map((c) => ({ key: c.key, label: label("channel", c.key), v: c.v, w: c.v / maxCh,
                                                         onClick: drill({ channel: c.key }, label("channel", c.key)) }))}
                 fmt={(v) => n(v)} empty={t("op.none")} />
         </Panel>
         <Panel title={t("op.v.sov")}>
-          <Bars rows={data.visuals.sov.map((e) => ({ key: e.entity, label: e.entity, v: e.pct, w: e.pct / 100, strong: e.is_brand,
+          <Bars rows={(data.visuals.sov ?? []).map((e) => ({ key: e.entity, label: e.entity, v: e.pct, w: e.pct / 100, strong: e.is_brand,
                                                    onClick: drill({ entity: e.entity, entity_types: ["brand", "competitor"] }, e.entity) }))}
                 fmt={(v) => `${n(v)} %`} empty={t("op.noCompetitor")} />
         </Panel>
       </section>
+      )}
 
       {ai ? (
         <>
@@ -230,6 +252,22 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
               <Panel title={t(tp("opportunities"))}><Short items={ai.opportunities} tone="opportunity" /></Panel>
               <Panel title={t(tp("risks"))}><Short items={ai.risks} tone="risk" /></Panel>
             </section>
+          )}
+          {(ai.objections?.length ?? 0) > 0 && (
+            <Panel title={t("op.objections")}>
+              <ul className="space-y-2">
+                {ai.objections!.map((o, k) => {
+                  const q = data.verbatims[o.quote];
+                  return (
+                    <li key={k}>
+                      <p className="font-semibold">{o.title}</p>
+                      <p className="text-ink-soft">{o.text}</p>
+                      {q?.text && <p className="italic text-ink-soft" dir="auto">« {q.text} »</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
           )}
           {ai.weak_signals.length > 0 && (
             <Panel title={t("op.weak")}><Short items={ai.weak_signals} tone="watch" /></Panel>
@@ -308,7 +346,7 @@ function Short({ items, tone }: { items: Item[]; tone: Tone }) {
 }
 
 function Bars({ rows, fmt, empty }: {
-  rows: { key: string; label: string; v: number; w: number; strong?: boolean; onClick?: () => void }[];
+  rows: { key: string; label: string; v: number; w: number; strong?: boolean; extra?: string; onClick?: () => void }[];
   fmt: (v: number) => string; empty: string;
 }) {
   if (!rows.length) return <p className="text-sm text-ink-mute">{empty}</p>;
@@ -322,6 +360,7 @@ function Bars({ rows, fmt, empty }: {
               <span className={`block h-full ${r.strong ? "bg-brand" : "bg-ink-mute"}`} style={{ width: `${Math.max(2, 100 * r.w)}%` }} />
             </span>
             <span className="w-16 shrink-0 text-end text-sm tabular-nums">{fmt(r.v)}</span>
+            {r.extra && <span className="w-20 shrink-0 text-end text-sm tabular-nums text-ink-soft">{r.extra}</span>}
           </>
         );
         return (

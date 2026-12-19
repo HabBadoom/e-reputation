@@ -59,7 +59,7 @@ function InsightReports() {
     end: custom ? to || null : null, brand: brand || null, sectors, zones,
   });
   const create = useMutation({
-    mutationFn: (template: "marketing") => api.post<Report>("/reports", {
+    mutationFn: (template: "marketing" | "sales") => api.post<Report>("/reports", {
       kind: "analytics", format: "pdf", locale: lang, query, template,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["reports"] }),
@@ -104,6 +104,7 @@ function InsightReports() {
         <ErrorBanner error={create.error} />
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={() => create.mutate("marketing")} disabled={!ok || create.isPending}>{t("op.generateMarketing")}</Button>
+          <Button onClick={() => create.mutate("sales")} disabled={!ok || create.isPending}>{t("op.generateSales")}</Button>
           {create.isSuccess && <span className="text-sm text-signal-pos">{t("rep.analytics.queued")}</span>}
         </div>
       </div>

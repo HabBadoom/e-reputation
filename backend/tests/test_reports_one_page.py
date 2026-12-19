@@ -1,4 +1,4 @@
-"""One-page insight reports (template "marketing", app/reports/one_page.py)."""
+"""One-page insight reports (templates "marketing" and "sales", app/reports/one_page.py)."""
 
 import hashlib
 import uuid
@@ -18,7 +18,7 @@ NOW = datetime.now(UTC).replace(microsecond=0)
 
 
 def _add(db, tenant, brand, text, *, days, sentiment, geo="dz", topics=("prix",),
-         entity="Djezzy", etype="brand"):
+         entity="Djezzy", etype="brand", intents=()):
     url = f"https://x.dz/{uuid.uuid4().hex[:12]}"
     m = Mention(id=uuid.uuid4(), tenant_id=tenant, brand_id=brand, entity_type=etype,
                 entity_name=entity, url=url, canonical_url=url, domain="facebook.com",
@@ -34,7 +34,7 @@ def _add(db, tenant, brand, text, *, days, sentiment, geo="dz", topics=("prix",)
     db.flush()
     db.add(MentionAnalysis(mention_id=m.id, tenant_id=tenant, status="done", sentiment=sentiment,
                            language="fr", about_target="yes", emotions=[], topics=list(topics),
-                           intents=[], sarcasm="no", agreement=1.0, analysed_at=NOW))
+                           intents=list(intents), sarcasm="no", agreement=1.0, analysed_at=NOW))
 
 
 @pytest.fixture
@@ -208,3 +208,104 @@ def test_fit_cuts_at_a_sentence_or_between_words():
     assert one_page.fit("Un texte sans point qui dépasse la limite", 18) == "Un texte sans…"
     assert one_page.numbers_ok("La 5G progresse", {"5"})
     assert not one_page.numbers_ok("Hausse de 40 %", {"5"})
+
+
+# --- Sales ----------------------------------------------------------------------------------
+
+@pytest.fixture
+def sales(setup):
+    api = setup
+    tenant, brand = uuid.UUID(api.tenant_id), uuid.UUID(api.brand_id)
+    with session_scope() as db:
+        set_context(db, tenant_id=tenant, user_id=None)
+        for i in range(4):
+            _add(db, tenant, brand, "Djezzy c'est combien la puce ?", days=2 + i,
+                 sentiment="neutral", intents=("purchase_intent",))
+        _add(db, tenant, brand, "Djezzy nadra matel9ahach f Oran", days=3, sentiment="negative",
+             intents=("complaint",))
+        _add(db, tenant, brand, "Mobilis service client nul", days=5, sentiment="negative",
+             entity="Mobilis", etype="competitor", intents=("support_dissatisfaction",))
+    return api
+
+
+def test_sales_validation(sales):
+    assert _post(sales, template="sales").status_code == 202
+    assert _post(sales, template="finance").status_code == 422
+
+
+def test_sales_report_kpis_match_their_drilldowns(sales):
+    api = sales
+    rep = _post(api, template="sales").json()
+    drain()
+    done = api.get(f"/api/v1/reports/{rep['id']}").json()
+    assert done["status"] == "ready", done
+    assert done["filename"].startswith("djezzy-one-page-sales-")
+    d = api.get(f"/api/v1/reports/{rep['id']}/one-page").json()
+    assert d["template"] == "sales" and d["mode"] == "signals"
+    kpis = {k["label"]: k for k in d["kpis"]}
+    assert list(kpis) == ["demand_signals", "purchase_intents", "frictions", "products_nss",
+                          "share_of_voice"]
+    q = [("brand_id", api.brand_id),
+         ("start", f"{d['period']['start']}T00:00:00"),
+         ("end", f"{(date.fromisoformat(d['period']['end']) + timedelta(days=1))}T00:00:00"),
+         ("zone", "dz")]
+
+    def drilled(params):
+        return api.get("/api/v1/analytics/drilldown", params=q + params).json()["total"]
+
+    assert kpis["purchase_intents"]["value"] == 4 == drilled([("d_intent", "purchase_intent")])
+    assert kpis["frictions"]["value"] == 1 == drilled(
+        [("d_intent", i) for i in kpis["frictions"]["drill"]["intents"]])
+    # Comments: the 4 purchase intents, plus "matel9ahach" (availability).
+    assert kpis["demand_signals"]["value"] == 5 == drilled(
+        [("d_demand", k) for k in kpis["demand_signals"]["drill"]["demands"]])
+    assert kpis["products_nss"]["available"] is False
+    assert kpis["products_nss"]["reason"] == "no_product"
+    panels = {p["key"]: p["rows"] for p in d["visuals"]["panels"]}
+    assert set(panels) == {"demand", "products", "wilayas", "rivals"}
+    demand = {r["key"]: r["v"] for r in panels["demand"]}
+    assert demand["purchase"] == 4 and demand["availability"] == 1
+    assert {r["key"] for r in panels["rivals"]} == {"Djezzy", "Mobilis"}
+
+
+class FakeSalesLLM:
+    calls = 0
+
+    def complete_json(self, **kw):
+        FakeSalesLLM.calls += 1
+        assert kw["schema_name"] == "onepage_sales"
+        assert "LECTEUR : directeur commercial" in kw["system"]
+        ok = {"title": "Demande de puces", "text": "Des clients demandent le prix.",
+              "facts": ["F2"], "mentions": [0]}
+        return LLMResult({
+            "verdict": "La demande s'exprime surtout sur le prix.",
+            "summary": ["Le prix revient.", "La disponibilité inquiète.", "Le réseau déçoit."],
+            "insights": [{**ok, "so_what": "Afficher les prix.", "tone": "opportunity"}],
+            "weak_signals": [], "opportunities": [], "risks": [],
+            "objections": [
+                {"title": "Rupture signalée", "text": "Des clients ne trouvent pas la puce.",
+                 "quote_id": 1, "facts": ["F1"], "mentions": []},
+                {"title": "Sans verbatim", "text": "x", "quote_id": 999,
+                 "facts": [], "mentions": []},                       # unknown quote
+            ],
+            "recommendations": [{"action": "Afficher les prix en point de vente.",
+                                 "why": "La question revient.", "area": "price",
+                                 "priority": "high", "horizon": "now", "facts": ["F2"],
+                                 "mentions": []}],
+        }, "fake", 10, 10)
+
+
+def test_sales_report_with_ai_objections_checked(sales, monkeypatch):
+    api = sales
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("sk-test"))
+    monkeypatch.setattr(get_settings(), "nlp_models", ["test-model"])
+    monkeypatch.setattr("app.nlp.llm.get_provider", lambda: FakeSalesLLM())
+    FakeSalesLLM.calls = 0
+    rep = _post(api, template="sales", locale="fr").json()
+    drain()
+    d = api.get(f"/api/v1/reports/{rep['id']}/one-page").json()
+    assert d["mode"] == "ai", d
+    obj = d["ai"]["objections"]
+    assert [o["title"] for o in obj] == ["Rupture signalée"]
+    assert uuid.UUID(obj[0]["quote"]) and obj[0]["quote"] in d["verbatims"]
+    assert d["ai"]["recommendations"][0]["area"] == "price"

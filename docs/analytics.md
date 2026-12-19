@@ -286,7 +286,7 @@ data), +50 % and +3, or under fire (≥ 5 negative, ≥ 50 %). Crisis "sustained
 Subjects whose mentions overlap by 60 % or more with one already listed are dropped (product,
 then topic, then word wins).
 
-## One-page reports (0.30.0: Marketing)
+## One-page reports (0.30.0: Marketing, 0.31.0: Sales)
 Reports → "Rapports d'insights": `POST /reports {"kind": "analytics", "format": "pdf",
 "template": "marketing", "query": "period=30d|90d|custom&start&end&brand=…&zone…"}`. Brand
 required; 24 h / 7 days, sections or more than 366 days → 422. The period is frozen at the
@@ -314,6 +314,21 @@ page `onepage`), exactly one page: while it overflows, the last items of the lis
 (weak signals, opportunities, risks, insights, then recommendations down to 3). In the app,
 `/reports/{id}` shows the same page; every KPI and bar opens its mentions (same days and
 filters).
+
+**Sales** (`"template": "sales"`, prompt `onepage-sales-v1`, common base + Sales block):
+F1 demand signals (`af.count` with `Drilldown(demands=KEYS)`), F2 purchase intents
+(`intent=purchase_intent`), F3 frictions (`complaint`, `support_dissatisfaction`,
+`boycott_intent`, drill `d_intent` several times), F4 products' net sentiment (entity type
+`product`; "aucun produit suivi" when none), F5 share of voice; changes under the same history
+rule. Panels (`visuals.panels`): demand by type, products mentioned, top 5 wilayas cited
+(`explore.geography`: the place written about, not the author's), brand vs competitors with
+their net sentiment. Facts add each panel's values and the competitors' frictions. The AI
+sample is taken first among mentions with a sales intent (purchase, question, comparison,
+frictions; brand and competitors), the plain sample if fewer than 5. Extra list `objections`
+(≤ 3): each must cite a sample mention (`quote_id`) whose anonymised text is shown, else it is
+dropped. Recommendation areas: network, price, pitch, service, product. Footer: demand
+expressed online, unrelated to actual sales. Figures in fact labels (e.g. a product "5L") are
+allowed numbers.
 
 ## Dimension `demand` (0.30.2, one-page Sales)
 `app/analytics/demand.py`, read like `WORDS` (no column): `purchase` (intent purchase_intent)

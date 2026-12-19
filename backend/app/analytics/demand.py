@@ -24,6 +24,7 @@ LEXICON: dict[str, list[str]] = {
         "متوفر", "متوفرة", "غير متوفر", "نفاد", "ندرة", "انقطاع",
         "ماكانش", "ماكاش", "ما لقيتش", "مالقيتهاش", "مقطوعة",
         "makanch", "makach", "ma l9itch", "mal9itech",
+        "متلقاها", "ما تلقاهاش", "matel9ahach",                 # added 2026-12-19
     ],
     "point_of_sale": [
         "où trouver", "où acheter", "où se procurer", "point de vente", "magasin", "supérette",

@@ -46,7 +46,7 @@ class ReportIn(BaseModel):
     sections: list[Section] | None = None
     query: str = Field(default="", max_length=2000)
     # One-page insight report instead of the Analytics tabs (app/reports/one_page.py).
-    template: Literal["marketing"] | None = None
+    template: Literal["marketing", "sales"] | None = None
 
     @model_validator(mode="after")
     def _period(self) -> "ReportIn":

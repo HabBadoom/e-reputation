@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0 — One-Page Sales report (2026-12-19)
+
+### Added
+- Reports → insight reports: **One-Page Sales**, for sales directors, on the same periods, brand, sectors, zone and language as the Marketing page. KPIs: demand signals, purchase intents, frictions (complaints, service dissatisfaction, boycott calls), products' net sentiment, share of voice; each opens its mentions. Panels: demand by type, products mentioned, top 5 wilayas cited, brand vs competitors (with net sentiment). AI sections: "Conquête" (where to win customers, including dissatisfaction with competitors), "Risques de perte", up to three objections each with an anonymised customer quote, and recommendations by area (network, price, pitch, service, product). The AI reads the mentions that speak of buying first (purchase, question, comparison, frictions; brand and competitors). Footer: demand expressed online, unrelated to actual sales. No migration.
+- Demand lexicon (availability): « متلقاها », « ما تلقاهاش », « matel9ahach ».
+
 ## 0.30.3 — Sectors in Reports (2026-12-19)
 
 ### Added

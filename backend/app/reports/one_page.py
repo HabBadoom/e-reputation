@@ -27,8 +27,11 @@ from app.modules.analytics import insights as ins
 from app.modules.analytics import watch
 from app.modules.analytics.share import _Ctx
 
-TEMPLATES = ("marketing",)
-PROMPTS = {"marketing": "onepage-marketing-v1"}
+TEMPLATES = ("marketing", "sales")
+LISTS = ("insights", "weak_signals", "opportunities", "risks", "recommendations", "objections")
+PROMPTS = {"marketing": "onepage-marketing-v1", "sales": "onepage-sales-v1"}
+FRICTIONS = ("complaint", "support_dissatisfaction", "boycott_intent")
+SALES_INTENTS = ("purchase_intent", "question", "comparison", *FRICTIONS)
 PERIODS = {"30d": 30, "90d": 90}
 MAX_DAYS = 366
 LANGS = {"fr": "French", "en": "English", "ar": "Modern Standard Arabic"}
@@ -37,7 +40,9 @@ LIMITS = {"verdict": 140, "summary": 130, "title": 70, "text": 200, "so_what": 1
           "ws_title": 60, "ws_text": 130, "or_title": 60, "or_text": 120, "action": 110,
           "why": 110, "area": 40}
 SIZES = {"marketing": {"insights": 5, "weak_signals": 3, "opportunities": 3, "risks": 3,
-                       "recommendations": 5}}
+                       "recommendations": 5, "objections": 0},
+         "sales": {"insights": 4, "weak_signals": 2, "opportunities": 3, "risks": 3,
+                   "recommendations": 5, "objections": 3}}
 
 
 # --- period -----------------------------------------------------------------------------------
@@ -124,7 +129,7 @@ def allowed_numbers(facts: list[dict], names: list[str], first: date, last: date
         c = f.get("change")
         if isinstance(c, int | float):
             out |= {_num(str(abs(round(c * 100)))), _num(f"{abs(c * 100):.1f}")}
-    for n in names:
+    for n in [*names, *(str(f.get("label", "")) for f in facts)]:   # "4G", "Elio 5L"…
         out |= {_num(x) for x in _NUMBER.findall(n)}
     for d in (first, last):
         out |= {str(d.year), str(d.day), f"{d.day:02d}"}
@@ -241,6 +246,48 @@ SCHEMA_MARKETING = {
 }
 
 
+SYSTEM_SALES = """LECTEUR : directeur commercial, responsables réseau, régions et grands comptes.
+QUESTION : où s'exprime la demande, qu'est-ce qui freine l'achat, où gagner des clients ?
+
+ANGLE
+- Demande : produits demandés, questions de prix, de disponibilité, de point de vente, de
+  livraison et de promotion.
+- Freins : objections qui reviennent (prix, rupture, qualité, service), avec les mots des
+  clients.
+- Territoires : wilayas citées dans les messages. C'est le lieu dont on parle, pas celui où
+  vit l'auteur : dis « citée », jamais « les clients de ».
+- Conquête : insatisfactions exprimées envers les concurrents, auxquelles l'offre de la
+  marque peut répondre d'après <data>.
+- Risques de perte : plaintes, appels au boycott, comparaisons défavorables.
+
+LIMITE : tu ne connais ni les ventes, ni le stock, ni les prix réels. Parle de demande
+exprimée en ligne. N'écris jamais qu'une vente est gagnée ou perdue, n'estime aucun chiffre
+d'affaires et n'affirme pas une rupture : écris que des clients la signalent.
+
+RECOMMANDATIONS : réseau et distribution, prix et promotion, argumentaire, service client,
+produit. Chacune commence par un verbe d'action et peut être lancée par une équipe
+commerciale. N'aborde pas la stratégie de communication : elle a son propre rapport.
+
+FORMAT : verdict (140 caractères), summary (3 enseignements de 130 caractères), insights
+(4 au plus : title 70, text 200, so_what 120, tone risk | opportunity | watch),
+weak_signals (2 au plus : title 60, text 130), opportunities = conquête et risks = risques de
+perte (3 au plus chacune : title 60, text 120), objections (3 au plus : title 60, text 130,
+quote_id = identifiant entier d'une mention de `sample` qui l'exprime), recommendations
+(3 à 5 : action 110, why 110, area = network | price | pitch | service | product, priority
+high | medium, horizon now | month | quarter). Chaque élément de liste, sauf summary, porte
+`facts` (identifiants « F1 »…) et `mentions` (identifiants entiers de `sample`)."""
+
+SCHEMA_SALES = {
+    **SCHEMA_MARKETING,
+    "required": [*SCHEMA_MARKETING["required"], "objections"],
+    "properties": {**SCHEMA_MARKETING["properties"],
+                   "objections": {"type": "array", "items": _obj({
+                       "title": _S, "text": _S, "quote_id": {"type": "integer"}})}},
+}
+SYSTEMS = {"marketing": SYSTEM_MARKETING, "sales": SYSTEM_SALES}
+SCHEMAS = {"marketing": SCHEMA_MARKETING, "sales": SCHEMA_SALES}
+
+
 # --- building ---------------------------------------------------------------------------------
 
 
@@ -293,7 +340,24 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
         r["priority"] = r["priority"] if r["priority"] in ("high", "medium") else "medium"
         r["horizon"] = r["horizon"] if r["horizon"] in ("now", "month", "quarter") else "month"
         recs.append(r)
+    objections = []
+    for x in (raw.get("objections") or []) if sizes["objections"] else []:
+        # An objection stands on the customer's own words: its quote is its evidence.
+        q = x.get("quote_id") if isinstance(x, dict) else None
+        if not isinstance(q, int) or not 0 <= q < n_sample:
+            continue
+        texts = {"title": fit(x.get("title"), LIMITS["ws_title"]),
+                 "text": fit(x.get("text"), LIMITS["ws_text"])}
+        if not all(texts.values()) or not all(numbers_ok(t, allowed) for t in texts.values()):
+            continue
+        ms = [m for m in dict.fromkeys([q, *(x.get("mentions") or [])])
+              if isinstance(m, int) and 0 <= m < n_sample]
+        objections.append({**texts, "quote": q, "facts": [f for f in (x.get("facts") or [])
+                                                         if f in fact_ids], "mentions": ms})
+        if len(objections) == sizes["objections"]:
+            break
     return {
+        "objections": objections,
         "verdict": verdict if verdict and numbers_ok(verdict, allowed) else None,
         "summary": summary,
         "insights": [{**i, "tone": i["tone"] if i["tone"] in ("risk", "opportunity", "watch")
@@ -308,6 +372,84 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
         "risks": items("risks", {"title": LIMITS["or_title"], "text": LIMITS["or_text"]}),
         "recommendations": recs,
     }
+
+
+def _sales(db: Session, ctx: Any, p: ex.Params, f: af.AnalyticsFilters, prev_start: datetime,
+           prev_end: datetime, comparable: bool, sov_kpi: dict, comp: Any,
+           lang: str) -> tuple[list[dict], dict, list[tuple[str, Any]]]:
+    """KPIs, panels and facts of the Sales page (signals of demand expressed online)."""
+    from app.analytics import demand
+    from app.analytics import metrics as mx
+    g = f.shifted(prev_start, prev_end)
+    m = get_settings().reputation_min_sample
+
+    def counted(fid: str, label: str, d: af.Drilldown, drill: dict) -> dict:
+        now = af.count(db, f, d)
+        prev = af.count(db, g, d) if comparable else None
+        return {"id": fid, "label": label, "value": now, "available": True, "reason": None,
+                "sample": None, "coverage": None, "previous": prev,
+                "change": ((now - prev) / prev) if prev else None, "drill": drill}
+
+    fp = af.AnalyticsFilters(**{**f.__dict__, "entity_types": ("product",)})
+    sp = af.breakdown(db, fp, "sentiment")
+    analysed = mx.analysed(sp)
+    pnss = mx.nss(sp.get("positive", 0), sp.get("negative", 0), analysed, m)
+    prev_nss = None
+    if comparable:
+        sq = af.breakdown(db, fp.shifted(prev_start, prev_end), "sentiment")
+        prev_nss = mx.nss(sq.get("positive", 0), sq.get("negative", 0), mx.analysed(sq), m)
+    kpis = [
+        counted("F1", "demand_signals", af.Drilldown(demands=demand.KEYS),
+                {"demands": list(demand.KEYS)}),
+        counted("F2", "purchase_intents", af.Drilldown(intents=("purchase_intent",)),
+                {"intent": "purchase_intent"}),
+        counted("F3", "frictions", af.Drilldown(intents=FRICTIONS),
+                {"intents": list(FRICTIONS)}),
+        {"id": "F4", "label": "products_nss", "value": pnss, "available": pnss is not None,
+         "reason": None if pnss is not None else ("sample_too_small" if analysed
+                                                  else "no_product"),
+         "sample": analysed, "coverage": None, "previous": prev_nss,
+         "change": ((pnss - prev_nss) / abs(prev_nss)) if pnss is not None and prev_nss
+         else None,
+         "drill": {"entity_types": ["product"],
+                   "sentiments": ["positive", "neutral", "negative", "mixed"]}},
+        {**sov_kpi, "id": "F5"},
+    ]
+    facts: list[tuple[str, Any]] = []
+    by_type = sorted(af.breakdown(db, f, "demand").items(), key=lambda kv: -kv[1])
+    products = sorted(af.breakdown(db, fp, "entity").items(), key=lambda kv: -kv[1])[:6]
+    geo = ex.geography(ctx=ctx, db=db, p=p).wilayas[:5]
+    rivals = af.AnalyticsFilters(**{**f.__dict__, "entity_types": ("competitor",),
+                                    "intents": FRICTIONS})
+    conquest = sorted(af.breakdown(db, rivals, "entity").items(), key=lambda kv: -kv[1])[:5]
+
+    def rows(items: list[tuple[str, int]], drill, label=None, strong=None) -> list[dict]:  # noqa: ANN001
+        top = max([v for _, v in items] + [1])
+        return [{"key": k, "label": label(k) if label else k, "v": v, "w": v / top,
+                 "strong": bool(strong and strong(k)), "drill": drill(k)} for k, v in items]
+
+    panels = [
+        {"key": "demand", "rows": rows(by_type, lambda k: {"demand": k}),
+         "label_prefix": "op.demand."},
+        {"key": "products", "rows": rows(products, lambda k: {
+            "entity": k, "entity_types": ["product"]})},
+        {"key": "wilayas", "rows": rows(
+            [(w.code, w.count) for w in geo], lambda k: {"wilaya": k},
+            label=lambda c: next((w.name_ar if lang == "ar" else w.name_fr)
+                                 for w in geo if w.code == c))},
+        {"key": "rivals", "rows": [
+            {"key": e.entity, "label": e.entity, "v": e.volume,
+             "w": e.volume / max([x.volume for x in comp.entities] + [1]),
+             "strong": e.is_brand, "note": e.matrix_nss,
+             "drill": {"entity": e.entity, "entity_types": ["brand", "competitor"]}}
+            for e in comp.entities[:6]] if len(comp.entities) > 1 else []},
+    ]
+    facts += [(f"demand:{k}", v) for k, v in by_type]
+    facts += [(f"product:{k}", v) for k, v in products]
+    facts += [(f"wilaya_cited:{w.name_fr}", w.count) for w in geo]
+    facts += [(f"competitor_mentions:{e.entity}", e.volume) for e in comp.entities[:6]]
+    facts += [(f"competitor_frictions:{k}", v) for k, v in conquest]
+    return kpis, {"panels": panels}, facts
 
 
 def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str, query: str,
@@ -361,6 +503,10 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
                  "pct": e.sov_volume} for e in comp.entities[:6]]
         if rivals else [],
     }
+    extra_facts: list[tuple[str, Any]] = []
+    if template == "sales":
+        kpis, visuals, extra_facts = _sales(db, ctx, p, f, start - span, start, comparable,
+                                            kpis[2], comp, lang)
     total = x.kpis["volume"].value or 0
     ranked = ins.rank(int(total), ins.signals(db, f, name)[1])
     themes, crises = watch.scan(db, f, ex._excluded_words(db, f), ex._merged_topics)  # noqa: SLF001
@@ -371,12 +517,17 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
     for k, v in sentiment.items():
         facts.append({"id": f"F{len(facts) + 1}", "label": f"sentiment:{k}", "value": v,
                       "previous": None, "change": None})
-    for k, v in channels:
-        facts.append({"id": f"F{len(facts) + 1}", "label": f"channel:{k}", "value": v,
+    if template == "marketing":
+        for k, v in channels:
+            facts.append({"id": f"F{len(facts) + 1}", "label": f"channel:{k}", "value": v,
+                          "previous": None, "change": None})
+        for e in visuals["sov"]:
+            facts.append({"id": f"F{len(facts) + 1}",
+                          "label": f"share_of_voice:{e['entity']}", "value": e["pct"],
+                          "previous": None, "change": None})
+    for label, v in extra_facts:
+        facts.append({"id": f"F{len(facts) + 1}", "label": label, "value": v,
                       "previous": None, "change": None})
-    for e in visuals["sov"]:
-        facts.append({"id": f"F{len(facts) + 1}", "label": f"share_of_voice:{e['entity']}",
-                      "value": e["pct"], "previous": None, "change": None})
     for c in ranked:
         facts.append({"id": f"F{len(facts) + 1}", "label": f"signal:{c['kind']}",
                       "value": c["mentions"], "previous": None, "change": None,
@@ -412,8 +563,14 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
     if data["insufficient"]:
         return data                       # no score, no AI on a handful of mentions
 
-    rows = ins.sample(db, af.AnalyticsFilters(**{**f.__dict__, "entity_types": tuple(
-        dict.fromkeys((*f.entity_types, "competitor")))}))
+    wide = af.AnalyticsFilters(**{**f.__dict__, "entity_types": tuple(
+        dict.fromkeys((*f.entity_types, "competitor")))})
+    rows: list = []
+    if template == "sales":            # the mentions that speak of buying (or not)
+        rows = ins.sample(db, af.AnalyticsFilters(**{**wide.__dict__,
+                                                     "intents": SALES_INTENTS}))
+    if len(rows) < 5:
+        rows = ins.sample(db, wide)
     if len(rows) < 5:
         return data
     payload = json.dumps({
@@ -436,8 +593,8 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
     key = ins.cache_key(prompt, payload)
     answer = ins.read_cache(db, tenant_id, key)
     if answer is None:
-        raw = ins.ask_ai(db, tenant_id, system=f"{SYSTEM_BASE}\n\n{SYSTEM_MARKETING}",
-                         payload=payload, schema=SCHEMA_MARKETING,
+        raw = ins.ask_ai(db, tenant_id, system=f"{SYSTEM_BASE}\n\n{SYSTEMS[template]}",
+                         payload=payload, schema=SCHEMAS[template],
                          schema_name=f"onepage_{template}", prompt=prompt,
                          daily_key=f"reports:onepage:{tenant_id}", per_day=20)
         if raw is None:
@@ -446,9 +603,11 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         answer = check_answer(raw, template, facts, len(rows),
                               allowed_numbers(facts, names, first, last))
         ids = [str(r["id"]) for r in rows]
-        for key_ in ("insights", "weak_signals", "opportunities", "risks", "recommendations"):
+        for key_ in LISTS:
             for it in answer[key_]:
                 it["mentions"] = [ids[m] for m in it["mentions"]]
+                if "quote" in it:
+                    it["quote"] = ids[it["quote"]]
         ins.write_cache(db, tenant_id, key, answer)
     data.update(mode="ai", ai=answer, facts=facts)
     return data
@@ -458,9 +617,9 @@ def verbatims(db: Session, data: dict) -> dict[str, dict]:
     """The cited mentions' own text, without who wrote it (never the AI's words)."""
     from app.modules.mentions.present import client_view
     ids: list[str] = []
-    for key in ("insights", "weak_signals", "opportunities", "risks", "recommendations"):
+    for key in LISTS:
         for it in ((data.get("ai") or {}).get(key) or []):
-            ids += it.get("mentions") or []
+            ids += ([it["quote"]] if it.get("quote") else []) + (it.get("mentions") or [])
     out: dict[str, dict] = {}
     want = [uuid.UUID(i) for i in dict.fromkeys(ids)][:60]
     if not want:
