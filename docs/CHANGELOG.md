@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.1 — One-page fixes (2026-12-19)
+
+### Fixed
+- One-Page Marketing: the share of voice was shown multiplied by 100 ("9870 %" instead of 98.7 %).
+
+### Changed
+- Reports: the "Insight reports (one page)" card comes after the summary report.
+
 ## 0.30.0 — One-Page Marketing report (2026-12-17)
 
 ### Added
