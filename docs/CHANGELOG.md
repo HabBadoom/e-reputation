@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.31.4 — Scanner: whole threads of several hundred comments (2026-12-20)
+
+### Changed
+- "Capturer tout le fil" goes up to 120 captures (was 20; `REPINTEL_SCANNER_THREAD_MAX_CAPTURES`, at most 300) and scrolls by 85 % of a screen (was 75 %): fewer captures for the same thread, 15 % overlap so no comment is cut. A collection holds up to 500 items (was 200).
+- Live view frames at JPEG quality 50 (was 60): lighter frames on slow links; captures stay sharp PNG.
+
+### Added
+- Scanner: `?stats=1` in the address shows frames per second and frame size over the built-in browser (to measure the link).
+
 ## 0.31.3 — Scanner: faster built-in browser, real size (2026-12-19)
 
 ### Changed

@@ -43,6 +43,10 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
   const keyboard = useRef<HTMLInputElement | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const frameSeq = useRef(0);                              // newest frame wins
+  // ?stats=1 shows frames per second and frame size (to measure the link, never by default).
+  const showStats = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("stats");
+  const counter = useRef({ n: 0, bytes: 0 });
+  const [stats, setStats] = useState<{ fps: number; kb: number } | null>(null);
   const wheel = useRef<{ dx: number; dy: number; x: number; y: number; raf: number } | null>(null);
   const box = useRef<HTMLElement | null>(null);
 
@@ -93,6 +97,8 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
       if (ev.data instanceof Blob) {
         // Decoded off the main thread and drawn straight on the canvas: no React render per frame.
         const seq = ++frameSeq.current;
+        counter.current.n += 1;
+        counter.current.bytes += ev.data.size;
         void createImageBitmap(ev.data).then((bmp) => {
           const c = screen.current;
           if (c && seq === frameSeq.current) {
@@ -264,6 +270,16 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
     send({ type: "capture" });
   }
 
+  useEffect(() => {
+    if (!showStats || phase !== "live") return;
+    const id = window.setInterval(() => {
+      const c = counter.current;
+      setStats({ fps: c.n, kb: c.n ? Math.round(c.bytes / c.n / 1024) : 0 });
+      counter.current = { n: 0, bytes: 0 };
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [showStats, phase]);
+
   if (info.data && !info.data.enabled) {
     return <p className="rounded border border-line bg-paper-sunk px-4 py-3 text-sm text-ink-soft">{t("browser.unavailable")}</p>;
   }
@@ -339,6 +355,11 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
              style={remote ? { width: remote.mobile ? "100%" : `min(${remote.width}px, calc(100vw - 32px))`,
                                maxWidth: remote.mobile ? remote.width : undefined,
                                aspectRatio: `${remote.width} / ${remote.height}` } : undefined}>
+          {stats && (
+            <span className="pointer-events-none absolute end-1 top-1 rounded bg-ink/70 px-1.5 py-0.5 font-mono text-xs text-white">
+              {stats.fps} img/s · {stats.kb} Ko
+            </span>
+          )}
           <canvas ref={screen} role="img" aria-label={url}
                className="block h-full w-full touch-none select-none"
                onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}

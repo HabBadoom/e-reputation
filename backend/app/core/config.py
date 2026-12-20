@@ -147,7 +147,7 @@ class Settings(BaseSettings):
     scanner_enabled: bool = False
     scanner_base_url: str = "http://localhost:3001"
     scanner_cookie_domain: str | None = None   # host-only cookies by default
-    scanner_max_items_per_session: int = Field(default=200, ge=1, le=2000)
+    scanner_max_items_per_session: int = Field(default=500, ge=1, le=2000)
     # Screenshot uploads (phase 3). Images are validated, re-encoded without metadata and kept
     # in private object storage; they are never served publicly.
     scanner_upload_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
@@ -223,7 +223,7 @@ class Settings(BaseSettings):
     scanner_retention_sent_days: int = Field(default=30, ge=0, le=3650)
     scanner_retention_idle_days: int = Field(default=30, ge=1, le=3650)
     scanner_retention_warning_days: int = Field(default=7, ge=0, le=365)
-    scanner_thread_max_captures: int = Field(default=20, ge=1, le=60)   # "Capturer tout le fil"
+    scanner_thread_max_captures: int = Field(default=120, ge=1, le=300)  # "Capturer tout le fil"
     scanner_thread_settle_ms: int = Field(default=1200, ge=100, le=10000)  # wait after a scroll
 
     # Object storage for Scanner files. "filesystem" is for development and tests only;

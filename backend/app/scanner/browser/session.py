@@ -222,7 +222,7 @@ class AgentSession:
         self._cdp.on("Page.screencastFrame", self._frame)
         scale = 2 if self.viewport.mobile else 1
         await self._cdp.send("Page.startScreencast", {
-            "format": "jpeg", "quality": 60, "everyNthFrame": 1,
+            "format": "jpeg", "quality": 50, "everyNthFrame": 1,   # live view; captures are PNG
             "maxWidth": self.viewport.width * scale, "maxHeight": self.viewport.height * scale})
 
     def _adopt_popup(self, popup: Any) -> None:
@@ -342,7 +342,7 @@ class AgentSession:
             if n == max_shots - 1:
                 return "limit"
             before = await self.page.evaluate(_SCROLL_STATE)
-            step = max(200, int(before["height"] * 0.75))
+            step = max(200, int(before["height"] * 0.85))   # 15 % overlap: nothing cut
             await self.page.mouse.move(x, y)
             await self.page.mouse.wheel(0, step)
             await self.page.wait_for_timeout(settle_ms)
