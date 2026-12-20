@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.6 — Scanner: brand list to scroll (2026-12-20)
+
+### Changed
+- "Marque concernée" is now a drop-down list: every brand already entered by agents (alphabetical, scrollable), narrowed as letters are typed (names starting with them first, accents and case ignored), arrow keys and Enter supported. A new name can still be typed; it joins the list when the collection is sent. `GET /brand-labels` without `q` returns the full list (up to 300).
+
 ## 0.31.5 — Scanner: brand of the collection, validate all (2026-12-20)
 
 ### Added

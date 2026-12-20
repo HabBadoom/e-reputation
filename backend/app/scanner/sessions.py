@@ -106,13 +106,14 @@ def remember_brand(db: Session, label: str, account_id: uuid.UUID) -> None:
                    "uses": ScannerBrandLabel.uses + 1, "last_used_at": func.now()}))
 
 
-def brand_suggestions(db: Session, q: str, limit: int = 8) -> list[str]:
-    """Names already typed by agents: those starting with `q` first, then containing it."""
+def brand_suggestions(db: Session, q: str, limit: int = 300) -> list[str]:
+    """Names already typed by agents: all of them alphabetically when `q` is empty (the list
+    to scroll), else those starting with `q` first, then those containing it."""
     from app.db.models import ScannerBrandLabel
+    b = ScannerBrandLabel
     key = label_key(q)
     if not key:
-        return []
-    b = ScannerBrandLabel
+        return list(db.scalars(select(b.label).order_by(func.lower(b.label)).limit(limit)))
     rows = db.execute(select(b.label, b.key.startswith(key, autoescape=True).label("start"))
                       .where(b.key.contains(key, autoescape=True))
                       .order_by(desc("start"), b.uses.desc(), b.label)

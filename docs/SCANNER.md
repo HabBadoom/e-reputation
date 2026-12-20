@@ -183,7 +183,7 @@ a new one starts; the history shows `queued → transmitting → transmitted` (o
 
 Before sending, the agent fills **"Marque concernée"** (required, `brand_label` on the collection,
 `PATCH /sessions/{id}`). Typing suggests names already typed by any agent
-(`GET /brand-labels?q=`, table `scanner_brand_labels`, saved at sending; starting with the
+(`GET /brand-labels[?q=]`: the full list to scroll, or filtered; table `scanner_brand_labels`, saved at sending; starting with the
 letters first, accents and case ignored). AynPulse's followed brands are never suggested.
 
 **"Tout valider"** (`POST /sessions/{id}/validate-all`) validates every screenshot already read

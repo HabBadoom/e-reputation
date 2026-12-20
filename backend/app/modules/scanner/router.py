@@ -222,7 +222,8 @@ def rename_session(session_id: uuid.UUID, body: CollectionSessionPatch,
 def brand_labels(q: str = Query("", max_length=120),
                  ctx: ScannerContext = Depends(get_scanner_auth),
                  db: Session = Depends(get_db)) -> list[str]:
-    """Brand names already typed by Scanner agents that match the first letters typed."""
+    """Brand names already typed by Scanner agents: all of them (empty `q`), or those matching
+    the letters typed."""
     return sessions.brand_suggestions(db, q)
 
 

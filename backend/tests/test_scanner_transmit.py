@@ -232,7 +232,8 @@ def test_agent_brand_is_required_then_suggested_to_every_agent(client, fake):  #
     # Saved once sent, for everyone: the first letters find it (case and accents ignored).
     assert b.get(f"{S}/brand-labels", params={"q": "CEV"}).json() == ["Cevital Agro"]
     assert b.get(f"{S}/brand-labels", params={"q": "agro"}).json() == ["Cevital Agro"]
-    assert b.get(f"{S}/brand-labels", params={"q": ""}).json() == []
+    everything = b.get(f"{S}/brand-labels", params={"q": ""}).json()          # list to scroll
+    assert "Cevital Agro" in everything and everything == sorted(everything, key=str.lower)
     # AynPulse's followed brands are never suggested: only names typed by agents.
     assert b.get(f"{S}/brand-labels", params={"q": "djez"}).json() == []
 

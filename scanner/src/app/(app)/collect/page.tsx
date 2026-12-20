@@ -214,16 +214,11 @@ function SendBox({ session, items, revoked, onSent }: {
   const unvalidated = shots.filter((i) => !i.extraction?.validated_at).length;
   const [brand, setBrand] = useState(session.brand_label ?? "");
   useEffect(() => setBrand(session.brand_label ?? ""), [session.id, session.brand_label]);
-  const [q, setQ] = useState("");
-  useEffect(() => {                       // suggestions follow the letters typed (debounced)
-    const id = window.setTimeout(() => setQ(brand.trim()), 200);
-    return () => window.clearTimeout(id);
-  }, [brand]);
-  const suggestions = useQuery({
-    queryKey: ["brand-labels", q],
-    queryFn: () => api.get<string[]>(`/brand-labels?q=${encodeURIComponent(q)}`),
-    enabled: q.length > 0,
-    staleTime: 30_000,
+  // Every brand already typed by agents, filtered here as letters are typed.
+  const known = useQuery({
+    queryKey: ["brand-labels"],
+    queryFn: () => api.get<string[]>("/brand-labels"),
+    staleTime: 60_000,
   });
   const saveBrand = useMutation({
     mutationFn: (label: string) => api.patch<CollectionSession>(`/sessions/${session.id}`, { brand_label: label }),
@@ -239,6 +234,7 @@ function SendBox({ session, items, revoked, onSent }: {
       qc.invalidateQueries({ queryKey: ["session"] });
       qc.invalidateQueries({ queryKey: ["sessions"] });
       qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["brand-labels"] });   // a new brand is now in the list
     },
   });
   const why = revoked ? t("collect.sendRevoked") : !shots.length ? t("collect.sendEmpty")
@@ -247,14 +243,9 @@ function SendBox({ session, items, revoked, onSent }: {
     <div className="mt-5 border-t border-line pt-4">
       <div className="mb-3 max-w-sm">
         <label htmlFor="brand-label" className="block text-sm font-medium">{t("collect.brand")}</label>
-        <input id="brand-label" className="field mt-1 w-full" list="brand-label-list" autoComplete="off"
-               maxLength={120} placeholder={t("collect.brandPlaceholder")} value={brand}
-               disabled={!session.is_open}
-               onChange={(e) => setBrand(e.target.value)}
-               onBlur={() => { if (brand.trim() !== (session.brand_label ?? "")) saveBrand.mutate(brand.trim()); }} />
-        <datalist id="brand-label-list">
-          {(suggestions.data ?? []).map((b) => <option key={b} value={b} />)}
-        </datalist>
+        <BrandPicker value={brand} options={known.data ?? []} disabled={!session.is_open}
+                     onChange={setBrand}
+                     onCommit={(v) => { if (v.trim() !== (session.brand_label ?? "")) saveBrand.mutate(v.trim()); }} />
         <p className="mt-1 text-xs text-ink-mute">{t("collect.brandHint")}</p>
         <ErrorBanner error={saveBrand.error} />
       </div>
@@ -268,6 +259,73 @@ function SendBox({ session, items, revoked, onSent }: {
       </Button>
       <p className="mt-2 text-xs text-ink-mute">{why ?? t("collect.sendHint")}</p>
       <ErrorBanner error={send.error} />
+    </div>
+  );
+}
+
+const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+// Brand field: a drop-down list of every brand already entered, to scroll, narrowed as letters
+// are typed (names starting with them first). A new name can be typed: it is saved at sending.
+function BrandPicker({ value, options, disabled, onChange, onCommit }: {
+  value: string; options: string[]; disabled: boolean;
+  onChange: (v: string) => void; onCommit: (v: string) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [typed, setTyped] = useState(false);          // list narrowed only once letters are typed
+  const q = typed ? fold(value) : "";
+  const shown = !q ? options : [
+    ...options.filter((o) => fold(o).startsWith(q)),
+    ...options.filter((o) => !fold(o).startsWith(q) && fold(o).includes(q)),
+  ];
+  const isNew = !!value.trim() && !options.some((o) => fold(o) === fold(value));
+  const choose = (v: string) => {
+    onChange(v);
+    onCommit(v);
+    setOpen(false);
+    setTyped(false);
+  };
+  return (
+    <div className="relative mt-1">
+      <div className="flex">
+        <input id="brand-label" className="field w-full rounded-e-none" autoComplete="off" role="combobox"
+               aria-expanded={open} aria-controls="brand-label-list" aria-autocomplete="list"
+               maxLength={120} placeholder={t("collect.brandPlaceholder")} value={value} disabled={disabled}
+               onFocus={() => { setOpen(true); setTyped(false); setActive(0); }}
+               onChange={(e) => { onChange(e.target.value); setTyped(true); setOpen(true); setActive(0); }}
+               onBlur={() => { setOpen(false); onCommit(value); }}
+               onKeyDown={(e) => {
+                 if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, shown.length - 1)); }
+                 else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+                 else if (e.key === "Enter" && open && shown[active]) { e.preventDefault(); choose(shown[active]); }
+                 else if (e.key === "Escape") setOpen(false);
+               }} />
+        <button type="button" tabIndex={-1} disabled={disabled} aria-label={t("collect.brandList")}
+                className="rounded-e border border-s-0 border-line bg-paper-raised px-2 text-ink-soft"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setTyped(false);
+                  setOpen((o) => !o);
+                  document.getElementById("brand-label")?.focus();
+                }}>▾</button>
+      </div>
+      {open && !disabled && (
+        <ul id="brand-label-list" role="listbox"
+            className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded border border-line bg-paper-raised py-1 text-sm shadow-lg">
+          {shown.map((o, i) => (
+            <li key={o} role="option" aria-selected={i === active}
+                className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-brand/10 text-brand" : "hover:bg-paper-sunk"}`}
+                onMouseDown={(e) => { e.preventDefault(); choose(o); }}
+                onMouseEnter={() => setActive(i)}>{o}</li>
+          ))}
+          {!shown.length && !isNew && <li className="px-3 py-1.5 text-ink-mute">{t("collect.brandNone")}</li>}
+          {isNew && typed && (
+            <li className="px-3 py-1.5 text-ink-mute">{t("collect.brandNew", { name: value.trim() })}</li>
+          )}
+        </ul>
+      )}
     </div>
   );
 }
