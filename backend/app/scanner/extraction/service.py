@@ -251,3 +251,20 @@ def validate(db: Session, item: ScannerCollectionItem, *, validated: bool) -> No
     else:
         ex.validated_at = None
     ex.updated_at = item.updated_at = now
+
+
+def validate_all(db: Session, session_id: uuid.UUID) -> int:
+    """Validate every screenshot of the collection whose reading is finished and not yet
+    validated. Returns how many were validated."""
+    now = datetime.now(UTC)
+    n = 0
+    i, e = ScannerCollectionItem, ScannerExtraction
+    rows = db.execute(select(i, e).join(e, e.item_id == i.id)
+                      .where(ScannerCollectionItem.session_id == session_id,
+                             ScannerExtraction.status == "done",
+                             ScannerExtraction.validated_at.is_(None))).all()
+    for item, ex in rows:
+        ex.validated_at, item.status = now, "ready"
+        ex.updated_at = item.updated_at = now
+        n += 1
+    return n

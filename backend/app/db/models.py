@@ -1143,6 +1143,18 @@ class ScannerCollectionSession(Base):
     updated_at: Mapped[datetime] = _created()
     transmitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     anypulse_collection_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    brand_label: Mapped[str | None] = mapped_column(String(120))     # 0047: named by the agent
+
+
+class ScannerBrandLabel(Base):
+    """Brand names typed by Scanner agents, suggested to every agent (0047)."""
+    __tablename__ = "scanner_brand_labels"
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    label: Mapped[str] = mapped_column(String(120))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    uses: Mapped[int] = mapped_column(default=1)
+    created_at: Mapped[datetime] = _created()
+    last_used_at: Mapped[datetime] = _created()
 
 
 class ScannerCollectionItem(Base):

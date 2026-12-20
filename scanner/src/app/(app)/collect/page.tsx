@@ -30,6 +30,10 @@ export default function CollectPage() {
       qc.invalidateQueries({ queryKey: ["sessions"] });
     },
   });
+  const validateAll = useMutation({
+    mutationFn: (id: string) => api.post<CollectionItem[]>(`/sessions/${id}/validate-all`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["items"] }),
+  });
   // Only whether sending is possible; Scanner users never see AynPulse data.
   const access = useQuery({ queryKey: ["anypulse"], queryFn: () => api.get<AynPulseAccess>("/anypulse") });
   const s = session.data;
@@ -118,6 +122,15 @@ export default function CollectPage() {
                     {done.length === read.length ? "✓ " : ""}{t("collect.validatedCount", { n: done.length, total: read.length })}
                   </span>
                   {next && (
+                    <Button variant="ghost" className="py-1" disabled={validateAll.isPending}
+                            onClick={() => {
+                              const n = read.length - done.length;
+                              if (window.confirm(t("collect.validateAllConfirm", { n }))) validateAll.mutate(s.id);
+                            }}>
+                      ✓ {t("collect.validateAll")}
+                    </Button>
+                  )}
+                  {next && (
                     <Link href={`/collect/items/${next.id}?s=${s.id}&n=${(items.data ?? []).indexOf(next) + 1}`}
                           className="font-medium text-brand hover:underline">
                       {t("collect.reviewNext")} →
@@ -127,7 +140,7 @@ export default function CollectPage() {
               );
             })()}
             {items.isLoading ? <Spinner /> : <ItemsGrid session={s} items={items.data ?? []} />}
-            <ErrorBanner error={items.error ?? extractPending.error} />
+            <ErrorBanner error={items.error ?? extractPending.error ?? validateAll.error} />
             {s.is_open && extractionOn.data?.enabled &&
               items.data?.some((i) => i.source_type === "screenshot" && (i.status === "pending" || i.status === "failed")) && (
               <Button variant="ghost" className="mt-3" disabled={extractPending.isPending}
@@ -199,8 +212,28 @@ function SendBox({ session, items, revoked, onSent }: {
   const shots = items.filter((i) => i.source_type === "screenshot");
   const reading = shots.some((i) => i.status === "processing");
   const unvalidated = shots.filter((i) => !i.extraction?.validated_at).length;
+  const [brand, setBrand] = useState(session.brand_label ?? "");
+  useEffect(() => setBrand(session.brand_label ?? ""), [session.id, session.brand_label]);
+  const [q, setQ] = useState("");
+  useEffect(() => {                       // suggestions follow the letters typed (debounced)
+    const id = window.setTimeout(() => setQ(brand.trim()), 200);
+    return () => window.clearTimeout(id);
+  }, [brand]);
+  const suggestions = useQuery({
+    queryKey: ["brand-labels", q],
+    queryFn: () => api.get<string[]>(`/brand-labels?q=${encodeURIComponent(q)}`),
+    enabled: q.length > 0,
+    staleTime: 30_000,
+  });
+  const saveBrand = useMutation({
+    mutationFn: (label: string) => api.patch<CollectionSession>(`/sessions/${session.id}`, { brand_label: label }),
+    onSuccess: (s) => qc.setQueryData(["session", "current"], s),
+  });
   const send = useMutation({
-    mutationFn: () => api.post<CollectionSession>(`/sessions/${session.id}/send`),
+    mutationFn: async () => {
+      await api.patch<CollectionSession>(`/sessions/${session.id}`, { brand_label: brand.trim() });
+      return api.post<CollectionSession>(`/sessions/${session.id}/send`);
+    },
     onSuccess: () => {
       onSent();
       qc.invalidateQueries({ queryKey: ["session"] });
@@ -209,9 +242,22 @@ function SendBox({ session, items, revoked, onSent }: {
     },
   });
   const why = revoked ? t("collect.sendRevoked") : !shots.length ? t("collect.sendEmpty")
-    : reading ? t("collect.sendReading") : null;
+    : reading ? t("collect.sendReading") : !brand.trim() ? t("collect.brandRequired") : null;
   return (
     <div className="mt-5 border-t border-line pt-4">
+      <div className="mb-3 max-w-sm">
+        <label htmlFor="brand-label" className="block text-sm font-medium">{t("collect.brand")}</label>
+        <input id="brand-label" className="field mt-1 w-full" list="brand-label-list" autoComplete="off"
+               maxLength={120} placeholder={t("collect.brandPlaceholder")} value={brand}
+               disabled={!session.is_open}
+               onChange={(e) => setBrand(e.target.value)}
+               onBlur={() => { if (brand.trim() !== (session.brand_label ?? "")) saveBrand.mutate(brand.trim()); }} />
+        <datalist id="brand-label-list">
+          {(suggestions.data ?? []).map((b) => <option key={b} value={b} />)}
+        </datalist>
+        <p className="mt-1 text-xs text-ink-mute">{t("collect.brandHint")}</p>
+        <ErrorBanner error={saveBrand.error} />
+      </div>
       <Button className="w-full sm:w-auto" disabled={!!why || !session.is_open || send.isPending}
               onClick={() => {
                 const msg = t("collect.sendConfirm", { n: shots.length })

@@ -16,7 +16,7 @@ to a collection and send it to AynPulse. They never see analyses and never choos
 | Decision | Choice |
 |---|---|
 | Codebase | Module inside the AynPulse repository, with its own web app (`scanner/`) and tables (`scanner_*`) |
-| Users | **Collection agents**: they add screenshots and URLs, never see analyses, never choose a brand |
+| Users | **Collection agents**: they add screenshots and URLs, never see analyses. Since 2026-12-20 they **name the brand** of each collection (free text, suggestions = names already typed by agents only; AynPulse's followed brands are never listed to them) |
 | Accounts | **Separate Scanner accounts**, one account type for everyone, not AynPulse users |
 | AynPulse access | **Automatic** from sign-up, indefinitely. Only a **platform administrator** revokes it (with a reason shown to the agent) or restores it. No consent step, no invitation, no AynPulse organization per agent |
 | Destination (option A) | The collections of all agents go to a **central RepIntel space**; RepIntel's AI attributes each one to a brand, hence to a customer, afterwards (transmission: phase 7) |
@@ -181,7 +181,20 @@ screenshot, or when the agent's AynPulse access is revoked. The collection close
 a new one starts; the history shows `queued → transmitting → transmitted` (or `failed`, with
 "Renvoyer").
 
+Before sending, the agent fills **"Marque concernée"** (required, `brand_label` on the collection,
+`PATCH /sessions/{id}`). Typing suggests names already typed by any agent
+(`GET /brand-labels?q=`, table `scanner_brand_labels`, saved at sending; starting with the
+letters first, accents and case ignored). AynPulse's followed brands are never suggested.
+
+**"Tout valider"** (`POST /sessions/{id}/validate-all`) validates every screenshot already read
+(including those to check); screenshots being read or that failed are left as they are.
+
 The `scanner.transmit` job (worker), for each screenshot:
+
+0. **Brand named by the agent first** (decision 2026-12-20): if it is the name or an alias of a
+   followed brand, the screenshot goes to that brand (`method = agent`), whatever the text
+   names; otherwise it goes to the review queue with the reason "brand named by the agent, not
+   followed: …". Collections sent before have no named brand and follow step 1.
 
 1. **Attribution** (decisions 2026-11-25). Text used: page or group name, dialog title, and
    every post, comment and reply read (authors included), duplicates excluded.

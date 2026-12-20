@@ -160,7 +160,7 @@ def _out(s: ScannerCollectionSession, c: sessions.Counters) -> CollectionSession
     return CollectionSessionOut(
         id=s.id, status=s.status, title=s.title, created_at=s.created_at,
         updated_at=s.updated_at, transmitted_at=s.transmitted_at,
-        anypulse_collection_id=s.anypulse_collection_id,
+        anypulse_collection_id=s.anypulse_collection_id, brand_label=s.brand_label,
         is_open=s.status in sessions.OPEN_STATUSES,
         counters=CountersOut(**dataclasses.asdict(c)), **_expiry(s))
 
@@ -209,9 +209,21 @@ def get_session(session_id: uuid.UUID, ctx: ScannerContext = Depends(get_scanner
 def rename_session(session_id: uuid.UUID, body: CollectionSessionPatch,
                    ctx: ScannerContext = Depends(get_scanner_auth),
                    db: Session = Depends(get_db)) -> CollectionSessionOut:
-    s = sessions.rename(db, sessions.get(db, session_id), body.title)
+    s = sessions.get(db, session_id)
+    if body.title is not None:
+        sessions.rename(db, s, body.title)
+    if "brand_label" in body.model_fields_set:
+        sessions.set_brand(db, s, body.brand_label)
     db.commit()
     return _one(db, s)
+
+
+@router.get("/brand-labels", response_model=list[str])
+def brand_labels(q: str = Query("", max_length=120),
+                 ctx: ScannerContext = Depends(get_scanner_auth),
+                 db: Session = Depends(get_db)) -> list[str]:
+    """Brand names already typed by Scanner agents that match the first letters typed."""
+    return sessions.brand_suggestions(db, q)
 
 
 @router.post("/sessions/{session_id}/cancel", response_model=CollectionSessionOut)
@@ -416,6 +428,23 @@ def validate_item(item_id: uuid.UUID, request: Request, body: ValidateIn | None 
     record(db, account_id=ctx.account_id,
            action="item.validated" if validated else "item.validation_withdrawn",
            target_type="collection_item", target_id=item.id, request=request)
+    db.commit()
+    return _items(db, s.id)
+
+
+@router.post("/sessions/{session_id}/validate-all", response_model=list[ItemOut])
+def validate_all(session_id: uuid.UUID, request: Request,
+                 ctx: ScannerContext = Depends(get_scanner_auth),
+                 db: Session = Depends(get_db)) -> list[ItemOut]:
+    """"Tout valider": every screenshot already read (including those to check) is validated;
+    screenshots being read or that failed are left as they are."""
+    s = uploads.require_open(sessions.get(db, session_id))
+    n = extraction.validate_all(db, s.id)
+    s.updated_at = datetime.now(UTC)
+    if n:
+        record(db, account_id=ctx.account_id, action="items.validated_all",
+               target_type="collection_session", target_id=s.id, meta={"items": n},
+               request=request)
     db.commit()
     return _items(db, s.id)
 

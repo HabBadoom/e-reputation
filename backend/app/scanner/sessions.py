@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, desc, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -77,6 +77,47 @@ def rename(db: Session, s: ScannerCollectionSession, title: str) -> ScannerColle
     s.title = title
     s.updated_at = datetime.now(UTC)
     return s
+
+
+def set_brand(db: Session, s: ScannerCollectionSession, label: str | None) -> None:
+    """The brand the agent says the collection is about (open collections only)."""
+    if s.status not in OPEN_STATUSES:
+        raise Conflict("Only an open collection can be changed", code="session_not_open")
+    label = " ".join((label or "").split())[:120]
+    s.brand_label = label or None
+    s.updated_at = datetime.now(UTC)
+
+
+def label_key(label: str) -> str:
+    from app.collection.text import normalize_for_match
+    return normalize_for_match(label)[:120]
+
+
+def remember_brand(db: Session, label: str, account_id: uuid.UUID) -> None:
+    """Keep a typed brand name for everyone's suggestions (on sending)."""
+    from sqlalchemy.dialects.postgresql import insert
+
+    from app.db.models import ScannerBrandLabel
+    key = label_key(label)
+    if not key:
+        return
+    db.execute(insert(ScannerBrandLabel).values(key=key, label=label, created_by=account_id)
+               .on_conflict_do_update(index_elements=["key"], set_={
+                   "uses": ScannerBrandLabel.uses + 1, "last_used_at": func.now()}))
+
+
+def brand_suggestions(db: Session, q: str, limit: int = 8) -> list[str]:
+    """Names already typed by agents: those starting with `q` first, then containing it."""
+    from app.db.models import ScannerBrandLabel
+    key = label_key(q)
+    if not key:
+        return []
+    b = ScannerBrandLabel
+    rows = db.execute(select(b.label, b.key.startswith(key, autoescape=True).label("start"))
+                      .where(b.key.contains(key, autoescape=True))
+                      .order_by(desc("start"), b.uses.desc(), b.label)
+                      .limit(limit)).all()
+    return [r.label for r in rows]
 
 
 def cancel(db: Session, s: ScannerCollectionSession) -> ScannerCollectionSession:

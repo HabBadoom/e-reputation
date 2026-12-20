@@ -101,6 +101,7 @@ export interface CollectionSession {
   updated_at: string;
   transmitted_at: string | null;
   anypulse_collection_id: string | null;
+  brand_label: string | null;
   is_open: boolean;
   counters: Counters;
   expires_at: string | null;

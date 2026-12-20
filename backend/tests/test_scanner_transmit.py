@@ -2,6 +2,9 @@
 delivery to every organisation following the brand, validated / unvalidated marking, the
 administrators' review queue, the optional model, idempotent retries and access rules."""
 
+import uuid
+
+import pytest
 from sqlalchemy import text
 
 from app.core.config import get_settings
@@ -37,8 +40,18 @@ def _read(sc, sid, fake, answer, name):  # noqa: F811
     return r["results"][0]["item_id"]                 # the screenshot just added
 
 
-def _send(sc, sid):
+def _send(sc, sid, brand="Une marque"):
+    assert sc.patch(f"{S}/sessions/{sid}", json={"brand_label": brand}).status_code == 200
     return sc.post(f"{S}/sessions/{sid}/send")
+
+
+@pytest.fixture(autouse=True)
+def _automatic_attribution(request, monkeypatch):
+    """These tests cover the automatic attribution (names, aliases, keywords, model): the
+    brand named by the agent, which comes first since 0.31.5, is left out except in the
+    tests named `*agent_brand*`."""
+    if "agent_brand" not in request.node.name:
+        monkeypatch.setattr("app.scanner.transmit.agent_label", lambda s: None)
 
 
 def test_cannot_send_empty_or_while_reading(client, fake):  # noqa: F811
@@ -191,6 +204,8 @@ def test_other_agents_cannot_send_or_resend_my_collection(client, fake):  # noqa
     assert b.post(f"{S}/sessions/{sid}/send").status_code == 404
     r = a.post(f"{S}/sessions/{sid}/resend")
     assert r.status_code == 409 and r.json()["error"]["code"] == "not_failed"
+    assert b.patch(f"{S}/sessions/{sid}", json={"brand_label": "X"}).status_code == 404
+    assert a.patch(f"{S}/sessions/{sid}", json={"brand_label": "X"}).status_code == 200
     h = {"authorization": f"Bearer {a.access}", **TOKEN}
     assert a.c.post(f"{S}/sessions/{sid}/send", headers=h).status_code == 200
 
@@ -200,3 +215,56 @@ def test_scanner_connector_policy_exists(owner_engine):
         row = c.execute(text("SELECT review_status FROM connector_policies "
                              "WHERE key = 'aynpulse_scanner'")).one()
     assert row.review_status == "pending_legal_review"
+
+
+# ---- brand named by the agent (0.31.5) ---------------------------------------------------------
+
+def test_agent_brand_is_required_then_suggested_to_every_agent(client, fake):  # noqa: F811
+    a, b = scanner_signup(client), scanner_signup(client)
+    sid = current(a)
+    _read(a, sid, fake, out([post()]), "a.png")
+    r = a.post(f"{S}/sessions/{sid}/send")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "brand_required"
+    assert a.get(f"{S}/brand-labels", params={"q": "cev"}).json() == []
+    r = a.patch(f"{S}/sessions/{sid}", json={"brand_label": "  Cevital   Agro "})
+    assert r.json()["brand_label"] == "Cevital Agro"
+    assert a.post(f"{S}/sessions/{sid}/send").status_code == 200
+    # Saved once sent, for everyone: the first letters find it (case and accents ignored).
+    assert b.get(f"{S}/brand-labels", params={"q": "CEV"}).json() == ["Cevital Agro"]
+    assert b.get(f"{S}/brand-labels", params={"q": "agro"}).json() == ["Cevital Agro"]
+    assert b.get(f"{S}/brand-labels", params={"q": ""}).json() == []
+    # AynPulse's followed brands are never suggested: only names typed by agents.
+    assert b.get(f"{S}/brand-labels", params={"q": "djez"}).json() == []
+
+
+def test_agent_brand_comes_first(client, fake, make_user, owner_engine):  # noqa: F811
+    ooredoo, djezzy = make_user(), make_user()
+    _brand(ooredoo, "Ooredoo", ["أوريدو"])
+    b2 = _brand(djezzy, "Djezzy", ["Djezzy Algérie"])
+    sc = scanner_signup(client)
+    sid = current(sc)
+    _read(sc, sid, fake, out([post(author="Page X", text="Ooredoo coupe encore")]), "a.png")
+    assert _send(sc, sid, brand="djezzy algerie").status_code == 200     # an alias
+    drain()
+    rows = _mentions(owner_engine, djezzy.tenant_id)
+    assert rows and {r["brand_id"] for r in rows} == {uuid.UUID(b2)}
+    assert _mentions(owner_engine, ooredoo.tenant_id) == []           # named in the text only
+
+    sid = current(sc)
+    _read(sc, sid, fake, out([post(author="Page X", text="Ooredoo coupe encore")]), "b.png")
+    assert _send(sc, sid, brand="Marque inconnue").status_code == 200
+    drain()
+    with owner_engine.begin() as c:
+        att = c.execute(text("SELECT status, reason FROM scanner_attributions "
+                             "WHERE session_id = :s"), {"s": sid}).one()
+    assert att.status == "to_review" and "Marque inconnue" in att.reason
+
+
+def test_validate_all(client, fake):  # noqa: F811
+    sc = scanner_signup(client)
+    sid = current(sc)
+    a = _read(sc, sid, fake, out([post()]), "a.png")
+    b = _read(sc, sid, fake, out([post(text="autre")]), "b.png")
+    items = {i["id"]: i for i in sc.post(f"{S}/sessions/{sid}/validate-all").json()}
+    assert items[a]["extraction"]["validated_at"] and items[b]["extraction"]["validated_at"]
+    assert sc.post(f"{S}/sessions/{sid}/validate-all").status_code == 200   # nothing left

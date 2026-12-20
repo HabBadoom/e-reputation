@@ -65,6 +65,7 @@ class CollectionSessionOut(BaseModel):
     updated_at: datetime
     transmitted_at: datetime | None
     anypulse_collection_id: uuid.UUID | None
+    brand_label: str | None = None
     is_open: bool
     counters: CountersOut
     expires_at: datetime | None = None       # unsent: deleted then for inactivity (phase 6)
@@ -79,12 +80,13 @@ class CollectionSessionPage(BaseModel):
 
 
 class CollectionSessionPatch(BaseModel):
-    title: str = Field(max_length=200)
+    title: str | None = Field(default=None, max_length=200)
+    brand_label: str | None = Field(default=None, max_length=120)   # "" clears it
 
     @field_validator("title")
     @classmethod
-    def _strip(cls, v: str) -> str:
-        return v.strip()
+    def _strip(cls, v: str | None) -> str | None:
+        return v.strip() if v is not None else None
 
 
 class AynPulseAccessOut(BaseModel):

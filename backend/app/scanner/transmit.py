@@ -60,6 +60,10 @@ def send(db: Session, s: ScannerCollectionSession, account: ScannerAccount) -> N
         raise Conflict("Add at least one screenshot before sending", code="nothing_to_send")
     if any(i.status == "processing" for i in items):
         raise Conflict("Some screenshots are still being read", code="still_reading")
+    if not (s.brand_label or "").strip():
+        raise Conflict("Name the brand of this collection before sending", code="brand_required")
+    from app.scanner.sessions import remember_brand
+    remember_brand(db, s.brand_label, s.account_id)
     s.status, s.updated_at = "queued", datetime.now(UTC)
     queue.enqueue(db, JOB_KIND, {"account_id": str(s.account_id), "session_id": str(s.id)},
                   max_attempts=5)
@@ -80,6 +84,7 @@ class BrandGroup:
     name: str
     terms: list[str]
     targets: list[Target] = field(default_factory=list)
+    names: set[str] = field(default_factory=set)     # normalised name and aliases
 
 
 def catalogue(db: Session) -> dict[str, BrandGroup]:
@@ -89,6 +94,7 @@ def catalogue(db: Session) -> dict[str, BrandGroup]:
         if not key:
             continue
         g = groups.setdefault(key, BrandGroup(row.name, []))
+        g.names |= {normalize_for_match(n) for n in [row.name, *(row.aliases or [])] if n}
         for t in [row.name, *(row.aliases or []), *(row.include_terms or [])]:
             if t and t.strip() and t not in g.terms:
                 g.terms.append(t)
@@ -147,9 +153,29 @@ class Decision:
     reason: str = ""
 
 
-def attribute(c: Content, groups: dict[str, BrandGroup]) -> Decision:
+def agent_label(s: ScannerCollectionSession) -> str | None:
+    """The brand the agent named (None for collections sent before 0.31.5)."""
+    return s.brand_label
+
+
+def by_agent(label: str | None, groups: dict[str, BrandGroup]) -> list[BrandGroup]:
+    """The followed brands whose name or alias is the brand the agent named."""
+    key = normalize_for_match(label or "")
+    return [g for g in groups.values() if key and key in g.names]
+
+
+def attribute(c: Content, groups: dict[str, BrandGroup], label: str | None = None) -> Decision:
+    """The agent's brand comes first (decision 2026-12-20): a followed brand of that name or
+    alias receives the screenshot; an unknown name sends it to review. Without one, the
+    names, aliases and keywords found in the text, then the optional model."""
     if not c.entries:
         return Decision("empty", None, [], reason="no text read from this screenshot")
+    if label:
+        named = by_agent(label, groups)
+        if named:
+            return Decision("delivered", "agent", named, 1.0, f"brand named by the agent: {label}")
+        return Decision("to_review", None, [],
+                        reason=f"brand named by the agent, not followed: {label}")
     body = c.text
     matched = [g for g in groups.values() if find_terms(body, g.terms)]
     if matched:
@@ -288,7 +314,7 @@ def run(db: Session, account_id: uuid.UUID, session_id: uuid.UUID) -> str:
         item = db.get(ScannerCollectionItem, item_id)
         assert item is not None
         c = _content(db, item)
-        decision = attribute(c, groups)
+        decision = attribute(c, groups, agent_label(s))
         created = orgs = 0
         if decision.status == "delivered":
             created, orgs, _ = deliver(db, c, decision.groups, account_id=account_id)

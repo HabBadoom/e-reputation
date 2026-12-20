@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.5 — Scanner: brand of the collection, validate all (2026-12-20)
+
+### Added
+- Scanner: **"Marque concernée"** before sending (required). Suggestions as the agent types: only names already typed by agents (shared by all agents, saved at sending; first letters first, accents and case ignored). AynPulse's followed brands are never shown to agents.
+- At sending, the brand named by the agent comes first: a followed brand of that name or alias receives the screenshots (attribution method `agent`); an unknown name sends them to the admin review queue with that name as the reason.
+- Scanner: **"Tout valider"** validates every screenshot already read in one click (confirmation first).
+- Migration 0047: `scanner_collection_sessions.brand_label`, table `scanner_brand_labels` (any signed-in agent, RLS), attribution method `agent`.
+
 ## 0.31.4 — Scanner: whole threads of several hundred comments (2026-12-20)
 
 ### Changed
