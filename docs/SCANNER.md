@@ -236,7 +236,7 @@ comment dialog, the photo viewer's comment column, otherwise the page), then sta
 captures the screen, scrolls that area down by three quarters of its height with the mouse
 wheel, waits for it to load (`REPINTEL_SCANNER_THREAD_SETTLE_MS`, 1.2 s) and again, until the
 area stops moving (end of the thread), two captures are identical, the limit
-(`REPINTEL_SCANNER_THREAD_MAX_CAPTURES`, 20) is reached, or the agent presses "Arrêter". Each
+(`REPINTEL_SCANNER_THREAD_MAX_CAPTURES`, 120) is reached, or the agent presses "Arrêter". Each
 capture is stored and read like a single one; comments repeated in overlapping captures are
 linked as duplicates by extraction. The agent watches it happen; other actions wait until it
 ends.
@@ -392,7 +392,7 @@ Platform administration (`/api/v1/admin/scanner/*`, platform admin + MFA):
 | `REPINTEL_SCANNER_ENABLED` | `false` | Mounts `/api/v1/scanner/*`. On in development and tests; keep off in production until the Scanner web app is deployed |
 | `REPINTEL_SCANNER_BASE_URL` | `http://localhost:3001` | Public URL of the Scanner web app |
 | `REPINTEL_SCANNER_COOKIE_DOMAIN` | unset | Cookie domain for `sc_*` cookies (host-only when unset) |
-| `REPINTEL_SCANNER_MAX_ITEMS_PER_SESSION` | `200` | Items per collection |
+| `REPINTEL_SCANNER_MAX_ITEMS_PER_SESSION` | `500` | Items per collection |
 | `REPINTEL_SCANNER_UPLOAD_MAX_BYTES` | `10485760` | Per file |
 | `REPINTEL_SCANNER_UPLOAD_MAX_PIXELS` / `_MAX_SIDE` | `40000000` / `12000` | Image dimension limits |
 | `REPINTEL_SCANNER_UPLOAD_MAX_FILES_PER_REQUEST` | `20` | Files per upload request |
@@ -410,7 +410,7 @@ Platform administration (`/api/v1/admin/scanner/*`, platform admin + MFA):
 | `REPINTEL_SCANNER_BROWSER_MAX_STATE_BYTES` | `2000000` | Saved session size cap (local storage dropped first) |
 | `REPINTEL_SCANNER_ATTRIBUTION_MODEL` | empty | Language model routing screenshots that name no followed brand; empty = straight to the review queue |
 | `REPINTEL_SCANNER_ATTRIBUTION_MIN_CONFIDENCE` | `0.7` | Below: review queue |
-| `REPINTEL_SCANNER_THREAD_MAX_CAPTURES` | `20` | "Capturer tout le fil": captures per run |
+| `REPINTEL_SCANNER_THREAD_MAX_CAPTURES` | `120` | "Capturer tout le fil": captures per run |
 | `REPINTEL_SCANNER_THREAD_SETTLE_MS` | `1200` | Wait after each scroll for comments to load |
 | `REPINTEL_SCANNER_EXTRACTION_MODEL` | empty | Vision model id (OpenAI); empty = extraction off, screenshots stay `pending` |
 | `REPINTEL_SCANNER_EXTRACTION_DETAIL` | `high` | Image detail sent to the model |
