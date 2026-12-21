@@ -19,5 +19,5 @@ $C logs --no-color --since "${H}h" scanner-browser 2>&1 \
 echo "== Dernières captures de fil enregistrées (audit)"
 $C exec -T postgres psql -U postgres -d repintel -c \
   "SELECT created_at::timestamp(0) AS quand, action, metadata
-     FROM scanner_audit_logs WHERE action LIKE '%capture%' OR action LIKE '%thread%'
+     FROM scanner_audit_logs WHERE action = 'screenshots.added'
      ORDER BY created_at DESC LIMIT 10"
