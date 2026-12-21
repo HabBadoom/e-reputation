@@ -192,22 +192,29 @@ letters first, accents and case ignored). AynPulse's followed brands are never s
 The `scanner.transmit` job (worker), for each screenshot:
 
 0. **Brand named by the agent first** (decision 2026-12-20): if it is the name or an alias of a
-   followed brand, the screenshot goes to that brand (`method = agent`), whatever the text
-   names; otherwise it goes to the review queue with the reason "brand named by the agent, not
+   followed brand, that brand is the screenshot's subject (`method = agent`); otherwise it goes to the review queue with the reason "brand named by the agent, not
    followed: …". Collections sent before have no named brand and follow step 1.
 
-1. **Attribution** (decisions 2026-11-25). Text used: page or group name, dialog title, and
-   every post, comment and reply read (authors included), duplicates excluded.
+1. **Attribution** (decisions 2026-11-25). Without a brand from the agent, the subject is
+   found from the text (posts, comments and replies read, authors included, duplicates excluded):
    - First the **names, aliases and include keywords of every organisation's active brands**
-     (`scanner_brand_catalogue()`; brands with the same name are one group): every group named
-     in the text is matched (`method = keywords`).
+     (`scanner_brand_catalogue()`; brands with the same name are one group) named in the page or
+     group name, dialog title and post; when the screenshot shows no post (later captures of a
+     thread), those named anywhere in it (`method = keywords`).
    - If none is named and `REPINTEL_SCANNER_ATTRIBUTION_MODEL` is set, the language model is
      given the text and the list of followed brand names and answers which ones the content is
      about; at or above `REPINTEL_SCANNER_ATTRIBUTION_MIN_CONFIDENCE` (0.7) it is delivered
      (`method = ai`), otherwise it goes to review with the model's suggestion.
    - Otherwise: **review queue** (`to_review`). A screenshot with no text read is `empty`.
+
+   **Entry by entry** (decision 2026-12-21, automatic, nothing for the agent to do): every post,
+   comment and reply goes to the subject, plus each followed brand it names itself; a reply
+   also goes to the brands its parent comment names. A comment saying "Awane est devenu cata !
+   Et Molped…" under a post about Awane reaches Awane's and Molped's followers; "je mets un
+   budget spécial" reaches Awane's only. The same applies when an administrator picks the
+   subject in the review queue. `brand_names` lists every brand that received an entry.
 2. **Delivery** to **every organisation following a matched brand** (a brand's exclude
-   keywords still apply per organisation): one AynPulse **mention per post, comment or reply**,
+   keywords apply per organisation and per entry): one AynPulse **mention per post, comment or reply**,
    `collection_method = scanner`, connector `aynpulse_scanner`, verification
    **`scanner_validated` or `scanner_unvalidated`** (whether the agent validated the
    screenshot), author as publisher, estimated publication time, and full provenance in

@@ -249,7 +249,8 @@ def test_agent_brand_comes_first(client, fake, make_user, owner_engine):  # noqa
     drain()
     rows = _mentions(owner_engine, djezzy.tenant_id)
     assert rows and {r["brand_id"] for r in rows} == {uuid.UUID(b2)}
-    assert _mentions(owner_engine, ooredoo.tenant_id) == []           # named in the text only
+    # The post names Ooredoo itself: its followers get it too (entry by entry, 2026-12-21).
+    assert len(_mentions(owner_engine, ooredoo.tenant_id)) == 1
 
     sid = current(sc)
     _read(sc, sid, fake, out([post(author="Page X", text="Ooredoo coupe encore")]), "b.png")
@@ -259,6 +260,58 @@ def test_agent_brand_comes_first(client, fake, make_user, owner_engine):  # noqa
         att = c.execute(text("SELECT status, reason FROM scanner_attributions "
                              "WHERE session_id = :s"), {"s": sid}).one()
     assert att.status == "to_review" and "Marque inconnue" in att.reason
+
+
+def test_agent_brand_then_entry_by_entry(client, fake, make_user, owner_engine):  # noqa: F811
+    """A post about one brand whose comments name a competitor (decision 2026-12-21): the
+    agent names one brand for the collection; each entry goes to it, and a comment naming
+    another followed brand (and the replies to that comment) goes to that brand as well."""
+    awane, molped, other = make_user(), make_user(), make_user()
+    a = _brand(awane, "Awane", ["اوان"])
+    m = _brand(molped, "Molped")
+    _brand(other, "Djezzy")
+    sc = scanner_signup(client)
+    sid = current(sc)
+    item = _read(sc, sid, fake, out(
+        [post(author="Gha Lya", text="شحال راهي الأسعار؟ شركة اوان معليش تفهمونا")],
+        [comment(1, "Produit 100% algérien, je mets un budget spécial", "Ahlem"),
+         comment(2, "En plus la qualité est médiocre ! Awane est devenu cata! Et Molped ya "
+                    "qlq modèle qui passe", "Amina"),
+         comment(3, "Moi aussi", "Lina", parent=2),
+         comment(4, "Rana ndirou boycott", "Nour")],
+        page_or_group="Les meilleurs & les pires coins d'Algérie"), "fil.png")
+    assert _send(sc, sid, brand="Awane").status_code == 200
+    drain()
+
+    rows = _mentions(owner_engine, awane.tenant_id)
+    assert len(rows) == 5 and {r["brand_id"] for r in rows} == {uuid.UUID(a)}
+    rows = _mentions(owner_engine, molped.tenant_id)
+    assert {r["brand_id"] for r in rows} == {uuid.UUID(m)}
+    assert sorted(r["publisher"] for r in rows) == ["Amina", "Lina"]   # the comment + its reply
+    assert _mentions(owner_engine, other.tenant_id) == []
+    with owner_engine.begin() as c:
+        att = c.execute(text("SELECT status, method, brand_names, organisations, reason "
+                             "FROM scanner_attributions WHERE item_id = :i"), {"i": item}).one()
+    assert att.status == "delivered" and att.method == "agent"
+    assert att.brand_names == ["Awane", "Molped"] and att.organisations == 2
+    assert "Molped" in att.reason
+
+
+def test_keywords_subject_is_the_post(client, fake, make_user, owner_engine):  # noqa: F811
+    """Without the agent's brand: the brands named in the post are the subject; a comment
+    naming another brand goes to that brand only for itself."""
+    ooredoo, djezzy = make_user(), make_user()
+    _brand(ooredoo, "Ooredoo")
+    _brand(djezzy, "Djezzy")
+    sc = scanner_signup(client)
+    sid = current(sc)
+    _read(sc, sid, fake, out([post(author="Page X", text="Ooredoo augmente ses prix")],
+                             [comment(1, "c'est cher", "Nour"),
+                              comment(2, "Djezzy kif kif", "Lina")]), "a.png")
+    assert _send(sc, sid).status_code == 200
+    drain()
+    assert len(_mentions(owner_engine, ooredoo.tenant_id)) == 3
+    assert [r["publisher"] for r in _mentions(owner_engine, djezzy.tenant_id)] == ["Lina"]
 
 
 def test_validate_all(client, fake):  # noqa: F811

@@ -1,9 +1,12 @@
 """Phase 7: sending a collection to AynPulse (central space, option A).
 
 The agent presses "Envoyer à AynPulse". The `scanner.transmit` job then, for each screenshot:
-1. **attributes** it to brands — first by the brands' names, aliases and keywords (all
-   organisations' active brands), then, if nothing matches and a model is configured, by asking
-   the language model which of the followed brands the content is about;
+1. **attributes** it to brands — the brand the agent named first, otherwise the brands' names,
+   aliases and keywords found in the post (all organisations' active brands), then, if nothing
+   matches and a model is configured, the language model. That brand is the screenshot's
+   *subject*; then, **entry by entry** (decision 2026-12-21), each post, comment or reply goes to
+   the subject plus every followed brand it names itself (a reply also to those its parent
+   comment names), so a comment about a competitor reaches that competitor's followers too;
 2. **delivers** it to every organisation that follows a matched brand (decision 2026-11-25):
    one AynPulse mention per post, comment or reply read from it, marked `scanner_validated` or
    `scanner_unvalidated` (decision 2026-11-24), then queued for AynPulse's analysis;
@@ -13,6 +16,8 @@ The agent presses "Envoyer à AynPulse". The `scanner.transmit` job then, for ea
 Scanner itself still analyses nothing: matching brand names to route content is AynPulse's
 work, run on the AynPulse side of the platform. Delivery is idempotent (one mention per entry,
 organisation and brand), so a retried job never duplicates.
+
+Attribution is automatic: the agent names at most one brand for the whole collection.
 """
 
 import logging
@@ -148,9 +153,45 @@ ATTRIBUTION_SCHEMA = {
 class Decision:
     status: str                      # delivered | to_review | empty
     method: str | None
-    groups: list[BrandGroup]
+    groups: list[BrandGroup]         # every brand receiving at least one entry
     confidence: float | None = None
     reason: str = ""
+    entries: dict[uuid.UUID, list[BrandGroup]] | None = None   # entry id → its brands
+
+
+def cited(text_: str, groups: dict[str, BrandGroup]) -> list[BrandGroup]:
+    """The followed brands whose name, alias or keyword appears in the text."""
+    return [g for g in groups.values() if text_ and find_terms(text_, g.terms)]
+
+
+def _entry_text(e: ScannerExtractedEntry) -> str:
+    return "\n".join(p for p in (e.author_name, e.text, e.image_text) if p)
+
+
+def assign(c: Content, subject: list[BrandGroup],
+           groups: dict[str, BrandGroup]) -> dict[uuid.UUID, list[BrandGroup]]:
+    """Entry by entry (decision 2026-12-21): the subject, plus the followed brands the entry
+    names itself; a reply also gets those its parent comment names (it answers that comment).
+    An entry naming no brand inherits the subject alone."""
+    own = {e.id: cited(_entry_text(e), groups) for e in c.entries}
+    out: dict[uuid.UUID, list[BrandGroup]] = {}
+    for e in c.entries:
+        chosen = [*subject, *own[e.id]]
+        if e.kind == "reply" and e.parent_id in own:
+            chosen += own[e.parent_id]
+        out[e.id] = list({g.name: g for g in chosen}.values())
+    return out
+
+
+def _decided(status: str, method: str | None, c: Content, subject: list[BrandGroup],
+             groups: dict[str, BrandGroup], confidence: float | None,
+             reason: str) -> Decision:
+    entries = assign(c, subject, groups)
+    every = list({g.name: g for gs in entries.values() for g in gs}.values())
+    extra = [g.name for g in every if g not in subject]
+    if extra:
+        reason = f"{reason}; also named in its posts or comments: {', '.join(extra)}"
+    return Decision(status, method, every, confidence, reason, entries)
 
 
 def agent_label(s: ScannerCollectionSession) -> str | None:
@@ -173,13 +214,18 @@ def attribute(c: Content, groups: dict[str, BrandGroup], label: str | None = Non
     if label:
         named = by_agent(label, groups)
         if named:
-            return Decision("delivered", "agent", named, 1.0, f"brand named by the agent: {label}")
+            return _decided("delivered", "agent", c, named, groups, 1.0,
+                            f"brand named by the agent: {label}")
         return Decision("to_review", None, [],
                         reason=f"brand named by the agent, not followed: {label}")
     body = c.text
-    matched = [g for g in groups.values() if find_terms(body, g.terms)]
+    # The subject: brands named in the page or group and the post; when the screenshot shows
+    # no post (a thread's later captures), the brands named anywhere in it.
+    head = "\n".join([c.context.get("page_or_group", ""), c.context.get("dialog_title", ""),
+                      *(_entry_text(e) for e in c.entries if e.kind == "post")])
+    matched = cited(head, groups) or cited(body, groups)
     if matched:
-        return Decision("delivered", "keywords", matched, 1.0,
+        return _decided("delivered", "keywords", c, matched, groups, 1.0,
                         "names found: " + ", ".join(g.name for g in matched))
     cfg = get_settings()
     if not (cfg.scanner_attribution_model and groups):
@@ -205,7 +251,7 @@ def attribute(c: Content, groups: dict[str, BrandGroup], label: str | None = Non
     conf = round(min(1.0, max(0.0, float(conf))), 2) if isinstance(conf, int | float) else 0.0
     reason = str(res.data.get("reason", ""))[:500]
     if chosen and conf >= cfg.scanner_attribution_min_confidence:
-        return Decision("delivered", "ai", chosen, conf, reason)
+        return _decided("delivered", "ai", c, chosen, groups, conf, reason)
     return Decision("to_review", "ai" if chosen else None, chosen, conf,
                     reason or "the model was not sure")
 
@@ -221,9 +267,13 @@ def _domain(item: ScannerCollectionItem) -> str:
 
 
 def deliver(db: Session, c: Content, groups: list[BrandGroup], *,
-            account_id: uuid.UUID) -> tuple[int, int, dict[uuid.UUID, list[uuid.UUID]]]:
+            account_id: uuid.UUID,
+            entries: dict[uuid.UUID, list[BrandGroup]] | None = None,
+            ) -> tuple[int, int, dict[uuid.UUID, list[uuid.UUID]]]:
     """Create the mentions in each organisation following the brands (in its own tenant
-    context). Returns (mentions created, organisations, {tenant: [mention ids]})."""
+    context). `entries` (entry id → brands, from `assign`) limits each entry to its own
+    brands; without it every entry goes to every brand. Returns (mentions created,
+    organisations, {tenant: [mention ids]})."""
     item = c.item
     verification = "scanner_validated" if c.validated else "scanner_unvalidated"
     url = item.source_url or f"https://scanner.aynpulse/collection/{item.session_id}"
@@ -231,12 +281,16 @@ def deliver(db: Session, c: Content, groups: list[BrandGroup], *,
     tenants: set[uuid.UUID] = set()
     now = datetime.now(UTC)
     for g in groups:
+        mine = [e for e in c.entries
+                if entries is None or any(x.name == g.name for x in entries.get(e.id, []))]
         for t in g.targets:
-            if t.exclude and find_terms(c.text, t.exclude):
+            kept = [e for e in mine if not (t.exclude and find_terms(
+                "\n".join([c.context.get("page_or_group", ""), _entry_text(e)]), t.exclude))]
+            if not kept:
                 continue
             tenants.add(t.tenant_id)
             set_context(db, tenant_id=t.tenant_id, user_id=None)
-            for e in c.entries:
+            for e in kept:
                 body = e.text or e.image_text
                 title = (f"{e.author_name} — {item.platform or 'web'}" if e.kind == "post"
                          else f"{'Réponse' if e.kind == 'reply' else 'Commentaire'} de "
@@ -317,7 +371,8 @@ def run(db: Session, account_id: uuid.UUID, session_id: uuid.UUID) -> str:
         decision = attribute(c, groups, agent_label(s))
         created = orgs = 0
         if decision.status == "delivered":
-            created, orgs, _ = deliver(db, c, decision.groups, account_id=account_id)
+            created, orgs, _ = deliver(db, c, decision.groups, account_id=account_id,
+                                       entries=decision.entries)
             set_scanner_context(db, account_id=account_id)
         att = db.get(ScannerAttribution, item_id) or ScannerAttribution(
             item_id=item_id, account_id=account_id, session_id=session_id)

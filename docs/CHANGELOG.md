@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.7 — Scanner: brands attributed entry by entry (2026-12-21)
+
+### Changed
+- Sending a collection attributes brands **post by post and comment by comment**, automatically: each entry goes to the screenshot's subject (the brand named by the agent, else the brands named in the post, else the model) plus every followed brand it names itself; a reply also goes to the brands its parent comment names. A comment about a competitor under a brand's post now reaches that competitor's followers, without the rest of the thread. Before, the whole screenshot went to the subject only (brand named by the agent) or to every brand named anywhere in it.
+- Without the agent's brand, the subject comes from the page or group name and the post; captures with no post (later captures of a thread) keep using the whole text.
+- Exclude keywords apply per entry. The admin review queue applies the same rule to the brand it picks.
+
 ## 0.31.6 — Scanner: brand list to scroll (2026-12-20)
 
 ### Changed
