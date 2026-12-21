@@ -264,7 +264,7 @@ async def _thread(conn: Connection) -> None:
     except AppError as e:                                  # rate limit, collection closed…
         reason = e.code
     except Exception:  # noqa: BLE001
-        log.warning("scanner_thread_capture_failed")
+        log.warning("scanner_thread_capture_failed", exc_info=True)
         reason = "error"
     finally:
         conn.thread_task = None
