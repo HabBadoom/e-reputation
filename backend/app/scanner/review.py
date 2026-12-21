@@ -103,7 +103,12 @@ def decide(db: Session, ctx: Any, item_id: uuid.UUID, *, brand_names: list[str],
         if item is None:
             raise NotFound("Screenshot not found", code="item_not_found")
         content = transmit._content(db, item)
-        created, orgs, _ = transmit.deliver(db, content, chosen, account_id=account_id)
+        # The administrator picks the subject; comments naming another followed brand go
+        # to it too, as in automatic sending.
+        entries = transmit.assign(content, chosen, groups)
+        chosen = list({g.name: g for gs in entries.values() for g in gs}.values()) or chosen
+        created, orgs, _ = transmit.deliver(db, content, chosen, account_id=account_id,
+                                            entries=entries)
     set_scanner_context(db, account_id=account_id)
     att = db.get(ScannerAttribution, item_id)
     assert att is not None
