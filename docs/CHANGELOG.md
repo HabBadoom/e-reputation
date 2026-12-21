@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.8 — Scanner: "Capturer tout le fil" scrolls the right area (2026-12-21)
+
+### Fixed
+- "Capturer tout le fil" took one capture and stopped when the area moved by the wheel was not the one under the last click (Facebook nests its scrolling areas; a post opened from a link). It now follows whatever actually scrolled (the last scroll event), and if the wheel moved nothing it scrolls the area directly, then the page; it stops only when nothing can move.
+- Thread capture failures are logged with their traceback; `scripts/scanner-browser-status.sh` (settings, errors, last captures).
+
 ## 0.31.7 — Scanner: brands attributed entry by entry (2026-12-21)
 
 ### Changed

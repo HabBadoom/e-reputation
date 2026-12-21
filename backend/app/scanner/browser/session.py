@@ -103,6 +103,32 @@ _FIND_SCROLLER = """(pt) => {
   window.__scannerScroller = el;
   return true;
 }"""
+# Whatever actually scrolls (Facebook nests its scrolling areas, and the one under the click is
+# not always the one the wheel moves): the element of the last "scroll" event becomes the
+# scroller measured from then on.
+_WATCH_SCROLL = """() => {
+  if (!window.__scannerWatching) {
+    window.__scannerWatching = true;
+    document.addEventListener("scroll", (e) => {
+      window.__scannerMoved = e.target === document ? document.scrollingElement : e.target;
+    }, {capture: true, passive: true});
+  }
+  window.__scannerMoved = null;
+}"""
+_MOVED = """() => {
+  const m = window.__scannerMoved;
+  if (m) window.__scannerScroller = m;
+  return !!m;
+}"""
+_SCROLL_BY = """(step) => {
+  const el = window.__scannerScroller || document.scrollingElement;
+  const top = el.scrollTop;
+  el.scrollBy(0, step);
+  if (el.scrollTop !== top) return true;
+  const y = window.scrollY;
+  window.scrollBy(0, step);
+  return window.scrollY !== y;
+}"""
 _SCROLL_STATE = """() => {
   const el = window.__scannerScroller || document.scrollingElement;
   return {top: el.scrollTop, height: el.clientHeight || window.innerHeight};
@@ -343,12 +369,15 @@ class AgentSession:
                 return "limit"
             before = await self.page.evaluate(_SCROLL_STATE)
             step = max(200, int(before["height"] * 0.85))   # 15 % overlap: nothing cut
+            await self.page.evaluate(_WATCH_SCROLL)
             await self.page.mouse.move(x, y)
             await self.page.mouse.wheel(0, step)
             await self.page.wait_for_timeout(settle_ms)
-            after = await self.page.evaluate(_SCROLL_STATE)
-            if after["top"] <= before["top"] + 2:     # did not move: the thread is complete
-                return "end"
+            if not await self.page.evaluate(_MOVED):
+                # The wheel moved nothing: scroll the area directly, then the page.
+                if not await self.page.evaluate(_SCROLL_BY, step):
+                    return "end"              # nothing can move: the thread is complete
+                await self.page.wait_for_timeout(settle_ms)
         return "limit"
 
     async def capture(self, *, full_page: bool = False) -> Capture:
