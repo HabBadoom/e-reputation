@@ -19,9 +19,10 @@ _FILENAME_PATTERNS = [
     re.compile(r"(?P<y>20\d\d)-?(?P<m>\d\d)-?(?P<d>\d\d)[-_]"
                r"(?P<H>\d\d)-?(?P<M>\d\d)-?(?P<S>\d\d)"),
 ]
-# Scanner's own browser captures: "capture-host-20261123-081426.png" (UTC)
+# Scanner's own browser captures: "capture-host-20261123-081426.png" (UTC), and images cut
+# from a screen recording: "capture-video-0m42s-20261123-081426.jpg" (UTC)
 _SCANNER_CAPTURE = re.compile(r"^capture-.*-(?P<y>20\d\d)(?P<m>\d\d)(?P<d>\d\d)"
-                              r"-(?P<H>\d\d)(?P<M>\d\d)(?P<S>\d\d)\.png$")
+                              r"-(?P<H>\d\d)(?P<M>\d\d)(?P<S>\d\d)\.(?:png|jpg)$")
 
 
 def captured_at(filename: str, fallback: datetime, tz: str) -> datetime:

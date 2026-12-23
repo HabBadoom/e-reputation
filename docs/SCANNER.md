@@ -173,6 +173,42 @@ access (checked in CI). When storage is down, the upload fails as a whole (503
 `storage_unavailable`) and nothing half-done is kept. Removing an item deletes its object after
 the database commit.
 
+## Screen recordings (0.32.0)
+
+Agents on a phone can record the screen while scrolling a post's comments (Facebook, TikTok,
+Instagram apps…) and import the video in the same zone as screenshots (MP4, MOV, WebM; up to
+5 minutes and 300 MB). The server cuts it into still images; each one becomes a screenshot of
+the collection, read, validated and sent like any other. **The video is deleted once cut**;
+only the images stay (30 days after sending, as screenshots).
+
+- **Upload in parts** (`app/scanner/videos.py`, table `scanner_video_uploads`, migration 0048):
+  `POST /sessions/{id}/videos` `{filename, size_bytes}` → part size (8 MB) and count; each part
+  `PUT /videos/{id}/parts/{n}` (raw body; sent again = replaced); `POST /videos/{id}/complete`.
+  The Scanner app retries each part (2, 4, 8, 16 s) and resumes after a reload (the video id is
+  kept in the browser per file), so a dropped mobile connection only resends missing parts.
+  The first part must look like MP4/MOV or WebM; the last one must match the declared size.
+- **Cutting** (`scanner.video` job, worker): parts joined in a temporary file, decoded by
+  FFmpeg through PyAV in a **child process with CPU-time and memory limits**
+  (`app/scanner/video_cut.py`). Images kept: sampled 4 times a second, each sample reduced to a
+  32 × 256 thumbnail whose vertical shift from the previous one is measured; an image is kept
+  when the screen rests on new content (≥ 15 % of a screen scrolled, or a new screen), every
+  70 % of a screen while scrolling without a pause (consecutive images overlap, no comment
+  skipped), and at the end if anything is new. At most 80 images; a longer video is cut up to
+  the limit (`frames_truncated`).
+- Images are named `capture-video-0m42s-20261222-091542.jpg`: time in the video, then the
+  capture time (UTC) used to turn "3 h" into a date — from the recording's file name (Android
+  `Screen_Recording_20261222_101500`), else the video's creation time, else upload time minus
+  the duration. Exact duplicates are refused and repeated comments linked, as for screenshots.
+- Errors shown to the agent: `unsupported_video`, `video_too_large`, `video_too_long`,
+  `corrupt_video`, `no_frames`, `no_new_frames`, `video_timeout`, `video_failed`,
+  `session_not_open`. Parts of uploads left unfinished or failed are deleted by the daily
+  maintenance after 24 h (`scanner_stale_video_uploads()`, status `expired`).
+- Sound is ignored (transcription of spoken videos: possible later, to be tested on Darija).
+
+Advice to agents: scroll slowly with a short pause after each movement (pauses give sharp
+images), open "Voir plus" / "Voir les réponses" before recording, turn on "Do not disturb",
+and start on the post itself (it gives the brand).
+
 ## Sending to AynPulse (phase 7)
 
 The agent presses **"Envoyer ma collecte à AynPulse"** (confirmation shows how many screenshots,
@@ -376,6 +412,11 @@ Expected-text files contain real names: keep them out of git.
 | GET / PATCH | `/scanner/sessions/{id}` | PATCH `{title}` |
 | POST | `/scanner/sessions/{id}/cancel` | Open collections only (409 `session_not_open`) |
 | POST | `/scanner/sessions/{id}/screenshots` | Multipart `files` (PNG/JPEG/WebP) → `{results: [{filename, status, code, item_id}], items, session}`; 413 `too_many_files`, 409 `session_not_open`, 503 `storage_unavailable` |
+| POST | `/scanner/sessions/{id}/videos` | `{filename, size_bytes}` → upload (part size, count); 422 `unsupported_video` / `video_too_large` |
+| GET | `/scanner/sessions/{id}/videos`, `/scanner/videos/{id}` | Uploads and their status (`uploading → queued → processing → done / failed`), `frames_added` |
+| PUT | `/scanner/videos/{id}/parts/{n}` | Raw body; 422 `invalid_part`, `invalid_part_size`, `unsupported_video` (first part) |
+| POST | `/scanner/videos/{id}/complete` | Queues the cutting; 409 `video_parts_missing` |
+| DELETE | `/scanner/videos/{id}` | Forgets an upload (not while it is cut); images already added stay |
 | GET | `/scanner/sessions/{id}/items` | Items in order, with file metadata and read-back URL |
 | PUT | `/scanner/sessions/{id}/items/order` | `{item_ids}`: every item exactly once (409 `invalid_order`) |
 | DELETE | `/scanner/items/{id}` | Removes the item and its file (open collections only) |
@@ -413,6 +454,12 @@ Platform administration (`/api/v1/admin/scanner/*`, platform admin + MFA):
 | `REPINTEL_SCANNER_BASE_URL` | `http://localhost:3001` | Public URL of the Scanner web app |
 | `REPINTEL_SCANNER_COOKIE_DOMAIN` | unset | Cookie domain for `sc_*` cookies (host-only when unset) |
 | `REPINTEL_SCANNER_MAX_ITEMS_PER_SESSION` | `500` | Items per collection |
+| `REPINTEL_SCANNER_VIDEO_ENABLED` | `true` | Screen recordings import |
+| `REPINTEL_SCANNER_VIDEO_MAX_BYTES` / `_MAX_SECONDS` / `_MAX_FRAMES` | 300 MB / `300` / `80` | Limits per video |
+| `REPINTEL_SCANNER_VIDEO_PART_BYTES` | 8 MB | Size of each uploaded part |
+| `REPINTEL_SCANNER_VIDEO_SAMPLE_FPS` | `4` | Samples per second examined when cutting |
+| `REPINTEL_SCANNER_VIDEO_DECODE_TIMEOUT_SECONDS` / `_DECODE_MEMORY_MB` | `600` / `1536` | Limits of the decoding child process |
+| `REPINTEL_SCANNER_VIDEOS_PER_HOUR` | `30` | Videos an agent may start per hour |
 | `REPINTEL_SCANNER_UPLOAD_MAX_BYTES` | `10485760` | Per file |
 | `REPINTEL_SCANNER_UPLOAD_MAX_PIXELS` / `_MAX_SIDE` | `40000000` / `12000` | Image dimension limits |
 | `REPINTEL_SCANNER_UPLOAD_MAX_FILES_PER_REQUEST` | `20` | Files per upload request |

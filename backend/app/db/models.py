@@ -9,6 +9,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
@@ -1199,6 +1200,27 @@ class ScannerUploadedFile(Base):
     dhash: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = _created()
     retention_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ScannerVideoUpload(Base):
+    """A screen recording uploaded in parts, then cut into screenshots (0048)."""
+    __tablename__ = "scanner_video_uploads"
+    id: Mapped[uuid.UUID] = _pk()
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    session_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    mime_type: Mapped[str] = mapped_column(String(50))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    part_bytes: Mapped[int] = mapped_column()
+    parts_total: Mapped[int] = mapped_column()
+    parts_received: Mapped[list[int]] = mapped_column(ARRAY(Integer), default=list)
+    status: Mapped[str] = mapped_column(String(20), default="uploading")
+    error_code: Mapped[str | None] = mapped_column(String(50))
+    duration_seconds: Mapped[float | None] = mapped_column(Float)
+    frames_added: Mapped[int] = mapped_column(default=0)
+    frames_truncated: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _created()
 
 
 class ScannerExtraction(Base):

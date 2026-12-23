@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32.0 — Scanner: screen recordings (2026-12-23)
+
+### Added
+- Scanner: import a **screen recording** (MP4, MOV, WebM; 5 minutes, 300 MB at most) in the same zone as screenshots. Sent in 8 MB parts, each retried, resumable after a reload. The worker cuts it into still images (rest points on new content, and every 70 % of a screen while scrolling so images overlap; 80 at most), each added as a screenshot named with its time in the video and its capture time; the video is then deleted. Decoding runs in a child process with CPU-time and memory limits (PyAV / FFmpeg). Sound is ignored.
+- Migration 0048: `scanner_video_uploads` (own agent only, RLS) and `scanner_stale_video_uploads()` for the daily clean-up of abandoned parts (24 h).
+- API: `POST /scanner/sessions/{id}/videos`, `GET /scanner/sessions/{id}/videos`, `GET /scanner/videos/{id}`, `PUT /scanner/videos/{id}/parts/{n}`, `POST /scanner/videos/{id}/complete`, `DELETE /scanner/videos/{id}`.
+- Dependencies: `av` (PyAV, bundles FFmpeg) and `numpy`.
+
 ## 0.31.8 — Scanner: "Capturer tout le fil" scrolls the right area (2026-12-21)
 
 ### Fixed

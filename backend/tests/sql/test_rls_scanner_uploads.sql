@@ -106,5 +106,48 @@ BEGIN
 END $$;
 SELECT 'PASS 3: browser profiles are private to their account';
 
+-- screen recordings (0048): own uploads only, size and part layout never rewritten, stale
+-- uploads listed to the daily clean-up whatever the account
+SELECT set_config('app.scanner_account_id', :sa, true);
+INSERT INTO scanner_video_uploads (id, account_id, session_id, mime_type, size_bytes, part_bytes,
+                                   parts_total)
+  VALUES ('5ca00000-0000-0000-0000-0000000000f1', :sa, :sess_a, 'video/mp4', 100, 50, 2);
+UPDATE scanner_video_uploads SET parts_received = '{1}', updated_at = now() - interval '2 days';
+DO $$
+BEGIN
+  BEGIN
+    UPDATE scanner_video_uploads SET size_bytes = 1;
+    RAISE EXCEPTION 'video size rewritten by the API role';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('app.scanner_account_id', :sb, true);
+DO $$
+DECLARE n int;
+BEGIN
+  ASSERT (SELECT count(*) FROM scanner_video_uploads) = 0, 'B sees A videos';
+  UPDATE scanner_video_uploads SET status = 'failed';
+  GET DIAGNOSTICS n = ROW_COUNT; ASSERT n = 0, 'B changed A video';
+  DELETE FROM scanner_video_uploads;
+  GET DIAGNOSTICS n = ROW_COUNT; ASSERT n = 0, 'B deleted A video';
+  BEGIN   -- B's video in A's collection
+    INSERT INTO scanner_video_uploads (id, account_id, session_id, mime_type, size_bytes,
+                                       part_bytes, parts_total)
+      VALUES (gen_random_uuid(), '5cb00000-0000-0000-0000-0000000000b1',
+              '5ca00000-0000-0000-0000-00000000a5e5', 'video/mp4', 10, 10, 1);
+    RAISE EXCEPTION 'video attached to another account''s collection';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  BEGIN   -- a video planted for A
+    INSERT INTO scanner_video_uploads (id, account_id, session_id, mime_type, size_bytes,
+                                       part_bytes, parts_total)
+      VALUES (gen_random_uuid(), '5ca00000-0000-0000-0000-0000000000a1',
+              '5ca00000-0000-0000-0000-00000000a5e5', 'video/mp4', 10, 10, 1);
+    RAISE EXCEPTION 'video planted for another account';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  ASSERT (SELECT count(*) FROM scanner_stale_video_uploads(24)
+          WHERE id = '5ca00000-0000-0000-0000-0000000000f1') = 1,
+         'stale uploads not listed to the clean-up';
+END $$;
+SELECT 'PASS 4: screen recordings are private to their account';
+
 ROLLBACK;
 SELECT 'ALL SCANNER UPLOAD RLS TESTS PASSED';

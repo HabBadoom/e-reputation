@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/providers";
 import { Button } from "@/components/ui";
 import {
-  ACCEPTED_TYPES, ApiError, api, openLinkInBrowser, uploadScreenshots,
-  type CollectionItem, type CollectionSession, type FileResult, type UploadResult,
+  ACCEPTED_TYPES, ApiError, VIDEO_TYPES, api, isVideo, openLinkInBrowser, putVideoPart, uploadScreenshots, videos,
+  type CollectionItem, type CollectionSession, type FileResult, type UploadResult, type VideoUpload,
 } from "@/lib/api";
 import { hasMessage, type MessageKey } from "@/lib/i18n";
 
-type QueueState = "uploading" | "added" | "duplicate" | "rejected" | "error";
+type QueueState = "uploading" | "processing" | "added" | "duplicate" | "rejected" | "error";
 
 interface Queued {
   key: string;            // name + size + lastModified: same file picked twice is skipped
@@ -20,9 +20,23 @@ interface Queued {
   state: QueueState;
   progress: number;
   code: string | null;
+  video?: VideoUpload;    // screen recordings: the server's view of the upload and cutting
 }
 
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+const RESUME = "scanner.video:";   // localStorage: file key → video id, to resume after a reload
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const remember = (key: string, id: string | null) => {
+  try {
+    if (id) localStorage.setItem(RESUME + key, id);
+    else localStorage.removeItem(RESUME + key);
+  } catch { /* private mode: no resume after a reload, the rest works */ }
+};
+const recall = (key: string) => {
+  try { return localStorage.getItem(RESUME + key); } catch { return null; }
+};
+const retriable = (e: unknown) =>
+  !(e instanceof ApiError) || e.status === 0 || e.status === 429 || e.status >= 500;
 
 /** Screenshot-first add zone: drag and drop, file picker, camera on phones. Each file uploads on
  *  its own (progress, retry); the zone stays ready for the next screenshot. */
@@ -48,7 +62,76 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
     qc.invalidateQueries({ queryKey: ["sessions"] });
   };
 
+  /** A screen recording: sent in parts (each retried, the whole resumable), then cut into
+   *  screenshots by the server. Returns the number of images added to the collection. */
+  const sendVideo = async (entry: Queued): Promise<number> => {
+    const f = entry.file;
+    update(entry.key, { state: "uploading", progress: 0, code: null });
+    try {
+      let v: VideoUpload | null = null;
+      const saved = recall(entry.key);
+      if (saved) {
+        try {
+          const old = await videos.get(saved);
+          if (old.session_id === session.id && old.size_bytes === f.size && old.status !== "expired"
+              && old.status !== "failed") v = old;
+        } catch { /* forgotten by the server: start again */ }
+      }
+      if (!v) {
+        v = await videos.start(session.id, f);
+        remember(entry.key, v.id);
+      }
+      if (v.status === "uploading") {
+        const part = v.part_bytes;
+        const sizeOf = (n: number) => Math.min(part, f.size - (n - 1) * part);
+        const done = new Set(v.parts_received);
+        let sent = Array.from(done).reduce((a, n) => a + sizeOf(n), 0);
+        for (let n = 1; n <= v.parts_total; n++) {
+          if (done.has(n)) continue;
+          const blob = f.slice((n - 1) * part, (n - 1) * part + sizeOf(n));
+          for (let attempt = 0; ; attempt++) {
+            try {
+              await putVideoPart(v.id, n, blob, (p) => update(entry.key, { progress: (sent + p * blob.size) / f.size }));
+              break;
+            } catch (e) {
+              if (!retriable(e) || attempt >= 4) throw e;
+              await sleep(2000 * 2 ** attempt);      // 2, 4, 8, 16 s: a mobile connection coming back
+            }
+          }
+          sent += blob.size;
+          update(entry.key, { progress: sent / f.size });
+        }
+        v = await videos.complete(v.id);
+      }
+      update(entry.key, { state: "processing", progress: 1, video: v });
+      let misses = 0;
+      while (v.status === "queued" || v.status === "processing") {
+        await sleep(3000);
+        try {
+          v = await videos.get(v.id);
+          misses = 0;
+          update(entry.key, { video: v });
+        } catch (e) {
+          if (!retriable(e) || ++misses > 20) throw e;
+        }
+      }
+      remember(entry.key, null);
+      qc.invalidateQueries({ queryKey: ["items", session.id] });
+      qc.invalidateQueries({ queryKey: ["session", "current"] });
+      if (v.status === "done" && v.frames_added > 0) {
+        update(entry.key, { state: "added", video: v });
+        return v.frames_added;
+      }
+      update(entry.key, { state: "rejected", code: v.error_code ?? "video_failed", video: v });
+      return 0;
+    } catch (e) {
+      update(entry.key, { state: "error", code: e instanceof ApiError ? e.code : "network_error" });
+      return 0;
+    }
+  };
+
   const send = async (entry: Queued) => {
+    if (isVideo(entry.file)) return (await sendVideo(entry)) > 0;
     update(entry.key, { state: "uploading", progress: 0, code: null });
     try {
       const r = await uploadScreenshots(session.id, [entry.file], (p) => update(entry.key, { progress: p }));
@@ -77,8 +160,9 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
       const key = fileKey(file);
       if (known.has(key)) continue;
       known.add(key);
-      const ok = ACCEPTED_TYPES.includes(file.type);
-      fresh.push({ key, file, preview: ok ? URL.createObjectURL(file) : "", state: ok ? "uploading" : "rejected",
+      const video = isVideo(file);
+      const ok = video || ACCEPTED_TYPES.includes(file.type);
+      fresh.push({ key, file, preview: ok && !video ? URL.createObjectURL(file) : "", state: ok ? "uploading" : "rejected",
                    progress: 0, code: ok ? null : "unsupported_type" });
     }
     if (!fresh.length) return;
@@ -86,7 +170,9 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
     setQueue((qs) => [...qs, ...fresh]);
     let added = 0;
     for (const entry of fresh.filter((f) => f.state === "uploading")) {
-      if (await send(entry)) added += 1;   // one at a time: honest progress, gentle on mobile data
+      // One at a time: honest progress, gentle on mobile data. A video counts its images.
+      if (isVideo(entry.file)) added += await sendVideo(entry);
+      else if (await send(entry)) added += 1;
     }
     if (added) setNotice(t(added === 1 ? "upload.addedOne" : "upload.addedMany", { n: added }));
   };
@@ -114,7 +200,7 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
           )}
         </div>
         <p className="mt-3 text-xs text-ink-mute">{t("upload.hint")}</p>
-        <input ref={picker} type="file" accept={ACCEPTED_TYPES.join(",")} multiple hidden
+        <input ref={picker} type="file" accept={[...ACCEPTED_TYPES, ...VIDEO_TYPES, ".mov", ".mp4", ".webm"].join(",")} multiple hidden
                onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
         <input ref={camera} type="file" accept="image/*" capture="environment" hidden
                onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
@@ -129,6 +215,11 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
               {q.preview ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={q.preview} alt="" className="h-28 w-full object-cover object-top" />
+              ) : isVideo(q.file) ? (
+                <div className="flex h-28 flex-col items-center justify-center gap-1 bg-paper-sunk text-ink-mute">
+                  <span className="text-2xl" aria-hidden>🎬</span>
+                  <span>{t("upload.video.label")}</span>
+                </div>
               ) : <div className="h-28 bg-paper-sunk" />}
               <div className="space-y-1 p-2">
                 <p className="truncate" title={q.file.name}>{q.file.name}</p>
@@ -138,14 +229,24 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
                     <div className="h-1.5 rounded bg-brand" style={{ width: `${Math.round(q.progress * 100)}%` }} />
                   </div>
                 )}
-                {q.state === "added" && <p className="text-signal-pos">{t("upload.added")}</p>}
+                {q.state === "uploading" && isVideo(q.file) && (
+                  <p className="text-ink-mute">{t("upload.video.sending", { pct: Math.round(q.progress * 100) })}</p>
+                )}
+                {q.state === "processing" && <p className="text-ink-soft">{t("upload.video.cutting")}</p>}
+                {q.state === "added" && !q.video && <p className="text-signal-pos">{t("upload.added")}</p>}
+                {q.state === "added" && q.video && (
+                  <p className="text-signal-pos">
+                    {t(q.video.frames_added === 1 ? "upload.video.doneOne" : "upload.video.doneMany", { n: q.video.frames_added })}
+                    {q.video.frames_truncated && <span className="block text-signal-warn">{t("upload.video.truncated")}</span>}
+                  </p>
+                )}
                 {q.state === "duplicate" && <p className="text-signal-warn">{t("upload.duplicate")}</p>}
                 {(q.state === "rejected" || q.state === "error") && <p className="text-signal-neg">{reason(q.code)}</p>}
                 <div className="flex gap-2">
                   {q.state === "error" && (
                     <button className="text-brand hover:underline" onClick={() => void send(q)}>{t("upload.retry")}</button>
                   )}
-                  {q.state !== "uploading" && q.state !== "added" && (
+                  {q.state !== "uploading" && (q.state !== "added" || q.video) && (
                     <button className="text-ink-mute hover:underline" onClick={() => {
                       URL.revokeObjectURL(q.preview);
                       setQueue((qs) => qs.filter((x) => x.key !== q.key));
