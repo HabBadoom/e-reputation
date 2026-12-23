@@ -109,7 +109,7 @@ def cut(path: str, out_dir: str, max_seconds: float, max_frames: int, fps: float
 
     out = Path(out_dir)
     try:
-        container = av.open(path, metadata_errors="ignore")
+        container = av.open(path)
     except (av.FFmpegError, OSError, UnicodeDecodeError):
         return {"error": "unsupported_video"}
     with container:
