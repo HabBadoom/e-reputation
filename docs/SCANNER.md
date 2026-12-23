@@ -189,11 +189,13 @@ only the images stay (30 days after sending, as screenshots).
   The first part must look like MP4/MOV or WebM; the last one must match the declared size.
 - **Cutting** (`scanner.video` job, worker): parts joined in a temporary file, decoded by
   FFmpeg through PyAV in a **child process with CPU-time and memory limits**
-  (`app/scanner/video_cut.py`). Images kept: sampled 4 times a second, each sample reduced to a
-  32 × 256 thumbnail whose vertical shift from the previous one is measured; an image is kept
+  (`app/scanner/video_cut.py`). Images kept: sampled 4 times a second; a first pass finds the
+  **area that scrolls** (on a computer often one column, e.g. comments beside a post's photo);
+  that area of each sample is reduced to a 32 × 256 thumbnail whose vertical shift from the
+  previous one is measured; a second pass saves the full screen of the samples kept. An image is kept
   when the screen rests on new content (≥ 15 % of a screen scrolled, or a new screen), every
   70 % of a screen while scrolling without a pause (consecutive images overlap, no comment
-  skipped), and at the end if anything is new. At most 80 images; a longer video is cut up to
+  skipped), and at the end if ≥ 5 % scrolled since the last one. At most 80 images; a longer video is cut up to
   the limit (`frames_truncated`).
 - Images are named `capture-video-0m42s-20261222-091542.jpg`: time in the video, then the
   capture time (UTC) used to turn "3 h" into a date — from the recording's file name (Android

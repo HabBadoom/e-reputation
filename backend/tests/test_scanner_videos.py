@@ -62,6 +62,26 @@ def test_selector_new_screen_and_tail():
     assert sel.tail() is True
 
 
+def test_region_finds_the_scrolling_column():
+    """A computer recording: a still photo on the left, the comments scrolling on the right
+    (user's recording of 2026-12-23: only 2 images before 0.32.1, the scroll drowned out)."""
+    rng = np.random.default_rng(3)
+    photo = (rng.random((ROWS, 48)) * 255).astype(np.uint8)
+    thread = (rng.random((ROWS * 6, 16)) * 255).astype(np.uint8)
+    offsets = [0, 0, 0, 40, 80, 120, 160, 160, 160] + list(range(200, 601, 40)) + [600, 600]
+    stack = np.stack([np.hstack([photo, thread[o:o + ROWS]]) for o in offsets])
+    area = video_cut.region(stack)
+    assert area[2] >= 46 and area[3] == 63 and area[0] == 0 and area[1] == ROWS - 1
+    sel = video_cut.Selector()
+    kept = [o for o, t in zip(offsets, stack, strict=True) if sel.feed(video_cut.crop(t, area))]
+    assert kept == [0, 160, 360, 560, 600]
+    # Whole-screen comparison would have missed it: the scroll is a quarter of the screen.
+    whole = video_cut.Selector()
+    assert sum(whole.feed(video_cut.crop(t, (0, ROWS - 1, 0, 63))) for t in stack) < len(kept)
+    # Nothing moves: the whole frame.
+    assert video_cut.region(np.stack([stack[0]] * 5)) == (0, ROWS - 1, 0, 63)
+
+
 def test_frame_names_carry_the_capture_time():
     start = datetime(2026, 12, 22, 9, 15, 0, tzinfo=UTC)
     name = videos.frame_name(start, 42.6)
@@ -97,6 +117,28 @@ def _video(offsets, fps=8) -> bytes:
         st.width, st.height, st.pix_fmt, st.bit_rate = W, H, "yuv420p", 6_000_000
         for i, o in enumerate(offsets):
             frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(page[o:o + H]), format="rgb24")
+            frame.pts, frame.time_base = i, Fraction(1, fps)
+            for p in st.encode(frame):
+                c.mux(p)
+        for p in st.encode():
+            c.mux(p)
+    return buf.getvalue()
+
+
+def _desktop_video(fps=8) -> bytes:
+    """A computer-screen recording: a still block on the left, a column scrolling on the right."""
+    import av
+    page, buf = _page(seed=9), io.BytesIO()
+    left = np.full((H, 270, 3), 90, dtype=np.uint8)
+    left[100:300, 40:230] = 200
+    offsets = [0] * 12 + [400 * i // 8 for i in range(1, 9)] + [400] * 12 \
+        + [400 + 900 * i // 12 for i in range(1, 13)] + [1300] * 12
+    with av.open(buf, "w", format="mp4") as c:
+        st = c.add_stream("mpeg4", rate=fps)
+        st.width, st.height, st.pix_fmt, st.bit_rate = W, H, "yuv420p", 6_000_000
+        for i, o in enumerate(offsets):
+            img = np.ascontiguousarray(np.hstack([left, page[o:o + H, :90]]))
+            frame = av.VideoFrame.from_ndarray(img, format="rgb24")
             frame.pts, frame.time_base = i, Fraction(1, fps)
             for p in st.encode(frame):
                 c.mux(p)
@@ -173,6 +215,23 @@ def test_video_cut_into_screenshots(client, small_parts):
         with pytest.raises(StorageError):
             storage.get(f"scanner/{acct}/{sid}/videos/{v['id']}/part-{n:05d}")
     assert [x["status"] for x in sc.get(f"{S}/sessions/{sid}/videos").json()] == ["done"]
+
+
+def test_desktop_recording_keeps_the_scrolled_column(client, small_parts):
+    data = _desktop_video()
+    sc = scanner_signup(client)
+    sid = current(sc)
+    v = sc.post(f"{S}/sessions/{sid}/videos",
+                json={"filename": "Enregistrement_2026-12-01_075110.mp4",
+                      "size_bytes": len(data)}).json()
+    part = v["part_bytes"]
+    for n in range(1, v["parts_total"] + 1):
+        assert _put(sc, v["id"], n, data[(n - 1) * part:n * part]).status_code == 200
+    assert sc.post(f"{S}/videos/{v['id']}/complete").status_code == 200
+    drain()
+    v = sc.get(f"{S}/videos/{v['id']}").json()
+    assert v["status"] == "done", v
+    assert 3 <= v["frames_added"] <= 6, v
 
 
 def test_video_refusals(client):
