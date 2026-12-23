@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.1 — Scanner: screen recordings from a computer (2026-12-23)
+
+### Fixed
+- A computer-screen recording (post photo still on the left, comments scrolling on the right) gave only 2 images: the whole screen was compared, so the scrolling column, a quarter of the screen, looked at rest. The cutting now finds the **area that scrolls** in a first pass and compares only that area; a second pass saves the full screen of the images kept. On the user's 27-second recording: 11 overlapping images covering the whole thread instead of 2.
+- The last image is kept as soon as 5 % of the area scrolled after the previous one (was 15 %), so the end of the thread is not lost.
+
 ## 0.32.0 — Scanner: screen recordings (2026-12-23)
 
 ### Added
