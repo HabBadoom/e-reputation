@@ -234,6 +234,28 @@ def scanner_extract(db: Session, job: Job) -> None:
                 last_attempt=job.attempts >= job.max_attempts)
 
 
+@handler("scanner.video")
+def scanner_video(db: Session, job: Job) -> None:
+    """Cut one imported screen recording into screenshots (0.32.0), in the agent's context.
+    On the last failed attempt the video shows "failed" to the agent."""
+    import uuid
+
+    from app.scanner import videos
+    try:
+        account_id = uuid.UUID(job.payload["account_id"])
+        video_id = uuid.UUID(job.payload["video_id"])
+    except (KeyError, ValueError) as e:
+        raise PermanentJobError("malformed scanner.video payload") from e
+    try:
+        videos.run(db, account_id, video_id)
+    except Exception:
+        if job.attempts >= job.max_attempts:
+            db.rollback()
+            videos.fail(account_id, video_id)
+            return
+        raise
+
+
 @handler("scanner.transmit")
 def scanner_transmit(db: Session, job: Job) -> None:
     """Send one Scanner collection to AynPulse (phase 7): attribute, deliver, or queue for

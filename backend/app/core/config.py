@@ -155,6 +155,18 @@ class Settings(BaseSettings):
     scanner_upload_max_side: int = Field(default=12_000, ge=100)
     scanner_upload_max_files_per_request: int = Field(default=20, ge=1, le=100)
     scanner_uploads_per_hour: int = Field(default=600, ge=1)
+    # Screen recordings (0.32.0): uploaded in parts, cut into still images by the worker, the
+    # video deleted once cut. Decoding runs in a child process with CPU-time and memory limits.
+    scanner_video_enabled: bool = True
+    scanner_video_max_bytes: int = Field(default=300 * 1024 * 1024, ge=1024 * 1024)
+    scanner_video_max_seconds: int = Field(default=300, ge=5, le=3600)
+    scanner_video_max_frames: int = Field(default=80, ge=1, le=300)
+    scanner_video_part_bytes: int = Field(default=8 * 1024 * 1024, ge=256 * 1024,
+                                          le=64 * 1024 * 1024)
+    scanner_video_sample_fps: float = Field(default=4.0, gt=0, le=15)
+    scanner_video_decode_timeout_seconds: int = Field(default=600, ge=10)
+    scanner_video_decode_memory_mb: int = Field(default=1536, ge=256)
+    scanner_videos_per_hour: int = Field(default=30, ge=1)
     # Phase 4: text extraction from screenshots by a vision model (OpenAI key above). Empty model
     # = extraction off (screenshots stay "pending"). Model ids are never hardcoded.
     scanner_extraction_enabled: bool = True

@@ -202,6 +202,30 @@ class UploadOut(BaseModel):
     session: CollectionSessionOut
 
 
+class VideoIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(gt=0)
+    mime_type: str | None = Field(default=None, max_length=100)
+
+
+class VideoOut(BaseModel):
+    """An imported screen recording: parts received, then the cutting into screenshots."""
+    id: uuid.UUID
+    session_id: uuid.UUID
+    filename: str
+    size_bytes: int
+    part_bytes: int
+    parts_total: int
+    parts_received: list[int]
+    status: Literal["uploading", "queued", "processing", "done", "failed", "expired"]
+    error_code: str | None
+    duration_seconds: float | None
+    frames_added: int
+    frames_truncated: bool
+    created_at: datetime
+    updated_at: datetime
+
+
 class ReorderIn(BaseModel):
     item_ids: list[uuid.UUID] = Field(max_length=2000)
 

@@ -9,6 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.api.deps import client_ip
@@ -43,9 +44,11 @@ from app.modules.scanner.schemas import (
     UploadedFileOut,
     UploadOut,
     ValidateIn,
+    VideoIn,
+    VideoOut,
 )
 from app.scanner import auth as service
-from app.scanner import links, sessions, uploads
+from app.scanner import links, sessions, uploads, videos
 from app.scanner.audit import record
 from app.scanner.deps import (
     ACCESS_COOKIE,
@@ -298,6 +301,98 @@ def upload_screenshots(session_id: uuid.UUID, request: Request,
     db.commit()
     return UploadOut(results=[FileResultOut(**r.__dict__) for r in results],
                      items=_items(db, s.id), session=_one(db, s))
+
+
+# ---- screen recordings (0.32.0) ---------------------------------------------------------------
+def _video(v) -> VideoOut:  # noqa: ANN001
+    return VideoOut.model_validate(v, from_attributes=True)
+
+
+@router.post("/sessions/{session_id}/videos", response_model=VideoOut, status_code=201)
+def start_video(session_id: uuid.UUID, body: VideoIn, request: Request,
+                ctx: ScannerContext = Depends(get_scanner_auth),
+                db: Session = Depends(get_db)) -> VideoOut:
+    """Announce a screen recording (name, size). The answer gives the part size and count;
+    send each part with PUT /videos/{id}/parts/{n}, then POST /videos/{id}/complete."""
+    cfg = get_settings()
+    get_limiter().hit(f"scanner:videos:{ctx.account_id}", cfg.scanner_videos_per_hour, 3600)
+    s = sessions.get(db, session_id)
+    v = videos.start(db, s, filename=body.filename, size_bytes=body.size_bytes,
+                     mime_type=body.mime_type)
+    record(db, account_id=ctx.account_id, action="video.started",
+           target_type="collection_session", target_id=s.id,
+           meta={"bytes": body.size_bytes}, request=request)
+    db.commit()
+    return _video(v)
+
+
+@router.get("/sessions/{session_id}/videos", response_model=list[VideoOut])
+def list_videos(session_id: uuid.UUID, ctx: ScannerContext = Depends(get_scanner_auth),
+                db: Session = Depends(get_db)) -> list[VideoOut]:
+    """The collection's videos still worth showing (not expired)."""
+    from sqlalchemy import select
+
+    from app.db.models import ScannerVideoUpload
+    s = sessions.get(db, session_id)
+    rows = db.scalars(select(ScannerVideoUpload).where(
+        ScannerVideoUpload.session_id == s.id, ScannerVideoUpload.status != "expired")
+        .order_by(ScannerVideoUpload.created_at)).all()
+    return [_video(v) for v in rows]
+
+
+@router.get("/videos/{video_id}", response_model=VideoOut)
+def get_video(video_id: uuid.UUID, ctx: ScannerContext = Depends(get_scanner_auth),
+              db: Session = Depends(get_db)) -> VideoOut:
+    return _video(videos.get(db, video_id))
+
+
+@router.put("/videos/{video_id}/parts/{n}", response_model=VideoOut)
+async def put_video_part(video_id: uuid.UUID, n: int, request: Request,
+                         ctx: ScannerContext = Depends(get_scanner_auth),
+                         db: Session = Depends(get_db)) -> VideoOut:
+    """One part of the video, as the raw request body (application/octet-stream). Sending a
+    part again replaces it; the answer lists the parts received so far."""
+    limit = get_settings().scanner_video_part_bytes
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise AppError("This part is too large", code="invalid_part_size", status_code=413)
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise AppError("This part is too large", code="invalid_part_size", status_code=413)
+        chunks.append(chunk)
+    data = b"".join(chunks)
+
+    def save() -> VideoOut:
+        v = videos.put_part(db, videos.get(db, video_id), n, data)
+        db.commit()
+        return _video(v)
+    return await run_in_threadpool(save)
+
+
+@router.post("/videos/{video_id}/complete", response_model=VideoOut)
+def complete_video(video_id: uuid.UUID, request: Request,
+                   ctx: ScannerContext = Depends(get_scanner_auth),
+                   db: Session = Depends(get_db)) -> VideoOut:
+    """Every part is in: queue the cutting into screenshots."""
+    v = videos.get(db, video_id, lock=True)
+    videos.complete(db, v, sessions.get(db, v.session_id))
+    record(db, account_id=ctx.account_id, action="video.uploaded",
+           target_type="collection_session", target_id=v.session_id,
+           meta={"bytes": v.size_bytes}, request=request)
+    db.commit()
+    return _video(v)
+
+
+@router.delete("/videos/{video_id}", status_code=204)
+def cancel_video(video_id: uuid.UUID, ctx: ScannerContext = Depends(get_scanner_auth),
+                 db: Session = Depends(get_db)) -> Response:
+    """Drop an upload (unfinished, failed or done); its images, if any, stay."""
+    keys = videos.cancel(db, videos.get(db, video_id))
+    db.commit()
+    videos.delete_parts(keys)
+    return Response(status_code=204)
 
 
 @router.get("/sessions/{session_id}/items", response_model=list[ItemOut])

@@ -94,10 +94,18 @@ def run(now: datetime | None = None) -> dict[str, Any]:
     cfg = get_settings()
     if not cfg.scanner_enabled:
         return {}
+    from app.scanner import videos
+    try:
+        stale_videos = videos.cleanup(now)
+    except Exception:
+        log.exception("scanner_video_cleanup_failed")
+        stale_videos = 0
     with session_scope() as db:
         accounts = [r[0] for r in db.execute(
             text("SELECT * FROM scanner_retention_accounts(:d)"),
             {"d": cfg.scanner_retention_idle_days})]
+    if stale_videos:
+        log.info("scanner_video_cleanup", extra={"videos": stale_videos})
     stats = {"accounts": 0, "files": 0, "collections": 0}
     for account_id in accounts:
         try:

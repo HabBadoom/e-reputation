@@ -31,7 +31,8 @@ from app.modules.notifications.email import MemoryProvider, get_email_provider  
 
 DATA_TABLES = [
     "scanner_attributions", "scanner_extracted_entries", "scanner_extractions",
-    "scanner_browser_profiles", "scanner_uploaded_files", "scanner_audit_logs",
+    "scanner_browser_profiles", "scanner_uploaded_files", "scanner_video_uploads",
+    "scanner_audit_logs",
     "scanner_collection_items",
     "scanner_collection_sessions",
     "scanner_refresh_tokens", "scanner_accounts",

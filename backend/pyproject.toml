@@ -23,6 +23,9 @@ dependencies = [
     "pillow>=11.0",
     "python-multipart>=0.0.9",
     "boto3>=1.36",
+    # Scanner screen recordings (0.32.0): FFmpeg through PyAV, frame comparison with NumPy
+    "av>=14.0",
+    "numpy>=2.0",
 ]
 
 [dependency-groups]

@@ -245,6 +245,70 @@ export function uploadScreenshots(
   });
 }
 
+// Screen recordings (0.32.0): announced, sent in parts, then cut into screenshots by the server.
+export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-m4v"];
+const VIDEO_EXTENSIONS = ["mp4", "m4v", "mov", "webm", "mkv"];
+export const isVideo = (f: File) =>
+  VIDEO_TYPES.includes(f.type) || VIDEO_EXTENSIONS.includes((f.name.split(".").pop() ?? "").toLowerCase());
+
+export interface VideoUpload {
+  id: string;
+  session_id: string;
+  filename: string;
+  size_bytes: number;
+  part_bytes: number;
+  parts_total: number;
+  parts_received: number[];
+  status: "uploading" | "queued" | "processing" | "done" | "failed" | "expired";
+  error_code: string | null;
+  duration_seconds: number | null;
+  frames_added: number;
+  frames_truncated: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const videos = {
+  start: (sessionId: string, f: File) =>
+    api.post<VideoUpload>(`/sessions/${sessionId}/videos`, { filename: f.name, size_bytes: f.size, mime_type: f.type || null }),
+  get: (id: string) => api.get<VideoUpload>(`/videos/${id}`),
+  complete: (id: string) => api.post<VideoUpload>(`/videos/${id}/complete`),
+  cancel: (id: string) => api.del<void>(`/videos/${id}`),
+};
+
+/** Send one part of a video (raw bytes) with progress. Same auth, CSRF and refresh-on-401
+ *  behaviour as `api`. */
+export function putVideoPart(id: string, n: number, blob: Blob, onProgress: (fraction: number) => void,
+                             retry = true): Promise<VideoUpload> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", `${BASE}/videos/${id}/parts/${n}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("accept", "application/json");
+    xhr.setRequestHeader("content-type", "application/octet-stream");
+    const csrf = readCookie("sc_csrf");
+    if (csrf) xhr.setRequestHeader("x-csrf-token", decodeURIComponent(csrf));
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onerror = () => reject(new ApiError(0, "network_error", "Network error"));
+    xhr.ontimeout = xhr.onerror;
+    xhr.timeout = 180_000;
+    xhr.onload = async () => {
+      if (xhr.status === 401 && retry && (await tryRefresh())) {
+        putVideoPart(id, n, blob, onProgress, false).then(resolve, reject);
+        return;
+      }
+      let data: { error?: { code?: string; message?: string; details?: unknown; request_id?: string } } | null = null;
+      try { data = JSON.parse(xhr.responseText); } catch { data = null; }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as unknown as VideoUpload);
+      else {
+        const e = data?.error ?? {};
+        reject(new ApiError(xhr.status, e.code ?? "http_error", e.message ?? xhr.statusText, e.details, e.request_id));
+      }
+    };
+    xhr.send(blob);
+  });
+}
+
 // Built-in browser (scanner-browser service, WebSocket). `ws_url` empty = same origin.
 export interface BrowserInfo {
   enabled: boolean;
