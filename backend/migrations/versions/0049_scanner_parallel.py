@@ -5,14 +5,14 @@ The partial unique index "one open collection per account" is replaced by a plai
 the limit (`REPINTEL_SCANNER_MAX_OPEN_COLLECTIONS`, 5) is enforced by the API under an
 advisory lock per account.
 
-Revision ID: 0049_scanner_parallel_collections
+Revision ID: 0049_scanner_parallel
 Revises: 0048_scanner_videos
 Create Date: 2026-12-24
 """
 
 from alembic import op
 
-revision = "0049_scanner_parallel_collections"
+revision = "0049_scanner_parallel"
 down_revision = "0048_scanner_videos"
 branch_labels = None
 depends_on = None
