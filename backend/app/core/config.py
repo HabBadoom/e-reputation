@@ -155,6 +155,7 @@ class Settings(BaseSettings):
     scanner_upload_max_side: int = Field(default=12_000, ge=100)
     scanner_upload_max_files_per_request: int = Field(default=20, ge=1, le=100)
     scanner_uploads_per_hour: int = Field(default=600, ge=1)
+    scanner_max_open_collections: int = Field(default=5, ge=1, le=50)   # per agent (0.33.0)
     # Screen recordings (0.32.0): uploaded in parts, cut into still images by the worker, the
     # video deleted once cut. Decoding runs in a child process with CPU-time and memory limits.
     scanner_video_enabled: bool = True

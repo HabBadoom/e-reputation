@@ -151,7 +151,7 @@ Isolated by Scanner account (`app.scanner_account_id`), never by tenant. See SCA
 |---|---|---|
 | `scanner_accounts` | own row | separate from `users`; one account type (email, name, locale) |
 | `scanner_refresh_tokens` | account | hashed, rotated, family revocation |
-| `scanner_collection_sessions` | account | 11 statuses; partial unique index = one open session (`draft/collecting/ready`) per account; `anypulse_collection_id` once acknowledged |
+| `scanner_collection_sessions` | account | 11 statuses; several open (`draft/collecting/ready`) per account since 0049, at most 5 (API); `anypulse_collection_id` once acknowledged |
 | `scanner_collection_items` | account | composite FK `(account_id, session_id)`; `source_type ∈ screenshot/url/import`; URL required for URL items |
 | `scanner_audit_logs` | account | INSERT/SELECT only |
 

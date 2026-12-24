@@ -47,7 +47,7 @@ function ReviewPage() {
       const idx = r.findIndex((x) => x.id === id);
       const next = [...r.slice(idx + 1), ...r.slice(0, Math.max(idx, 0))].find(todo);
       if (next) router.push(`/collect/items/${next.id}?s=${sessionId}&n=${r.indexOf(next) + 1}`);
-      else router.push("/collect");
+      else router.push(sessionId ? `/collect/${sessionId}` : "/collect");
     },
   });
   const readAgain = useMutation({
@@ -152,7 +152,8 @@ function depth(e: ExtractedEntry, byId: Map<string, ExtractedEntry>): number {
 
 function BackLink() {
   const { t } = useI18n();
-  return <Link href="/collect" className="text-sm text-brand hover:underline">{t("review.back")}</Link>;
+  const s = useSearchParams().get("s");
+  return <Link href={s ? `/collect/${s}` : "/collect"} className="text-sm text-brand hover:underline">{t("review.back")}</Link>;
 }
 
 const BORDER: Record<ExtractedEntry["kind"], string> = {

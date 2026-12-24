@@ -161,7 +161,8 @@ def test_current_session_is_stable(client):
     s = r1.json()
     assert s["status"] == "draft" and s["is_open"] is True
     assert s["counters"] == {"items": 0, "screenshots": 0, "urls": 0, "imports": 0,
-                             "needs_review": 0, "ready": 0, "failed": 0}
+                             "needs_review": 0, "ready": 0, "failed": 0, "reading": 0,
+                             "videos": 0}
     assert s["anypulse_collection_id"] is None
     # Coming back to the add-item screen returns the same collection, not a new one.
     assert a.get("/api/v1/scanner/sessions/current").json()["id"] == s["id"]
@@ -180,6 +181,33 @@ def test_cancel_then_new_session(client):
     new = a.get("/api/v1/scanner/sessions/current").json()
     assert new["id"] != sid and new["status"] == "draft"
     assert a.get("/api/v1/scanner/sessions").json()["total"] == 2
+
+
+def test_several_open_collections(client, monkeypatch):
+    """One collection per post, worked on in parallel (decision 2026-12-24)."""
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "scanner_max_open_collections", 3)
+    a = scanner_signup(client)
+    first = a.get("/api/v1/scanner/sessions/current").json()["id"]
+    r = a.post("/api/v1/scanner/sessions")
+    assert r.status_code == 201 and r.json()["status"] == "draft"
+    second = r.json()["id"]
+    third = a.post("/api/v1/scanner/sessions").json()["id"]
+    assert len({first, second, third}) == 3
+    r = a.post("/api/v1/scanner/sessions")
+    assert r.status_code == 409 and code(r) == "too_many_open_collections"
+    # Each one is changed on its own; the list shows the most recently changed first.
+    a.patch(f"/api/v1/scanner/sessions/{second}", json={"title": "Post B"})
+    opened = a.get("/api/v1/scanner/sessions/open").json()
+    assert [o["id"] for o in opened][0] == second and len(opened) == 3
+    assert a.get("/api/v1/scanner/sessions/current").json()["id"] == second
+    assert a.get(f"/api/v1/scanner/sessions/{first}").json()["title"] == ""
+    # Cancelling one frees a place.
+    assert a.post(f"/api/v1/scanner/sessions/{third}/cancel").status_code == 200
+    assert a.post("/api/v1/scanner/sessions").status_code == 201
+    # Another agent sees none of them.
+    b = scanner_signup(client)
+    assert b.get("/api/v1/scanner/sessions/open").json() == []
 
 
 def test_sessions_are_isolated_between_accounts(client):

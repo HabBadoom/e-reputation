@@ -87,6 +87,8 @@ export interface Counters {
   needs_review: number;
   ready: number;
   failed: number;
+  reading: number;   // screenshots waiting to be read or being read
+  videos: number;    // screen recordings being sent or cut into images
 }
 
 export type SessionStatus =
@@ -199,6 +201,7 @@ export interface FileResult {
   status: "added" | "duplicate" | "rejected";
   code: string | null;
   item_id: string | null;
+  elsewhere_session_id?: string | null;   // same image already in another open collection
 }
 
 export interface UploadResult {

@@ -21,6 +21,7 @@ interface Queued {
   progress: number;
   code: string | null;
   video?: VideoUpload;    // screen recordings: the server's view of the upload and cutting
+  elsewhere?: string;     // the same image is already in this other open collection
 }
 
 const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
@@ -57,7 +58,7 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
     setQueue((qs) => qs.map((q) => (q.key === key ? { ...q, ...patch } : q)));
 
   const applyResult = (r: UploadResult) => {
-    qc.setQueryData(["session", "current"], r.session);
+    qc.setQueryData(["session", r.session.id], r.session);
     qc.setQueryData(["items", session.id], r.items);
     qc.invalidateQueries({ queryKey: ["sessions"] });
   };
@@ -117,7 +118,8 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
       }
       remember(entry.key, null);
       qc.invalidateQueries({ queryKey: ["items", session.id] });
-      qc.invalidateQueries({ queryKey: ["session", "current"] });
+      qc.invalidateQueries({ queryKey: ["session", session.id] });
+      qc.invalidateQueries({ queryKey: ["sessions", "open"] });
       if (v.status === "done" && v.frames_added > 0) {
         update(entry.key, { state: "added", video: v });
         return v.frames_added;
@@ -137,8 +139,10 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
       const r = await uploadScreenshots(session.id, [entry.file], (p) => update(entry.key, { progress: p }));
       const res: FileResult | undefined = r.results[0];
       applyResult(r);
-      update(entry.key, { state: res?.status ?? "error", code: res?.code ?? null, progress: 1 });
-      if (res?.status === "added") {
+      update(entry.key, { state: res?.status ?? "error", code: res?.code ?? null, progress: 1,
+                          elsewhere: res?.elsewhere_session_id ?? undefined });
+      // Already in another open collection: the tile stays, with the warning, until dismissed.
+      if (res?.status === "added" && !res.elsewhere_session_id) {
         // Confirm, then clear the tile: the screenshot now shows in the collection below.
         setTimeout(() => {
           URL.revokeObjectURL(entry.preview);
@@ -233,7 +237,15 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
                   <p className="text-ink-mute">{t("upload.video.sending", { pct: Math.round(q.progress * 100) })}</p>
                 )}
                 {q.state === "processing" && <p className="text-ink-soft">{t("upload.video.cutting")}</p>}
-                {q.state === "added" && !q.video && <p className="text-signal-pos">{t("upload.added")}</p>}
+                {q.state === "added" && !q.video && !q.elsewhere && <p className="text-signal-pos">{t("upload.added")}</p>}
+                {q.state === "added" && q.elsewhere && (
+                  <p className="text-signal-warn">
+                    {t("upload.elsewhere")}{" "}
+                    <a href={`/collect/${q.elsewhere}`} target="_blank" rel="noopener" className="underline">
+                      {t("upload.elsewhereOpen")}
+                    </a>
+                  </p>
+                )}
                 {q.state === "added" && q.video && (
                   <p className="text-signal-pos">
                     {t(q.video.frames_added === 1 ? "upload.video.doneOne" : "upload.video.doneMany", { n: q.video.frames_added })}
@@ -246,7 +258,7 @@ export function ScreenshotDropzone({ session, disabled }: { session: CollectionS
                   {q.state === "error" && (
                     <button className="text-brand hover:underline" onClick={() => void send(q)}>{t("upload.retry")}</button>
                   )}
-                  {q.state !== "uploading" && (q.state !== "added" || q.video) && (
+                  {q.state !== "uploading" && (q.state !== "added" || q.video || q.elsewhere) && (
                     <button className="text-ink-mute hover:underline" onClick={() => {
                       URL.revokeObjectURL(q.preview);
                       setQueue((qs) => qs.filter((x) => x.key !== q.key));
@@ -273,7 +285,7 @@ export function ItemsGrid({ session, items }: { session: CollectionSession; item
   const remove = useMutation({
     mutationFn: (id: string) => api.del<CollectionSession>(`/items/${id}`),
     onSuccess: (s) => {
-      qc.setQueryData(["session", "current"], s);
+      qc.setQueryData(["session", s.id], s);
       qc.invalidateQueries({ queryKey: ["items", session.id] });
     },
   });

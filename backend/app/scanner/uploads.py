@@ -39,6 +39,7 @@ class FileResult:
     status: str                 # added | duplicate | rejected
     code: str | None = None     # reason when duplicate/rejected
     item_id: uuid.UUID | None = None
+    elsewhere_session_id: uuid.UUID | None = None   # same image in another open collection
 
 
 def clean_filename(name: str | None) -> str:
@@ -80,6 +81,16 @@ def add_screenshots(db: Session, s: ScannerCollectionSession,
                           .where(ScannerUploadedFile.session_id == s.id)).all()
     seen = {r.sha256: r.item_id for r in existing}
     hashes = [(r.dhash, r.item_id) for r in existing]
+    # The agent's other open collections (0.33.0, one per post in parallel): the same image
+    # there is still added, but flagged, so one post is not sent twice by mistake.
+    others = db.execute(
+        select(ScannerUploadedFile.session_id, ScannerUploadedFile.sha256,
+               ScannerUploadedFile.dhash)
+        .join(ScannerCollectionSession,
+              ScannerCollectionSession.id == ScannerUploadedFile.session_id)
+        .where(ScannerCollectionSession.account_id == s.account_id,
+               ScannerCollectionSession.id != s.id,
+               ScannerCollectionSession.status.in_(OPEN_STATUSES))).all()
     room = cfg.scanner_max_items_per_session - _item_count(db, s.id)
     position = _next_position(db, s.id)
     results: list[FileResult] = []
@@ -139,7 +150,11 @@ def add_screenshots(db: Session, s: ScannerCollectionSession,
         hashes.append((img.dhash, item_id))
         position += 1
         room -= 1
-        results.append(FileResult(name, "added", None, item_id))
+        elsewhere = next((o.session_id for o in others if o.sha256 == img.sha256 or
+                          images.hamming(o.dhash, img.dhash) <= images.NEAR_DUPLICATE_MAX_DISTANCE),
+                         None)
+        results.append(FileResult(name, "added", "in_other_collection" if elsewhere else None,
+                                  item_id, elsewhere))
 
     if any(r.status == "added" for r in results):
         if s.status == "draft":
