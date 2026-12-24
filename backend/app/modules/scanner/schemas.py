@@ -55,6 +55,8 @@ class CountersOut(BaseModel):
     needs_review: int
     ready: int
     failed: int
+    reading: int = 0        # screenshots waiting to be read or being read
+    videos: int = 0         # screen recordings being sent or cut into images
 
 
 class CollectionSessionOut(BaseModel):
@@ -193,6 +195,8 @@ class FileResultOut(BaseModel):
     status: Literal["added", "duplicate", "rejected"]
     code: str | None
     item_id: uuid.UUID | None
+    # Added, but the same image is already in another of the agent's open collections.
+    elsewhere_session_id: uuid.UUID | None = None
 
 
 class UploadOut(BaseModel):

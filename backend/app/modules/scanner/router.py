@@ -192,6 +192,27 @@ def current_session(request: Request, ctx: ScannerContext = Depends(get_scanner_
     return _one(db, s)
 
 
+@router.post("/sessions", response_model=CollectionSessionOut, status_code=201)
+def new_session(request: Request, ctx: ScannerContext = Depends(get_scanner_auth),
+                db: Session = Depends(get_db)) -> CollectionSessionOut:
+    """A new collection, for the next post, while the others stay open (0.33.0): at most
+    `REPINTEL_SCANNER_MAX_OPEN_COLLECTIONS` open at once (409 `too_many_open_collections`)."""
+    s = sessions.create(db, ctx.account_id)
+    record(db, account_id=ctx.account_id, action="session.created",
+           target_type="collection_session", target_id=s.id, request=request)
+    db.commit()
+    return _one(db, s)
+
+
+@router.get("/sessions/open", response_model=list[CollectionSessionOut])
+def open_sessions(ctx: ScannerContext = Depends(get_scanner_auth),
+                  db: Session = Depends(get_db)) -> list[CollectionSessionOut]:
+    """The agent's open collections ("Mes collectes en cours"), most recent first."""
+    rows = sessions.list_open(db, ctx.account_id)
+    c = sessions.counters(db, [r.id for r in rows])
+    return [_out(r, c[r.id]) for r in rows]
+
+
 @router.get("/sessions", response_model=CollectionSessionPage)
 def list_sessions(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
                   ctx: ScannerContext = Depends(get_scanner_auth),

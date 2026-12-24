@@ -1,21 +1,23 @@
 """Collection sessions: the user's successive additions, grouped until sent to AynPulse.
 
-Each account has at most one *open* session (draft / collecting / ready), enforced by a partial
-unique index. `current()` returns it, or creates one, so the interface can always come back
-to the active collection without losing it. Counters are collection metrics only (how many
-screenshots, URLs, items to review) — never analytical figures.
+Since 0.33.0 (decision 2026-12-24) an agent may keep several collections *open* (draft /
+collecting / ready) — one per post, each in its own tab — up to
+`REPINTEL_SCANNER_MAX_OPEN_COLLECTIONS` (5), enforced by `create()` under an advisory lock
+per account. `current()` returns the most recently changed open one, or creates one, for
+clients that only know one collection. Counters are collection metrics only (how many
+screenshots, URLs, items to review, reading in progress) — never analytical figures.
 """
 
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import case, desc, func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import case, desc, func, select, text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import Conflict, NotFound
-from app.db.models import ScannerCollectionItem, ScannerCollectionSession
+from app.db.models import ScannerCollectionItem, ScannerCollectionSession, ScannerVideoUpload
 
 OPEN_STATUSES = ("draft", "collecting", "ready")
 
@@ -29,32 +31,52 @@ class Counters:
     needs_review: int = 0
     ready: int = 0
     failed: int = 0
+    reading: int = 0        # screenshots waiting to be read or being read
+    videos: int = 0         # screen recordings being sent or cut into images
 
 
-def _open_session(db: Session, account_id: uuid.UUID) -> ScannerCollectionSession | None:
-    return db.scalars(select(ScannerCollectionSession).where(
+def list_open(db: Session, account_id: uuid.UUID) -> list[ScannerCollectionSession]:
+    """The agent's open collections, most recently changed first."""
+    return list(db.scalars(select(ScannerCollectionSession).where(
         ScannerCollectionSession.account_id == account_id,
-        ScannerCollectionSession.status.in_(OPEN_STATUSES))).one_or_none()
+        ScannerCollectionSession.status.in_(OPEN_STATUSES))
+        .order_by(ScannerCollectionSession.updated_at.desc(),
+                  ScannerCollectionSession.created_at.desc())))
+
+
+def _lock(db: Session, account_id: uuid.UUID) -> None:
+    """Serialise collection creation per account (two tabs clicking at once)."""
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext('scanner-open:' || :a))"),
+               {"a": str(account_id)})
+
+
+def create(db: Session, account_id: uuid.UUID) -> ScannerCollectionSession:
+    """A new open collection (a new post to work on), within the per-agent limit."""
+    _lock(db, account_id)
+    limit = get_settings().scanner_max_open_collections
+    if len(list_open(db, account_id)) >= limit:
+        raise Conflict(f"At most {limit} collections can be open at once: send or cancel one",
+                       code="too_many_open_collections")
+    s = ScannerCollectionSession(account_id=account_id, status="draft")
+    db.add(s)
+    db.flush()
+    return s
 
 
 def current(db: Session, account_id: uuid.UUID) -> tuple[ScannerCollectionSession, bool]:
-    """The open session, created if there is none. Returns (session, created)."""
-    found = _open_session(db, account_id)
-    if found is not None:
-        return found, False
-    sp = db.begin_nested()
-    try:
-        s = ScannerCollectionSession(account_id=account_id, status="draft")
-        db.add(s)
-        db.flush()
-        sp.commit()
-        return s, True
-    except IntegrityError:
-        # Another request (second tab) created it concurrently: use that one.
-        sp.rollback()
-        found = _open_session(db, account_id)
-        assert found is not None
-        return found, False
+    """The most recently changed open collection, created if there is none.
+    Returns (session, created)."""
+    found = list_open(db, account_id)
+    if found:
+        return found[0], False
+    _lock(db, account_id)
+    found = list_open(db, account_id)         # another tab may have created it meanwhile
+    if found:
+        return found[0], False
+    s = ScannerCollectionSession(account_id=account_id, status="draft")
+    db.add(s)
+    db.flush()
+    return s, True
 
 
 def get(db: Session, session_id: uuid.UUID) -> ScannerCollectionSession:
@@ -140,10 +162,17 @@ def counters(db: Session, session_ids: list[uuid.UUID]) -> dict[uuid.UUID, Count
     rows = db.execute(
         select(i.session_id, func.count(), n(i.source_type == "screenshot"),
                n(i.source_type == "url"), n(i.source_type == "import"),
-               n(i.status == "needs_review"), n(i.status == "ready"), n(i.status == "failed"))
+               n(i.status == "needs_review"), n(i.status == "ready"), n(i.status == "failed"),
+               n((i.source_type == "screenshot") & i.status.in_(("pending", "processing"))))
         .where(i.session_id.in_(session_ids)).group_by(i.session_id)
     ).all()
-    out = {sid: Counters() for sid in session_ids}
+    v = ScannerVideoUpload
+    videos = dict(db.execute(
+        select(v.session_id, func.count())
+        .where(v.session_id.in_(session_ids),
+               v.status.in_(("uploading", "queued", "processing")))
+        .group_by(v.session_id)).all())
+    out = {sid: Counters(videos=videos.get(sid, 0)) for sid in session_ids}
     for r in rows:
-        out[r[0]] = Counters(*r[1:])
+        out[r[0]] = Counters(*r[1:], videos=videos.get(r[0], 0))
     return out

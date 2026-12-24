@@ -88,10 +88,20 @@ audit trail.
 
 ## Collection sessions
 
-A session groups the agent's successive additions until they are sent. Each account has **at
-most one open session** (`draft`, `collecting`, `ready`; partial unique index).
-`GET /scanner/sessions/current` returns it or creates it, so the add-item screen always comes
-back to the same collection. Statuses: `draft`, `collecting`, `ready`, `validating`, `queued`,
+A session groups the agent's successive additions until they are sent. **Since 0.33.0
+(decision 2026-12-24) an agent works on several posts in parallel: one collection per post,
+up to 5 open at once** (`draft`, `collecting`, `ready`; `REPINTEL_SCANNER_MAX_OPEN_COLLECTIONS`,
+enforced by the API under an advisory lock per account; migration 0049 dropped the "one open"
+unique index). Each collection has its own address (`/collect/<id>`) so it can be open in its
+own tab; `/collect` lists them ("Mes collectes en cours": reading in progress, video being cut,
+to check, ready to send). `POST /scanner/sessions` starts one (409
+`too_many_open_collections`), `GET /scanner/sessions/open` lists them;
+`GET /scanner/sessions/current` returns the most recently changed one (created if none), for
+clients that only know one. The built-in browser stays **one per agent** (one Facebook
+account, server memory): opened in another collection, it leaves the first one with a message.
+An image already in another open collection of the agent is added but flagged
+(`code = in_other_collection`, `elsewhere_session_id`), so one post is not sent twice by
+mistake. Statuses: `draft`, `collecting`, `ready`, `validating`, `queued`,
 `transmitting`, `transmitted`, `acknowledged`, `failed`, `retrying`, `cancelled`.
 
 Session counters are **collection metrics only**: items, screenshots, URLs, imports, items to
@@ -409,7 +419,9 @@ Expected-text files contain real names: keep them out of git.
 | POST | `/scanner/auth/logout` | Revokes the refresh family; access tokens stop working immediately |
 | GET | `/scanner/auth/me` | Account profile |
 | GET | `/scanner/anypulse` | `{state: active\|revoked, revoked_at, revoke_reason}`: may this agent send collections? No AynPulse data |
-| GET | `/scanner/sessions/current` | The open collection, created on first use |
+| GET | `/scanner/sessions/current` | The most recently changed open collection, created if none |
+| POST | `/scanner/sessions` | A new open collection (one post); 409 `too_many_open_collections` beyond 5 |
+| GET | `/scanner/sessions/open` | The agent's open collections, with counters (`reading`, `videos` in progress) |
 | GET | `/scanner/sessions` | History, newest first, `limit` / `offset` |
 | GET / PATCH | `/scanner/sessions/{id}` | PATCH `{title}` |
 | POST | `/scanner/sessions/{id}/cancel` | Open collections only (409 `session_not_open`) |

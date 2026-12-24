@@ -61,6 +61,7 @@ const tones = {
   neutral: "bg-paper-sunk text-ink-soft",
   brand: "bg-brand-tint text-brand-strong",
   warn: "bg-signal-warn/10 text-signal-warn",
+  pos: "bg-signal-pos/10 text-signal-pos",
   neg: "bg-signal-neg/10 text-signal-neg",
 } as const;
 

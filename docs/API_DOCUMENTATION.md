@@ -143,7 +143,8 @@ Separate accounts and tokens, mounted when `REPINTEL_SCANNER_ENABLED=true`. Brow
 | POST | `/scanner/auth/register`, `/scanner/auth/login`, `/scanner/auth/refresh`, `/scanner/auth/logout` | Same conventions as `/auth/*` (`X-Auth-Mode: token` for API clients) |
 | GET | `/scanner/auth/me` | Scanner account |
 | GET | `/scanner/anypulse` | May this agent send collections (revoked only by platform admins) |
-| GET | `/scanner/sessions/current`, `/scanner/sessions`, `/scanner/sessions/{id}` | Open collection (created on first use), history, one collection |
+| GET | `/scanner/sessions/current`, `/scanner/sessions`, `/scanner/sessions/{id}` | Most recent open collection (created if none), history, one collection |
+| POST, GET | `/scanner/sessions`, `/scanner/sessions/open` | Start another collection (≤ 5 open per agent), list the open ones |
 | PATCH / POST | `/scanner/sessions/{id}` `{title}`; `/scanner/sessions/{id}/cancel` | Rename; discard (409 `session_not_open`) |
 | POST | `/scanner/sessions/{id}/screenshots` | Multipart `files`; per-file results |
 | GET / PUT | `/scanner/sessions/{id}/items`, `/scanner/sessions/{id}/items/order` | Items in order; reorder |

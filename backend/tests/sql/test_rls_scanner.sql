@@ -97,13 +97,13 @@ DO $$ BEGIN
 END $$;
 SELECT 'PASS 4: cannot create rows for another account or reuse its session';
 
--- 5. one open session per account; audit log is append-only
+-- 5. several open collections per account (0049: one per post, limit enforced by the API);
+--    audit log is append-only
 DO $$ BEGIN
-  BEGIN
-    INSERT INTO scanner_collection_sessions (id, account_id, status)
-      VALUES (gen_random_uuid(), '5cb00000-0000-0000-0000-0000000000b1', 'collecting');
-    RAISE EXCEPTION 'second open session accepted';
-  EXCEPTION WHEN unique_violation THEN NULL; END;
+  INSERT INTO scanner_collection_sessions (id, account_id, status)
+    VALUES (gen_random_uuid(), '5cb00000-0000-0000-0000-0000000000b1', 'collecting');
+  ASSERT (SELECT count(*) FROM scanner_collection_sessions
+          WHERE status IN ('draft','collecting','ready')) >= 2, 'second open collection refused';
   INSERT INTO scanner_audit_logs (id, account_id, action)
     VALUES (gen_random_uuid(), '5cb00000-0000-0000-0000-0000000000b1', 'session.created');
   BEGIN
@@ -115,7 +115,7 @@ DO $$ BEGIN
     RAISE EXCEPTION 'audit log deleted';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
-SELECT 'PASS 5: one open session per account; audit log is append-only';
+SELECT 'PASS 5: several open collections per account; audit log is append-only';
 
 -- 6. pre-context lookups return only what login/refresh need and do not open the tables
 SELECT set_config('app.scanner_account_id', '', true);

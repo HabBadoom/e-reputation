@@ -92,6 +92,24 @@ def test_near_duplicate_is_flagged_not_merged(client):
     assert upload(sc, sid2, png("a.png")).json()["results"][0]["status"] == "added"
 
 
+def test_same_image_in_another_open_collection_is_flagged(client):
+    """Several posts in parallel (0.33.0): an image already in another open collection of the
+    agent is still added, but flagged, so the same post is not sent twice by mistake."""
+    sc = scanner_signup(client)
+    a = current(sc)
+    b = sc.post("/api/v1/scanner/sessions").json()["id"]
+    img = png("post.png", text="Awane")
+    assert upload(sc, a, img).json()["results"][0]["code"] is None
+    r = upload(sc, b, img).json()["results"][0]
+    assert r["status"] == "added" and r["code"] == "in_other_collection"
+    assert r["elsewhere_session_id"] == a
+    # Once the first collection is no longer open, no warning.
+    assert sc.post(f"/api/v1/scanner/sessions/{a}/cancel").status_code == 200
+    c = sc.post("/api/v1/scanner/sessions").json()["id"]
+    r = upload(sc, c, img).json()["results"][0]
+    assert r["elsewhere_session_id"] == b                  # b is still open
+
+
 def test_reorder_and_remove(client):
     sc = scanner_signup(client)
     sid = current(sc)

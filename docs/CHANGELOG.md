@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.0 — Scanner: several posts in parallel (2026-12-24)
+
+### Added
+- An agent works on **several posts in parallel**: one collection per post, up to 5 open at once (`REPINTEL_SCANNER_MAX_OPEN_COLLECTIONS`), each at its own address (`/collect/<id>`) so it can be open in its own tab, named after the collection. `/collect` is now **"Mes collectes en cours"**: each open collection with its state (reading in progress, video being cut, to check, ready to send), "Nouvelle collecte" (here or in a new tab), "Ouvrir dans un nouvel onglet". Reading and video cutting run on the server, so the agent moves on without waiting.
+- API: `POST /scanner/sessions` (409 `too_many_open_collections`), `GET /scanner/sessions/open`; counters `reading` and `videos`. Migration 0049 drops the "one open collection" unique index.
+- An image already in another open collection of the agent is still added but flagged ("Déjà dans une autre de vos collectes en cours", with a link), so one post is not sent twice by mistake.
+
+### Changed
+- The built-in browser stays one per agent; opened in another collection, it leaves the first one with a clearer message. `GET /scanner/sessions/current` returns the most recently changed open collection.
+
 ## 0.32.1 — Scanner: screen recordings from a computer (2026-12-23)
 
 ### Fixed
