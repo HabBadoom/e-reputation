@@ -12,7 +12,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <div aria-hidden className="pointer-events-none absolute -bottom-40 -start-40 h-[28rem] w-[28rem] rounded-full bg-volt/20 blur-3xl" />
         <div className="relative inline-flex items-center gap-2 text-lg font-semibold tracking-tight">
           <span className="h-2.5 w-2.5 rounded-full bg-volt shadow-[0_0_12px_#b6ff3b]" aria-hidden />
-          Ayn<span className="text-volt">Pulse</span>
+          <span>Ayn<span className="text-volt">Pulse</span></span>
         </div>
         <div className="relative">
           <p className="max-w-sm text-3xl font-medium leading-snug">{t("app.tagline")}</p>

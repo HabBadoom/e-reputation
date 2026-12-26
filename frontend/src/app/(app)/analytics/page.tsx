@@ -58,7 +58,7 @@ function Analytics() {
 
       <FilterBar value={filters} onChange={setFilters} />
 
-      <div role="tablist" aria-label={t("an.tabs")} className="flex gap-1 overflow-x-auto border-b border-line">
+      <div role="tablist" aria-label={t("an.tabs")} className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line">
         {TABS.map((k) => (
           <button key={k} role="tab" id={`tab-${k}`} aria-selected={filters.tab === k} aria-controls="analytics-panel"
                   onClick={() => setTab(k)}

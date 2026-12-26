@@ -119,7 +119,7 @@ export function LangSwitcher({ onNav = false }: { onNav?: boolean }) {
           key={l}
           onClick={() => setLocale(l)}
           aria-pressed={l === locale}
-          className={`rounded px-2 py-1 ${l === locale ? (onNav ? "bg-volt text-volt-ink" : "bg-volt font-medium text-volt-ink")
+          className={`rounded px-2.5 py-2 md:px-2 md:py-1 ${l === locale ? (onNav ? "bg-volt text-volt-ink" : "bg-volt font-medium text-volt-ink")
             : (onNav ? "text-nav-text hover:bg-nav-hover" : "text-ink-soft hover:bg-paper-sunk")}`}
         >
           {t(`lang.${l}`)}
@@ -139,7 +139,7 @@ export function ThemeSwitcher() {
       {options.map((o) => (
         <button key={o.v} type="button" aria-pressed={choice === o.v} title={t(`theme.${o.v}` as MessageKey)}
                 onClick={() => { applyChoice(o.v); setChoice(o.v); }}
-                className={`rounded px-2 py-1 ${choice === o.v ? "bg-volt text-volt-ink" : "text-nav-text hover:bg-nav-hover"}`}>
+                className={`rounded px-2.5 py-2 md:px-2 md:py-1 ${choice === o.v ? "bg-volt text-volt-ink" : "text-nav-text hover:bg-nav-hover"}`}>
           <span aria-hidden>{o.icon}</span> {t(`theme.${o.v}` as MessageKey)}
         </button>
       ))}

@@ -31,7 +31,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-volt opacity-60 motion-reduce:hidden" />
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-volt shadow-[0_0_10px_#b6ff3b]" />
             </span>
-            Ayn<span className="text-volt">Pulse</span>
+            <span>Ayn<span className="text-volt">Pulse</span></span>
             <span className="ms-1 rounded-full border border-volt/50 px-2 py-0.5 font-sans text-[11px] font-semibold uppercase tracking-wider text-volt">Scanner</span>
           </Link>
           <nav className="flex gap-1 text-sm">

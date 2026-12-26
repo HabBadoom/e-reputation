@@ -30,7 +30,7 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
   const tagName = (id: string) => tags.data?.find((x) => x.id === id)?.name ?? "…";
 
   return (
-    <div className="sticky top-0 z-20 -mx-1 space-y-2 border-b border-line bg-paper/95 px-1 py-3 backdrop-blur">
+    <div className="z-20 -mx-1 md:sticky md:top-0 space-y-2 border-b border-line bg-paper/95 px-1 py-3 backdrop-blur">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex rounded border border-line bg-paper-raised p-0.5" role="group" aria-label={t("an.period")}>
           {[...PERIODS, "custom" as const].map((p) => (

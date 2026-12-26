@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.1 — Phone navigation (2026-12-26)
+
+### Fixed
+- On phones only three menu entries were reachable, and neither the theme, the language nor sign-out. The header now has a ☰ button opening a drawer with the whole menu (same content as the side bar: organization, every section, theme, language, sign-out), larger touch targets; it closes on a choice, outside, with ✕ or Escape. The header stays visible while scrolling.
+- Content area uses `overflow-x: clip` instead of `hidden` (0.34.1), which broke sticky elements; Analytics filters stick on computers only.
+- Key-figure gradient spans the figure instead of the whole card (it looked plain white); no more vertical scrollbar beside the Analytics tabs; "AynPulse" wordmark written without a gap.
+
 ## 0.35.0 — Tech titles, gradient key figures, menu icons, Scanner restyled (2026-12-26)
 
 ### Changed

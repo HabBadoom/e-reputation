@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "@/components/providers";
 import { NavIcon } from "@/components/nav-icons";
 import { LangSwitcher, Spinner, ThemeSwitcher } from "@/components/ui";
@@ -39,7 +39,7 @@ function Logo() {
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-volt opacity-60 motion-reduce:hidden" />
         <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-volt shadow-[0_0_10px_#b6ff3b]" />
       </span>
-      Ayn<span className="text-volt">Pulse</span>
+      <span>Ayn<span className="text-volt">Pulse</span></span>
     </span>
   );
 }
@@ -92,6 +92,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const qc = useQueryClient();
 
+  const [open, setOpen] = useState(false);          // phone: menu drawer
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const wide = window.matchMedia("(min-width: 768px)");
+    const onWide = () => { if (wide.matches) setOpen(false); };
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";         // the page behind does not scroll
+    window.addEventListener("keydown", onKey);
+    wide.addEventListener("change", onWide);
+    return () => {
+      document.body.style.overflow = before;
+      window.removeEventListener("keydown", onKey);
+      wide.removeEventListener("change", onWide);
+    };
+  }, [open]);
+
   useEffect(() => {
     if (me.error instanceof ApiError && me.error.status === 401) {
       router.replace(`/login?next=${encodeURIComponent(path)}`);
@@ -113,17 +131,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     router.replace("/login");
   }
 
-  return (
-    <div className="flex min-h-screen">
-      {/* Navigation: dark in both themes (Talkwalker-like), volt (fluo green) as the signature. */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-nav-line bg-nav text-nav-text md:flex">
-        <div className="flex items-center justify-between border-b border-nav-line px-5 py-3.5">
-          <Logo />
-          {u.permissions.includes("alerts:read") && <AlertBell />}
-        </div>
+  // One menu for both layouts: the side bar (computer) and the drawer (phone).
+  const menu = (
+    <>
         <div className="border-b border-nav-line px-3 py-3">
           {u.tenants.length > 1 ? (
-            <select className="w-full rounded border border-nav-line bg-nav-hover px-2 py-1.5 text-sm text-white focus:border-volt focus:outline-none"
+            <select className="w-full rounded border border-nav-line bg-nav-hover px-2 py-2 text-base text-white focus:border-volt md:py-1.5 md:text-sm focus:outline-none"
                     value={u.tenant.id} onChange={(e) => switchTenant(e.target.value)} aria-label="Organization">
               {u.tenants.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
@@ -132,12 +145,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           )}
           <p className="mt-1 px-2 text-xs">{t(`role.${u.tenant.role}`)}</p>
         </div>
-        <nav className="flex-1 space-y-0.5 overflow-y-auto p-3">
+        <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-3">
           {NAV.filter((n) => !n.perm || u.permissions.includes(n.perm)).map((n) => {
             const active = path === n.href || path.startsWith(n.href + "/");
             return (
               <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
-                    className={`group relative flex items-center gap-2.5 rounded px-3 py-1.5 text-sm transition-colors ${active
+                    className={`group relative flex items-center gap-2.5 rounded px-3 py-2.5 text-base transition-colors md:py-1.5 md:text-sm ${active
                       ? "bg-nav-hover font-medium text-white before:absolute before:inset-y-1 before:start-0 before:w-[3px] before:rounded-full before:bg-volt before:shadow-[0_0_8px_#b6ff3b]"
                       : "hover:bg-nav-hover hover:text-white"}`}>
                 <span className={active ? "text-volt" : "text-nav-text group-hover:text-volt"}><NavIcon href={n.href} /></span>
@@ -147,7 +160,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           })}
           {u.is_platform_admin && (
             <Link href="/admin" aria-current={path.startsWith("/admin") ? "page" : undefined}
-                  className={`mt-4 flex items-center gap-2.5 rounded border-t border-nav-line px-3 pb-1.5 pt-3 text-sm ${path.startsWith("/admin") ? "font-medium text-volt" : "hover:bg-nav-hover hover:text-white"}`}>
+                  className={`mt-4 flex items-center gap-2.5 rounded border-t border-nav-line px-3 pb-2.5 pt-3 text-base md:pb-1.5 md:text-sm ${path.startsWith("/admin") ? "font-medium text-volt" : "hover:bg-nav-hover hover:text-white"}`}>
               <NavIcon href="/admin" />
               {t("nav.admin")}
             </Link>
@@ -156,21 +169,57 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <div className="space-y-3 border-t border-nav-line p-3">
           <ThemeSwitcher />
           <LangSwitcher onNav />
-          <div className="flex items-center justify-between px-1 text-xs">
+          <div className="flex items-center justify-between gap-3 px-1 text-sm md:text-xs">
             <span className="truncate" dir="ltr">{u.email}</span>
-            <button onClick={logout} className="text-volt hover:underline">{t("auth.logout")}</button>
+            <button onClick={logout} className="shrink-0 py-1 text-volt hover:underline">{t("auth.logout")}</button>
           </div>
         </div>
-      </aside>
-      <div className="relative flex-1 overflow-x-hidden">
-        {/* soft volt glow behind the page header: startup touch, never over the content */}
-        <div aria-hidden className="pointer-events-none absolute -top-32 end-0 h-72 w-[36rem] rounded-full bg-volt/15 blur-3xl dark:bg-volt/10" />
-        <header className="flex items-center justify-between gap-2 bg-nav px-4 py-3 text-nav-text md:hidden">
+    </>
+  );
+
+  return (
+    <div className="flex min-h-screen">
+      {/* Navigation: dark in both themes (Talkwalker-like), volt (fluo green) as the signature. */}
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-nav-line bg-nav text-nav-text md:flex">
+        <div className="flex items-center justify-between border-b border-nav-line px-5 py-3.5">
           <Logo />
           {u.permissions.includes("alerts:read") && <AlertBell />}
-          <nav className="flex gap-3 text-sm">
-            {NAV.slice(0, 3).map((n) => <Link key={n.href} href={n.href} className="hover:text-white">{t(n.key)}</Link>)}
-          </nav>
+        </div>
+        {menu}
+      </aside>
+      {open && (
+        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label={t("nav.menu")}>
+          <div className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} aria-hidden />
+          <div className="absolute inset-y-0 start-0 flex h-dvh w-[85%] max-w-xs flex-col border-e border-nav-line bg-nav text-nav-text shadow-2xl"
+               onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
+            <div className="flex items-center justify-between border-b border-nav-line px-5 py-3">
+              <Logo />
+              <button type="button" autoFocus onClick={() => setOpen(false)} aria-label={t("common.close")}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded text-white hover:bg-nav-hover">
+                <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+            {menu}
+          </div>
+        </div>
+      )}
+      {/* clip, not hidden: hidden would make this a scroll area and break sticky headers */}
+      <div className="relative min-w-0 flex-1 overflow-x-clip">
+        {/* soft volt glow behind the page header: startup touch, never over the content */}
+        <div aria-hidden className="pointer-events-none absolute -top-32 end-0 h-72 w-[36rem] rounded-full bg-volt/15 blur-3xl dark:bg-volt/10" />
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-nav-line bg-nav px-3 py-2 text-nav-text md:hidden">
+          <button type="button" onClick={() => setOpen(true)} aria-label={t("nav.menu")} aria-expanded={open}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded text-white hover:bg-nav-hover">
+            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <Link href="/dashboard"><Logo /></Link>
+          <span className="inline-flex h-10 w-10 items-center justify-center">
+            {u.permissions.includes("alerts:read") && <AlertBell />}
+          </span>
         </header>
         {!u.email_verified && <UnverifiedBanner />}
         <main className="relative mx-auto max-w-6xl p-4 md:p-8">{children}</main>
