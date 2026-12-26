@@ -242,4 +242,4 @@ def test_cloud_trends_once_history_covers_the_previous_period(api, owner_engine)
     tr = _get(api, "/api/v1/analytics/audience", period="7d")["trends"]
     assert tr["comparable"] is True
     w = {t["word"]: t for t in tr["words"]}
-    assert w["texte"]["count"] == 7 and w["texte"]["previous"] == 0        # new this week
+    assert w["texte"]["count"] == 7 and w["texte"]["previous"] == 1   # the fixture has one older
