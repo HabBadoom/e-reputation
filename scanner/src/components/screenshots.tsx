@@ -318,7 +318,7 @@ export function ItemsGrid({ session, items }: { session: CollectionSession; item
               <img src={it.file.url} alt={it.file.original_filename} loading="lazy"
                    className="h-36 w-full bg-paper-sunk object-cover object-top" />
             )}
-            <span className="absolute start-1.5 top-1.5 rounded bg-ink/80 px-1.5 py-0.5 text-paper">{i + 1}</span>
+            <span className="absolute start-1.5 top-1.5 rounded bg-black/75 px-1.5 py-0.5 text-white">{i + 1}</span>
           </div>
           <div className="space-y-1 p-2">
             {it.source_type === "url" ? (

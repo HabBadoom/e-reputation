@@ -356,7 +356,7 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
                                maxWidth: remote.mobile ? remote.width : undefined,
                                aspectRatio: `${remote.width} / ${remote.height}` } : undefined}>
           {stats && (
-            <span className="pointer-events-none absolute end-1 top-1 rounded bg-ink/70 px-1.5 py-0.5 font-mono text-xs text-white">
+            <span className="pointer-events-none absolute end-1 top-1 rounded bg-black/70 px-1.5 py-0.5 font-mono text-xs text-white">
               {stats.fps} img/s · {stats.kb} Ko
             </span>
           )}

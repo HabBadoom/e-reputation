@@ -24,6 +24,15 @@ const arabic = localFont({
   ],
   variable: "--font-arabic", display: "swap",
 });
+// Space Grotesk for titles and key figures (SIL OFL 1.1, floriankarsten/space-grotesk @ 03507d0):
+// the "tech" signature. Latin only: Arabic titles fall back to IBM Plex Sans Arabic.
+const display = localFont({
+  src: [
+    { path: "./fonts/SpaceGrotesk-Medium.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/SpaceGrotesk-Bold.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-display", display: "swap",
+});
 const mono = localFont({
   src: [{ path: "./fonts/IBMPlexMono-Regular.woff2", weight: "400", style: "normal" }],
   variable: "--font-mono", display: "swap",
@@ -39,7 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const raw = (await cookies()).get(LOCALE_COOKIE)?.value;
   const locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   return (
-    <html lang={locale} dir={dirOf(locale)} className={`${sans.variable} ${arabic.variable} ${mono.variable}`}
+    <html lang={locale} dir={dirOf(locale)} className={`${sans.variable} ${arabic.variable} ${mono.variable} ${display.variable}`}
           suppressHydrationWarning>
       <head>
         {/* Theme before the first paint (no flash of the wrong theme). */}

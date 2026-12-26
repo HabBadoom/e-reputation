@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.35.0 — Tech titles, gradient key figures, menu icons, Scanner restyled (2026-12-26)
+
+### Changed
+- **Titles in Space Grotesk** (shipped with the apps, SIL OFL 1.1, floriankarsten/space-grotesk @ 03507d0; Arabic titles fall back to IBM Plex Sans Arabic), bolder and tighter.
+- **Key figures larger with a gradient** (`.kpi-num`): ink to emerald in light, white to volt in dark — dashboard tiles, Analytics KPIs, press review; red or green figures keep their colour (`.kpi-num-plain`). Printed reports keep plain dark figures.
+- **Icons in the navigation** (line icons drawn for AynPulse, no icon library), turning volt on the active page and on hover; wordmark in Space Grotesk.
+- Tabs: the focus outline no longer overflows the tab.
+- **Scanner** gets the same look: colour variables, dark header with the pulsing volt dot and a "Scanner" badge, volt pill buttons and tabs, Space Grotesk titles, **dark mode** (☀ ☾ ◐ in the header), sign-in panel with the volt glow.
+
 ## 0.34.1 — Fluo buttons, startup look (2026-12-26)
 
 ### Changed

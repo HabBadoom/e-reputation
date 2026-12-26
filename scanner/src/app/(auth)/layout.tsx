@@ -7,17 +7,23 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   const { t } = useI18n();
   return (
     <div className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
-      <aside className="hidden flex-col justify-between bg-ink p-10 text-paper lg:flex">
-        <div className="text-lg font-semibold tracking-tight">{t("app.name")}</div>
-        <div>
-          <p className="max-w-sm text-3xl font-medium leading-snug">{t("app.tagline")}</p>
-          <p className="mt-6 max-w-sm text-sm text-paper/60">{t("app.promise")}</p>
+      <aside className="relative hidden flex-col justify-between overflow-hidden bg-nav p-10 text-white lg:flex">
+        <div aria-hidden className="pointer-events-none absolute -bottom-40 -start-40 h-[28rem] w-[28rem] rounded-full bg-volt/20 blur-3xl" />
+        <div className="relative inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight">
+          <span className="h-2.5 w-2.5 rounded-full bg-volt shadow-[0_0_12px_#b6ff3b]" aria-hidden />
+          {t("app.name")}
         </div>
-        <p className="text-xs text-paper/40">© {new Date().getFullYear()}</p>
+        <div className="relative">
+          <p className="max-w-sm font-display text-3xl font-bold leading-snug">{t("app.tagline")}</p>
+          <p className="mt-6 max-w-sm text-sm text-white/60">{t("app.promise")}</p>
+        </div>
+        <p className="relative text-xs text-white/40">© {new Date().getFullYear()}</p>
       </aside>
       <main className="flex flex-col">
         <div className="flex items-center justify-between p-4">
-          <span className="text-sm font-semibold lg:invisible">{t("app.name")}</span>
+          <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold lg:invisible">
+            <span className="h-2 w-2 rounded-full bg-volt shadow-[0_0_8px_#b6ff3b]" aria-hidden />{t("app.name")}
+          </span>
           <LangSwitcher />
         </div>
         <div className="flex flex-1 items-center justify-center px-6 pb-16">

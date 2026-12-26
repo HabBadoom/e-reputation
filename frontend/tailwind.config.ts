@@ -23,6 +23,7 @@ export default {
       fontFamily: {
         sans: ["var(--font-sans)", "var(--font-arabic)", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        display: ["var(--font-display)", "var(--font-arabic)", "var(--font-sans)", "system-ui", "sans-serif"],
       },
       borderRadius: { DEFAULT: "8px" },
     },

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useI18n } from "@/components/providers";
+import { NavIcon } from "@/components/nav-icons";
 import { LangSwitcher, Spinner, ThemeSwitcher } from "@/components/ui";
 import { api, ApiError, type AlertSummary } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
@@ -33,7 +34,7 @@ const NAV: { href: string; key: MessageKey; perm?: string }[] = [
 /** Wordmark: "Ayn" + a pulsing volt dot + "Pulse". */
 function Logo() {
   return (
-    <span className="inline-flex items-center gap-1.5 text-base font-semibold tracking-tight text-white">
+    <span className="inline-flex items-center gap-1.5 font-display text-lg font-bold tracking-tight text-white">
       <span className="relative inline-flex h-2.5 w-2.5" aria-hidden>
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-volt opacity-60 motion-reduce:hidden" />
         <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-volt shadow-[0_0_10px_#b6ff3b]" />
@@ -136,16 +137,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             const active = path === n.href || path.startsWith(n.href + "/");
             return (
               <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
-                    className={`relative block rounded px-3 py-1.5 text-sm transition-colors ${active
+                    className={`group relative flex items-center gap-2.5 rounded px-3 py-1.5 text-sm transition-colors ${active
                       ? "bg-nav-hover font-medium text-white before:absolute before:inset-y-1 before:start-0 before:w-[3px] before:rounded-full before:bg-volt before:shadow-[0_0_8px_#b6ff3b]"
                       : "hover:bg-nav-hover hover:text-white"}`}>
+                <span className={active ? "text-volt" : "text-nav-text group-hover:text-volt"}><NavIcon href={n.href} /></span>
                 {t(n.key)}
               </Link>
             );
           })}
           {u.is_platform_admin && (
             <Link href="/admin" aria-current={path.startsWith("/admin") ? "page" : undefined}
-                  className={`mt-4 block rounded border-t border-nav-line px-3 pb-1.5 pt-3 text-sm ${path.startsWith("/admin") ? "font-medium text-volt" : "hover:bg-nav-hover hover:text-white"}`}>
+                  className={`mt-4 flex items-center gap-2.5 rounded border-t border-nav-line px-3 pb-1.5 pt-3 text-sm ${path.startsWith("/admin") ? "font-medium text-volt" : "hover:bg-nav-hover hover:text-white"}`}>
+              <NavIcon href="/admin" />
               {t("nav.admin")}
             </Link>
           )}

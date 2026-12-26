@@ -260,7 +260,7 @@ export function ExecutiveTab({ filters, onDrill }: {
             <>
               <div className="flex items-end justify-between gap-3">
                 <div>
-                  <p className={`text-3xl font-semibold tabular-nums ${x.nss.value >= 0 ? "text-signal-pos" : "text-signal-neg"}`}>
+                  <p className={`kpi-num-plain ${x.nss.value >= 0 ? "text-signal-pos" : "text-signal-neg"}`}>
                     {x.nss.value > 0 ? "+" : ""}{fmtNumber(x.nss.value, locale)}
                   </p>
                   <p className="text-xs text-ink-mute">{t("an.currentPeriod")}</p>

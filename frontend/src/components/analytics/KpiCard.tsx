@@ -35,7 +35,7 @@ export function KpiCard({ label, info, kpi, display, compare, goodWhenUp = true 
       <p className="text-xs font-medium uppercase tracking-wide text-ink-mute">{label}</p>
       {kpi.available && kpi.value !== null ? (
         <>
-          <p className="mt-1 text-2xl font-semibold tabular-nums">{display(kpi.value)}</p>
+          <p className="kpi-num mt-1">{display(kpi.value)}</p>
           {compare && (
             <p className={`mt-0.5 text-xs tabular-nums ${good === null ? "text-ink-mute" : good ? "text-signal-pos" : "text-signal-neg"}`}>
               {trend === null

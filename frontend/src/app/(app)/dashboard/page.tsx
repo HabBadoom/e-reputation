@@ -13,7 +13,7 @@ function Stat({ label, value, sub }: { label: string; value: number; sub?: strin
   return (
     <div className="card p-5">
       <p className="text-xs font-medium uppercase tracking-wide text-ink-mute">{label}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums">{value}</p>
+      <p className="kpi-num mt-2">{value}</p>
       {sub && <p className="mt-1 text-xs text-ink-soft">{sub}</p>}
     </div>
   );
@@ -47,7 +47,7 @@ function IntelTiles() {
       <Link href="/alerts?tab=crises"
             className={`card block p-5 ${crises.length ? "border-signal-neg/40 bg-signal-neg/5" : ""}`}>
         <p className="text-xs font-medium uppercase tracking-wide text-ink-mute">{t("dash.crises")}</p>
-        <p className={`mt-2 text-3xl font-semibold tabular-nums ${crises.length ? "text-signal-neg" : ""}`}>{crises.length}</p>
+        <p className={`mt-2 ${crises.length ? "kpi-num-plain text-signal-neg" : "kpi-num"}`}>{crises.length}</p>
         <p className="mt-1 flex flex-wrap gap-1 text-xs text-ink-soft">
           {crises.length ? crises.map((c) => <span key={c.id}><SeverityBadge s={c.severity} /> {c.brand}</span>) : t("dash.noCrisis")}
         </p>
@@ -55,7 +55,7 @@ function IntelTiles() {
       {a.data && (
         <Link href="/alerts" className="card block p-5 hover:border-brand/40">
           <p className="text-xs font-medium uppercase tracking-wide text-ink-mute">{t("dash.openAlerts")}</p>
-          <p className="mt-2 text-3xl font-semibold tabular-nums">{a.data.open}</p>
+          <p className="kpi-num mt-2">{a.data.open}</p>
           <p className="mt-1 text-xs text-ink-soft">
             {(["CRITICAL", "HIGH", "MEDIUM"] as const).filter((s) => a.data.by_severity[s]).map((s) => `${t(`sev.${s}`)} ${a.data.by_severity[s]}`).join(" · ")}
           </p>
@@ -152,7 +152,7 @@ export default function DashboardPage() {
             </ul>
           </Card>
           <Card title={t("dash.verified")}>
-            <p className="text-3xl font-semibold tabular-nums">{d.mention_stats.verified_on_page}</p>
+            <p className="kpi-num">{d.mention_stats.verified_on_page}</p>
             <p className="mt-1 text-xs text-ink-soft">/ {d.mention_stats.total} · {d.mention_stats.reposts} {t("mentions.repost").toLowerCase()}</p>
             <ul className="mt-3 flex flex-wrap gap-2 text-xs">
               {d.mention_stats.by_method.map((x) => (

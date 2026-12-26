@@ -26,9 +26,11 @@ html.dark {
 }
 html, body { background: theme("colors.paper.DEFAULT"); color: theme("colors.ink.DEFAULT"); }
 body { -webkit-font-smoothing: antialiased; }
-h1 { letter-spacing: -0.02em; }
+h1, h2, h3 { font-family: theme("fontFamily.display"); }
+h1 { letter-spacing: -0.025em; font-weight: 700; }
 ::selection { background: rgb(182 255 59 / 0.55); color: #0b1220; }
 :focus-visible { outline: 2px solid theme("colors.brand.DEFAULT"); outline-offset: 2px; }
+[role="tab"]:focus-visible { outline-offset: -2px; }
 [dir="rtl"] .flip-rtl { transform: scaleX(-1); }
 
 @layer components {
@@ -36,12 +38,19 @@ h1 { letter-spacing: -0.02em; }
   .field { @apply w-full rounded border border-line bg-paper-raised px-3 py-2 text-base sm:text-sm
                  placeholder:text-ink-mute focus:border-brand focus:outline-none focus:ring-2 focus:ring-volt/40; }
   .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-soft; }
+  /* Key figures: large, tech font, gradient (ink to emerald in light, white to volt in dark). */
+  .kpi-num { @apply font-display text-4xl font-bold tabular-nums tracking-tight;
+             background: linear-gradient(120deg, rgb(11 18 32) 10%, rgb(4 138 79) 95%);
+             -webkit-background-clip: text; background-clip: text; color: transparent; }
+  html.dark .kpi-num { background-image: linear-gradient(120deg, #ffffff 15%, #b6ff3b 95%); }
+  .kpi-num-plain { @apply font-display text-4xl font-bold tabular-nums tracking-tight; }
   .card  { @apply rounded-xl border border-line bg-paper-raised shadow-card dark:shadow-none; }
 }
 
 /* Analytics printable report (/print/analytics): white label, one tab per page. */
 @media print {
   @page { margin: 12mm; }
+  .kpi-num { color: rgb(11 18 32); background: none; }
   html.dark { color-scheme: light; }
   html, body { background: #ffffff !important; }
   .no-print { display: none !important; }

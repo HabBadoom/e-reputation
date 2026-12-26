@@ -1,20 +1,21 @@
 "use client";
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
-import { hasMessage, LOCALES } from "@/lib/i18n";
+import { hasMessage, LOCALES, type MessageKey } from "@/lib/i18n";
+import { applyChoice, readChoice, type ThemeChoice } from "@/lib/theme";
 import { useI18n } from "./providers";
 
 type Variant = "primary" | "ghost" | "danger";
 const variants: Record<Variant, string> = {
-  primary: "bg-brand text-white hover:bg-brand-strong disabled:bg-ink-mute",
-  ghost: "border border-line bg-paper-raised text-ink hover:bg-paper-sunk",
+  primary: "bg-volt font-semibold text-volt-ink hover:bg-volt-strong hover:shadow-[0_0_20px_rgba(182,255,59,.55)] disabled:bg-paper-sunk disabled:text-ink-mute disabled:shadow-none",
+  ghost: "border border-line bg-paper-raised text-ink hover:border-ink-mute hover:bg-paper-sunk",
   danger: "border border-signal-neg/30 text-signal-neg hover:bg-signal-neg/5",
 };
 
 /** The classes of a button, for a link that should look like one (`<Link className=…>`). */
 export const buttonClass = (variant: Variant = "primary", className = "") =>
-  `inline-flex items-center justify-center gap-2 rounded px-3.5 py-2 text-sm font-medium transition-colors ${variants[variant]} ${className}`;
+  `inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-150 active:scale-[.98] ${variants[variant]} ${className}`;
 
 export function Button({
   variant = "primary",
@@ -63,7 +64,7 @@ export function Card({ title, action, children, className = "" }: {
 
 const tones = {
   neutral: "bg-paper-sunk text-ink-soft",
-  brand: "bg-brand-tint text-brand-strong",
+  brand: "bg-volt/25 text-brand-strong dark:bg-volt/15",
   warn: "bg-signal-warn/10 text-signal-warn",
   pos: "bg-signal-pos/10 text-signal-pos",
   neg: "bg-signal-neg/10 text-signal-neg",
@@ -99,7 +100,27 @@ export function fieldErrors(error: unknown): Record<string, string> {
   return out;
 }
 
-export function LangSwitcher() {
+/** Light / dark / auto (icons only: the header is small on phones). */
+export function ThemeSwitcher() {
+  const { t } = useI18n();
+  const [choice, setChoice] = useState<ThemeChoice>("system");
+  useEffect(() => setChoice(readChoice()), []);
+  const options: { v: ThemeChoice; icon: string }[] = [{ v: "light", icon: "☀" }, { v: "dark", icon: "☾" }, { v: "system", icon: "◐" }];
+  return (
+    <div className="flex gap-0.5 text-xs" role="group" aria-label={t("theme.label")}>
+      {options.map((o) => (
+        <button key={o.v} type="button" aria-pressed={choice === o.v} title={t(`theme.${o.v}` as MessageKey)}
+                aria-label={t(`theme.${o.v}` as MessageKey)}
+                onClick={() => { applyChoice(o.v); setChoice(o.v); }}
+                className={`rounded px-1.5 py-1 ${choice === o.v ? "bg-volt text-volt-ink" : "text-nav-text hover:bg-nav-hover hover:text-white"}`}>
+          {o.icon}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function LangSwitcher({ onNav = false }: { onNav?: boolean }) {
   const { locale, setLocale, t } = useI18n();
   return (
     <div className="flex gap-1 text-xs" role="group" aria-label="Language">
@@ -108,7 +129,8 @@ export function LangSwitcher() {
           key={l}
           onClick={() => setLocale(l)}
           aria-pressed={l === locale}
-          className={`rounded px-2 py-1 ${l === locale ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-sunk"}`}
+          className={`rounded px-2 py-1 ${l === locale ? "bg-volt font-medium text-volt-ink"
+            : onNav ? "text-nav-text hover:bg-nav-hover hover:text-white" : "text-ink-soft hover:bg-paper-sunk"}`}
         >
           {t(`lang.${l}`)}
         </button>
