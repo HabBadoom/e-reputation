@@ -12,6 +12,10 @@ const variants: Record<Variant, string> = {
   danger: "border border-signal-neg/30 text-signal-neg hover:bg-signal-neg/5",
 };
 
+/** The classes of a button, for a link that should look like one (`<Link className=…>`). */
+export const buttonClass = (variant: Variant = "primary", className = "") =>
+  `inline-flex items-center justify-center gap-2 rounded px-3.5 py-2 text-sm font-medium transition-colors ${variants[variant]} ${className}`;
+
 export function Button({
   variant = "primary",
   className = "",

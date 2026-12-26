@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/components/providers";
-import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { RemoteBrowser } from "@/components/remote-browser";
 import { ItemsGrid, ScreenshotDropzone } from "@/components/screenshots";
 import { api, openLinkInBrowser, type AynPulseAccess, type CollectionItem, type CollectionSession, type LinkResult } from "@/lib/api";
@@ -65,7 +65,7 @@ export function CollectionView({ sessionId }: { sessionId: string }) {
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/collect" className="text-sm text-brand hover:underline">← {t("open.back")}</Link>
+        <Link href="/collect" className={buttonClass("ghost")}>← {t("open.back")}</Link>
         <h1 className="mt-2 text-2xl font-semibold">{t("collect.title")}</h1>
         <p className="mt-1 text-sm text-ink-soft">{t("collect.subtitle")}</p>
       </div>
@@ -84,7 +84,7 @@ export function CollectionView({ sessionId }: { sessionId: string }) {
       {sent && (
         <div role="status" className="rounded border border-signal-pos/40 bg-signal-pos/10 px-4 py-3 text-sm">
           {t("collect.sent")}{" "}
-          <Link href="/collect" className="font-medium text-brand hover:underline">{t("open.back")} →</Link>
+          <Link href="/collect" className={buttonClass("ghost", "mt-2")}>{t("open.back")} →</Link>
         </div>
       )}
 
@@ -112,11 +112,11 @@ export function CollectionView({ sessionId }: { sessionId: string }) {
             </span>
           }
           action={
-            <button className="text-xs text-ink-soft hover:text-signal-neg"
+            <Button variant="danger" className="shrink-0 px-3 py-1.5 text-xs"
                     disabled={cancel.isPending}
                     onClick={() => { if (window.confirm(t("collect.cancelConfirm"))) cancel.mutate(s.id); }}>
               {t("collect.cancel")}
-            </button>
+            </Button>
           }
         >
           <p className="text-sm font-medium">{s.title || t("collect.untitled")}</p>
