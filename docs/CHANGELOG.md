@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.32.0 — Analytics: Talkwalker-style word cloud (2026-12-26)
+## 0.33.3 — Analytics: Talkwalker-style word cloud (2026-12-26)
 
 ### Changed
 - Analytics → Influence & audience → word cloud, in the manner of Talkwalker's theme cloud: a packed cloud with the most used terms largest in the centre (laid out in the page, no overlap, same picture in the PDF reports), colour = net tone of the mentions using the term (green: at least 20 points more positive than negative, red: the reverse, grey: balanced or neutral), with a legend. Hover: mentions, share of the period's mentions, positive / neutral / negative split; click: the mentions.
