@@ -26,15 +26,17 @@ html.dark {
 }
 html, body { background: theme("colors.paper.DEFAULT"); color: theme("colors.ink.DEFAULT"); }
 body { -webkit-font-smoothing: antialiased; }
+h1 { letter-spacing: -0.02em; }
+::selection { background: rgb(182 255 59 / 0.55); color: #0b1220; }
 :focus-visible { outline: 2px solid theme("colors.brand.DEFAULT"); outline-offset: 2px; }
 [dir="rtl"] .flip-rtl { transform: scaleX(-1); }
 
 @layer components {
   /* 16 px on phones: iOS Safari zooms into fields under 16 px on focus and stays zoomed. */
   .field { @apply w-full rounded border border-line bg-paper-raised px-3 py-2 text-base sm:text-sm
-                 placeholder:text-ink-mute focus:border-brand focus:outline-none; }
+                 placeholder:text-ink-mute focus:border-brand focus:outline-none focus:ring-2 focus:ring-volt/40; }
   .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-soft; }
-  .card  { @apply rounded-lg border border-line bg-paper-raised shadow-card dark:shadow-none; }
+  .card  { @apply rounded-xl border border-line bg-paper-raised shadow-card dark:shadow-none; }
 }
 
 /* Analytics printable report (/print/analytics): white label, one tab per page. */

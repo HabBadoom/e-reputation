@@ -180,7 +180,7 @@ export function AudienceTab({ filters, onDrill }: {
           <div role="group" aria-label={t("an.cloud.mode")} className="flex rounded-full border border-line p-0.5">
             {[false, true].map((tr) => (
               <button key={String(tr)} type="button" aria-pressed={trending === tr} onClick={() => setTrending(tr)}
-                      className={`rounded-full px-3 py-1 ${trending === tr ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                      className={`rounded-full px-3 py-1 ${trending === tr ? "bg-volt font-medium text-volt-ink" : "text-ink-soft hover:bg-paper-sunk"}`}>
                 {tr ? `▲ ${t("an.cloud.trends")}` : t("an.cloud.frequency")}
               </button>
             ))}
@@ -189,7 +189,7 @@ export function AudienceTab({ filters, onDrill }: {
             {(["words", "hashtags", "emojis"] as CloudTab[]).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={cloudTab === k}
                       onClick={() => setCloudTab(k)}
-                      className={`rounded-full px-3 py-1 ${cloudTab === k ? "bg-brand text-on-brand" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                      className={`rounded-full px-3 py-1 ${cloudTab === k ? "bg-volt font-medium text-volt-ink" : "text-ink-soft hover:bg-paper-sunk"}`}>
                 {t(`an.cloud.${k}` as MessageKey)}
               </button>
             ))}

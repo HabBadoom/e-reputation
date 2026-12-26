@@ -417,7 +417,7 @@ export default function AdminPage() {
       <div role="tablist" className="flex gap-1 border-b border-line">
         {(["orgs", "social", "plans", "sectors", "connectors", "scanner"] as const).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                  className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === k ? "border-brand font-medium text-brand-strong" : "border-transparent text-ink-soft hover:text-ink"}`}>
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === k ? "border-volt font-semibold text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
             {t(`adm.tab.${k}`)}
           </button>
         ))}

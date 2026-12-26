@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.1 — Fluo buttons, startup look (2026-12-26)
+
+### Changed
+- Primary buttons and calls to action are **volt (fluo green) in both themes**, pill-shaped, dark text, glow on hover, slight press effect; secondary buttons pill-shaped too.
+- Active tabs underlined in volt; segmented choices (period, cloud mode, metric, language, theme) filled in volt; fields get a volt focus ring; text selection in volt.
+- Cards with larger corners; a soft volt glow behind the page header; tighter page titles.
+
 ## 0.34.0 — New look: Talkwalker-like, fluo green, dark mode (2026-12-26)
 
 ### Changed

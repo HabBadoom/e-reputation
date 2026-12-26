@@ -311,7 +311,7 @@ export default function ReportsPage() {
                   </Link>
                 )}
                 {r.status === "ready" ? (
-                  <a className="inline-flex items-center rounded bg-brand px-3.5 py-2 text-sm font-medium text-on-brand hover:bg-brand-strong"
+                  <a className="inline-flex items-center rounded-full bg-volt px-4 py-2 text-sm font-semibold text-volt-ink hover:bg-volt-strong hover:shadow-[0_0_20px_rgba(182,255,59,.55)]"
                      href={`/api/v1/reports/${r.id}/download`} download>
                     {t("rep.download")} <span className="ms-1 text-xs opacity-80">{size(r.size_bytes)}</span>
                   </a>

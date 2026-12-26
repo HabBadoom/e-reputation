@@ -38,7 +38,7 @@ export function FilterBar({ value, onChange }: { value: PageFilters; onChange: (
                     onClick={() => p === "custom"
                       ? set({ period: "custom", start: value.start ?? today, end: value.end ?? today })
                       : set({ period: p, start: null, end: null })}
-                    className={`rounded px-2.5 py-1 text-sm ${value.period === p ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                    className={`rounded px-2.5 py-1 text-sm ${value.period === p ? "bg-volt font-medium text-volt-ink" : "text-ink-soft hover:bg-paper-sunk"}`}>
               {t(`an.p.${p}` as MessageKey)}
             </button>
           ))}

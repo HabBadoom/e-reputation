@@ -8,8 +8,9 @@ import { useI18n } from "./providers";
 
 type Variant = "primary" | "ghost" | "danger";
 const variants: Record<Variant, string> = {
-  primary: "bg-brand text-on-brand hover:bg-brand-strong disabled:bg-ink-mute",
-  ghost: "border border-line bg-paper-raised text-ink hover:bg-paper-sunk",
+  // Fluo (volt) in both themes: the startup signature; glows on hover.
+  primary: "bg-volt font-semibold text-volt-ink shadow-[0_1px_0_rgba(0,0,0,.06)] hover:bg-volt-strong hover:shadow-[0_0_20px_rgba(182,255,59,.55)] disabled:bg-paper-sunk disabled:text-ink-mute disabled:shadow-none",
+  ghost: "border border-line bg-paper-raised text-ink hover:border-ink-mute hover:bg-paper-sunk",
   danger: "border border-signal-neg/30 text-signal-neg hover:bg-signal-neg/5",
 };
 
@@ -21,7 +22,7 @@ export function Button({
   return (
     <button
       {...p}
-      className={`inline-flex items-center justify-center gap-2 rounded px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-150 active:scale-[.98] disabled:cursor-not-allowed ${variants[variant]} ${className}`}
     />
   );
 }
@@ -60,7 +61,7 @@ export function Card({ title, action, children, className = "" }: {
 
 const tones = {
   neutral: "bg-paper-sunk text-ink-soft",
-  brand: "bg-brand-tint text-brand-strong",
+  brand: "bg-volt/25 text-brand-strong dark:bg-volt/15",
   warn: "bg-signal-warn/10 text-signal-warn",
   neg: "bg-signal-neg/10 text-signal-neg",
 } as const;
@@ -75,7 +76,7 @@ export function UpgradeLink({ className = "" }: { className?: string }) {
   const { t } = useI18n();
   return (
     <a href="/billing#plans"
-       className={`inline-flex items-center rounded bg-brand px-3 py-1 text-xs font-medium text-on-brand hover:bg-brand-strong ${className}`}>
+       className={`inline-flex items-center rounded-full bg-volt px-3 py-1 text-xs font-semibold text-volt-ink hover:bg-volt-strong hover:shadow-[0_0_14px_rgba(182,255,59,.55)] ${className}`}>
       {t("bill.upgradeCta")}
     </a>
   );
@@ -118,7 +119,7 @@ export function LangSwitcher({ onNav = false }: { onNav?: boolean }) {
           key={l}
           onClick={() => setLocale(l)}
           aria-pressed={l === locale}
-          className={`rounded px-2 py-1 ${l === locale ? (onNav ? "bg-volt text-volt-ink" : "bg-ink text-paper")
+          className={`rounded px-2 py-1 ${l === locale ? (onNav ? "bg-volt text-volt-ink" : "bg-volt font-medium text-volt-ink")
             : (onNav ? "text-nav-text hover:bg-nav-hover" : "text-ink-soft hover:bg-paper-sunk")}`}
         >
           {t(`lang.${l}`)}

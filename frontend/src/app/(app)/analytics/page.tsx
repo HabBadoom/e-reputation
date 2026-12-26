@@ -62,7 +62,7 @@ function Analytics() {
         {TABS.map((k) => (
           <button key={k} role="tab" id={`tab-${k}`} aria-selected={filters.tab === k} aria-controls="analytics-panel"
                   onClick={() => setTab(k)}
-                  className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm ${filters.tab === k ? "border-brand font-medium text-brand-strong" : "border-transparent text-ink-soft hover:text-ink"}`}>
+                  className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm ${filters.tab === k ? "border-volt font-semibold text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
             {t(`an.tab.${k}` as MessageKey)}
           </button>
         ))}

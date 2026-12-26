@@ -167,7 +167,7 @@ export function CompetitionTab({ filters, onDrill }: {
           <div className="mb-2 flex rounded border border-line bg-paper-raised p-0.5 text-xs" role="group" aria-label={t("an.sovBy")}>
             {(["volume", "engagement"] as const).map((m) => (
               <button key={m} type="button" aria-pressed={metric === m} onClick={() => setMetric(m)}
-                      className={`flex-1 rounded px-2 py-1 ${metric === m ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                      className={`flex-1 rounded px-2 py-1 ${metric === m ? "bg-volt font-medium text-volt-ink" : "text-ink-soft hover:bg-paper-sunk"}`}>
                 {t(m === "volume" ? "an.k.volume" : "an.k.engagement")}
               </button>
             ))}

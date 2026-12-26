@@ -321,7 +321,7 @@ function AiInner() {
       <nav className="flex gap-1 border-b border-line" role="tablist">
         {tabs.map((x) => (
           <button key={x} role="tab" aria-selected={tab === x} onClick={() => router.replace(`/ai-agents?tab=${x}`)}
-                  className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === x ? "border-brand font-medium text-brand-strong" : "border-transparent text-ink-soft hover:text-ink"}`}>
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === x ? "border-volt font-semibold text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
             {t(`ai.tab.${x}`)}
           </button>
         ))}

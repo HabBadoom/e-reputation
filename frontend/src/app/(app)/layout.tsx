@@ -159,7 +159,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </aside>
-      <div className="flex-1">
+      <div className="relative flex-1 overflow-x-hidden">
+        {/* soft volt glow behind the page header: startup touch, never over the content */}
+        <div aria-hidden className="pointer-events-none absolute -top-32 end-0 h-72 w-[36rem] rounded-full bg-volt/15 blur-3xl dark:bg-volt/10" />
         <header className="flex items-center justify-between gap-2 bg-nav px-4 py-3 text-nav-text md:hidden">
           <Logo />
           {u.permissions.includes("alerts:read") && <AlertBell />}
@@ -168,7 +170,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </nav>
         </header>
         {!u.email_verified && <UnverifiedBanner />}
-        <main className="mx-auto max-w-6xl p-4 md:p-8">{children}</main>
+        <main className="relative mx-auto max-w-6xl p-4 md:p-8">{children}</main>
       </div>
     </div>
   );
