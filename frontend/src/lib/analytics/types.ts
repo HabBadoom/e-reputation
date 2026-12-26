@@ -151,6 +151,8 @@ export interface AudienceTab {
   total: number;
   topics: { topic: string; volume: number; positive: number; negative: number; nss: number | null }[];
   words: { word: string; count: number; positive: number; negative: number; neutral: number }[];
+  hashtag_cloud?: { word: string; count: number; positive: number; negative: number; neutral: number }[];
+  emoji_cloud?: { word: string; count: number; positive: number; negative: number; neutral: number }[];
   hashtags: { key: string; count: number; avg_engagement: number | null }[];
   emojis: { key: string; count: number; avg_engagement: number | null }[];
   heatmap: { weekday: number; hour: number; count: number }[];

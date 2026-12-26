@@ -794,7 +794,8 @@ def _emerging(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters) -> list
 
 # --- tab 5: influence, topics & audience ----------------------------------------------------
 
-TOP_WORDS = 60
+TOP_WORDS = 100            # word cloud (Talkwalker-like, 0.32.0)
+TOP_CLOUD_TAGS = 60        # hashtag and emoji clouds
 TOP_TAGS = 10
 TOP_SOURCES = 15
 TOP_INFLUENCERS = 50
@@ -855,6 +856,8 @@ class AudienceTab(BaseModel):
     total: int
     topics: list[TopicCell]
     words: list[WordOut]
+    hashtag_cloud: list[WordOut] = []     # word cloud tabs "Hashtags" and "Emojis"
+    emoji_cloud: list[WordOut] = []
     hashtags: list[TagStat]
     emojis: list[TagStat]
     heatmap: list[HeatCell]
@@ -930,16 +933,23 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
         nss=mx.nss(v.get("positive", 0), v.get("negative", 0), mx.analysed(v), m))
         for k, v in tc.items()), key=lambda c: -c.volume)[:30]
 
-    params_w = {**params, "stop": stop, "top": TOP_WORDS}
-    words = [WordOut(word=r.k, count=int(r.n), positive=int(r.pos), negative=int(r.neg),
-                     neutral=int(r.neu)) for r in db.execute(text(f"""
-        SELECT k, count(*) AS n,
-               count(*) FILTER (WHERE s = 'positive') AS pos,
-               count(*) FILTER (WHERE s = 'negative') AS neg,
-               count(*) FILTER (WHERE s = 'neutral') AS neu
-        FROM (SELECT unnest({af.WORDS}) AS k, {af.SENTIMENT} AS s {sql}) x
-        WHERE k <> ALL(CAST(:stop AS text[]))
-        GROUP BY k ORDER BY n DESC, k LIMIT :top"""), params_w)]  # noqa: S608
+    def cloud(col: str, top: int, stopped: bool) -> list[WordOut]:
+        """Terms with the sentiment of the mentions that use them (one count per mention)."""
+        cond = "WHERE k <> ALL(CAST(:stop AS text[]))" if stopped else ""
+        return [WordOut(word=r.k, count=int(r.n), positive=int(r.pos), negative=int(r.neg),
+                        neutral=int(r.neu)) for r in db.execute(text(f"""
+            SELECT k, count(DISTINCT id) AS n,
+                   count(DISTINCT id) FILTER (WHERE s = 'positive') AS pos,
+                   count(DISTINCT id) FILTER (WHERE s = 'negative') AS neg,
+                   count(DISTINCT id) FILTER (WHERE s = 'neutral') AS neu
+            FROM (SELECT m.id AS id, unnest({col}) AS k, {af.SENTIMENT} AS s {sql}) x
+            {cond}
+            GROUP BY k ORDER BY n DESC, k LIMIT :top"""),  # noqa: S608
+            {**params, "stop": stop, "top": top})]
+
+    words = cloud(af.WORDS, TOP_WORDS, True)
+    hashtag_cloud = cloud("m.hashtags", TOP_CLOUD_TAGS, False)
+    emoji_cloud = cloud("m.emojis", TOP_CLOUD_TAGS, False)
 
     def tagstats(col: str) -> list[TagStat]:
         rows = db.execute(text(f"""
@@ -987,7 +997,8 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
         period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
                          granularity=mx.granularity(f.start, f.end),
                          timezone=get_settings().analytics_timezone),
-        total=total, topics=topics, words=words, hashtags=tagstats("m.hashtags"),
+        total=total, topics=topics, words=words, hashtag_cloud=hashtag_cloud,
+        emoji_cloud=emoji_cloud, hashtags=tagstats("m.hashtags"),
         emojis=tagstats("m.emojis"), heatmap=heat, sources=sources, influencers=influencers)
 
 

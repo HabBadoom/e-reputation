@@ -4,7 +4,7 @@
 // emojis (#22), day × hour heatmap (#23), top sources and media (#24), influencers (#25).
 import { useQuery } from "@tanstack/react-query";
 import type { EChartsCoreOption } from "echarts/core";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useI18n } from "@/components/providers";
 import {
   emojiDrill, hashtagDrill, heatDrill, sourceDrill, topicDrill, wordDrill, type Drilldown,
@@ -19,6 +19,9 @@ import { ChartCard, ChartState } from "./ChartCard";
 import { EChart, type EChartHandle } from "./EChart";
 import { useOptionLabel } from "./labels";
 import { GeographyCard } from "./SpreadCards";
+import { CloudLegend, WordCloud, type CloudItem } from "./WordCloud";
+
+type CloudTab = "words" | "hashtags" | "emojis";
 
 const SENT: Record<string, string> = { positive: COLORS.positive, negative: COLORS.negative, neutral: COLORS.neutral, none: COLORS.mute };
 
@@ -49,6 +52,15 @@ export function AudienceTab({ filters, onDrill }: {
   const r20 = useRef<EChartHandle>(null), r22a = useRef<EChartHandle>(null), r22b = useRef<EChartHandle>(null);
   const r23 = useRef<EChartHandle>(null), r25 = useRef<EChartHandle>(null);
   const n = (v: number) => fmtNumber(v, locale);
+  const [cloudTab, setCloudTab] = useState<CloudTab>("words");
+  const cloud = useMemo<CloudItem[]>(() => {
+    if (!x) return [];
+    const src = cloudTab === "words" ? x.words : cloudTab === "hashtags" ? (x.hashtag_cloud ?? []) : (x.emoji_cloud ?? []);
+    return src.map((w) => ({ key: w.word, label: cloudTab === "hashtags" ? `#${w.word}` : w.word, count: w.count,
+                             positive: w.positive, neutral: w.neutral, negative: w.negative }));
+  }, [x, cloudTab]);
+  const cloudWords = { mentions: t("an.cloud.mentions"), share: t("an.cloud.share"),
+                       positive: t("an.s.positive"), neutral: t("an.s.neutral"), negative: t("an.s.negative") };
   const days = useMemo(() => [1, 2, 3, 4, 5, 6, 7].map((d) => t(`an.wd.${d}` as MessageKey)), [t]);
 
   const treemap = useMemo<EChartsCoreOption | null>(() => {
@@ -136,7 +148,6 @@ export function AudienceTab({ filters, onDrill }: {
   if (q.error || !x) return <ChartState kind="error" height={200} onRetry={() => void q.refetch()} />;
   if (!x.total) return <ChartState kind="empty" height={200} />;
 
-  const maxWord = Math.max(1, ...x.words.map((w) => w.count));
   const influencersWithRate = x.influencers.filter((i) => i.rate !== null);
   return (
     <div className="space-y-4" aria-busy={q.isFetching}>
@@ -150,28 +161,28 @@ export function AudienceTab({ filters, onDrill }: {
           ) : <ChartState kind="empty" height={320} message={t("an.noTopics")} />}
         </ChartCard>
 
-        <ChartCard title={t("an.c21")} info={t("an.i.c21")} file="word-cloud"
-                   data={{ columns: [t("an.col.word"), t("an.k.volume"), t("an.s.positive"), t("an.s.neutral"), t("an.s.negative")],
-                           rows: x.words.map((w) => [w.word, w.count, w.positive, w.neutral, w.negative]) }}>
-          {x.words.length ? (
-            <ul className="flex min-h-[320px] flex-wrap content-center items-center justify-center gap-x-3 gap-y-1" aria-label={t("an.c21")}>
-              {x.words.map((w) => {
-                const dom = w.negative > w.positive && w.negative >= w.neutral ? "negative"
-                  : w.positive > w.negative && w.positive >= w.neutral ? "positive" : "neutral";
-                const size = 12 + Math.round(26 * Math.sqrt(w.count / maxWord));
-                return (
-                  <li key={w.word}>
-                    <button type="button" dir="auto" title={`${w.word} : ${n(w.count)}`}
-                            onClick={() => onDrill(wordDrill(w.word), `${t("an.c21")} — ${w.word}`)}
-                            style={{ fontSize: size, color: dom === "neutral" ? COLORS.soft : SENT[dom], lineHeight: 1.2 }}
-                            className="font-semibold hover:underline">
-                      {w.word}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : <ChartState kind="empty" height={320} />}
+        <ChartCard title={t("an.c21")} info={t("an.i.c21")} file={`word-cloud-${cloudTab}`}
+                   data={{ columns: [cloudTab === "words" ? t("an.col.word") : cloudTab === "hashtags" ? "#" : "Emoji",
+                                     t("an.k.volume"), t("an.s.positive"), t("an.s.neutral"), t("an.s.negative")],
+                           rows: cloud.map((w) => [w.label, w.count, w.positive, w.neutral, w.negative]) }}>
+          <div role="tablist" aria-label={t("an.c21")} className="mb-2 flex justify-center gap-1 text-sm">
+            {(["words", "hashtags", "emojis"] as CloudTab[]).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={cloudTab === k}
+                      onClick={() => setCloudTab(k)}
+                      className={`rounded-full px-3 py-1 ${cloudTab === k ? "bg-brand text-white" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                {t(`an.cloud.${k}` as MessageKey)}
+              </button>
+            ))}
+          </div>
+          {cloud.length ? (
+            <>
+              <WordCloud items={cloud} total={x.total} height={340} label={t("an.c21")} fmt={n} words={cloudWords}
+                         onPick={(w) => onDrill(cloudTab === "words" ? wordDrill(w.key) : cloudTab === "hashtags" ? hashtagDrill(w.key) : emojiDrill(w.key),
+                                                `${t("an.c21")} — ${w.label}`)} />
+              <CloudLegend words={cloudWords} />
+            </>
+          ) : <ChartState kind="empty" height={340}
+                          message={cloudTab === "hashtags" ? t("an.noHashtag") : cloudTab === "emojis" ? t("an.noEmoji") : undefined} />}
         </ChartCard>
 
         <ChartCard title={t("an.c22a")} info={t("an.i.c22")} chart={r22a} file="top-hashtags"
