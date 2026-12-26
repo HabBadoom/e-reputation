@@ -276,6 +276,10 @@ class FakeSalesLLM:
         FakeSalesLLM.calls += 1
         assert kw["schema_name"] == "onepage_sales"
         assert "LECTEUR : directeur commercial" in kw["system"]
+        import json as _json
+        raw = kw["user"].removeprefix("<data>\n").removesuffix("\n</data>")
+        sample = _json.loads(raw)["sample"]
+        q = next(x["id"] for x in sample if x["about"] == "brand")   # an objection quotes the brand
         ok = {"title": "Demande de puces", "text": "Des clients demandent le prix.",
               "facts": ["F2"], "mentions": [0]}
         return LLMResult({
@@ -285,7 +289,7 @@ class FakeSalesLLM:
             "weak_signals": [], "opportunities": [], "risks": [],
             "objections": [
                 {"title": "Rupture signalée", "text": "Des clients ne trouvent pas la puce.",
-                 "quote_id": 1, "facts": ["F1"], "mentions": []},
+                 "quote_id": q, "facts": ["F1"], "mentions": []},
                 {"title": "Sans verbatim", "text": "x", "quote_id": 999,
                  "facts": [], "mentions": []},                       # unknown quote
             ],
