@@ -9,7 +9,8 @@ body { -webkit-font-smoothing: antialiased; }
 [dir="rtl"] .flip-rtl { transform: scaleX(-1); }
 
 @layer components {
-  .field { @apply w-full rounded border border-line bg-paper-raised px-3 py-2 text-sm
+  /* 16 px on phones: iOS Safari zooms into fields under 16 px on focus and stays zoomed. */
+  .field { @apply w-full rounded border border-line bg-paper-raised px-3 py-2 text-base sm:text-sm
                  placeholder:text-ink-mute focus:border-brand focus:outline-none; }
   .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-soft; }
   .card  { @apply rounded border border-line bg-paper-raised; }

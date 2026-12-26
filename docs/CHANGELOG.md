@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.1 — Scanner on phones (2026-12-26)
+
+### Fixed
+- On iPhone the Scanner pages ended up zoomed in and wider than the screen (cut on both sides): iOS Safari zooms into any field under 16 px when it gets the focus (address bar of the built-in browser, its hidden typing field, link, brand, login) and stays zoomed. Fields are now 16 px on phones (14 px from the `sm` breakpoint), in Scanner and in AynPulse; card titles can shrink instead of widening the page.
+
 ## 0.33.0 — Scanner: several posts in parallel (2026-12-24)
 
 ### Added

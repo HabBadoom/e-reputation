@@ -345,7 +345,7 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
           <button type="button" className="rounded px-2 py-1.5 hover:bg-paper-sunk" aria-label={t("browser.forward")} onClick={() => send({ type: "forward" })}>→</button>
           <button type="button" className="rounded px-2 py-1.5 hover:bg-paper-sunk" aria-label={t("browser.reload")} onClick={() => send({ type: "reload" })}>↻</button>
           <label htmlFor="browser-address" className="sr-only">{t("browser.address")}</label>
-          <input id="browser-address" className="field min-w-0 flex-1 py-1.5 text-sm" inputMode="url" autoCapitalize="off"
+          <input id="browser-address" className="field min-w-0 flex-1 py-1.5" inputMode="url" autoCapitalize="off"
                  autoCorrect="off" spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} />
           <Button type="submit" variant="ghost" className="py-1.5">{t("browser.go")}</Button>
         </form>
@@ -364,7 +364,8 @@ export function RemoteBrowser({ session, disabled }: { session: CollectionSessio
                className="block h-full w-full touch-none select-none"
                onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
                onContextMenu={(e) => e.preventDefault()} />
-          <input ref={keyboard} aria-label={t("browser.typing")} className="absolute bottom-0 start-0 h-px w-px opacity-0"
+          <input ref={keyboard} aria-label={t("browser.typing")} className="absolute bottom-0 start-0 h-px w-px text-base opacity-0"
+                 style={{ fontSize: 16 }}
                  autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false}
                  onKeyDown={onKeyDown} onInput={onInput} />
         </div>
