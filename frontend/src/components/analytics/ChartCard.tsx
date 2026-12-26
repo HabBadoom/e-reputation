@@ -64,7 +64,7 @@ export function ChartCard({ title, info, chart, data, file, className = "", chil
 
   return (
     <>
-      {full && <div className="fixed inset-0 z-40 bg-ink/40" onClick={() => setFull(false)} aria-hidden />}
+      {full && <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setFull(false)} aria-hidden />}
       <section className={`card flex flex-col ${full ? "fixed inset-4 z-50 overflow-auto" : ""} ${className}`}
                aria-label={title}>
         <header className="flex items-start justify-between gap-2 border-b border-line px-4 py-3">

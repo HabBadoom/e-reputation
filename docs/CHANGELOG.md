@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.0 — New look: Talkwalker-like, fluo green, dark mode (2026-12-26)
+
+### Changed
+- AynPulse's look, in the manner of Talkwalker with a startup signature: dark navigation in both themes with a **volt (fluo green, #b6ff3b)** active marker and glow, "Ayn•Pulse" wordmark with a pulsing volt dot, cool greys and navy ink, white cards with a soft shadow, 8 px corners. Primary buttons: emerald (light) / volt (dark). Charts: vivid palette readable on light and dark (sentiment colours unchanged in meaning).
+- Sign-in pages: dark panel with the volt glow.
+
+### Added
+- **Dark mode**: Clair / Sombre / Auto (follows the system) in the navigation, remembered on the device, applied before the first paint (no flash). Charts are redrawn in the theme's colours. PDF reports and printable pages always stay light.
+- Colours are CSS variables (`globals.css`, `--c-*`, light under `:root`, dark under `html.dark`); Tailwind `darkMode: "class"`.
+
 ## 0.33.4 — Word cloud: "Tendances" mode (2026-12-26)
 
 ### Added

@@ -72,8 +72,8 @@ export function DailyChart({ series }: { series: DayPoint[] }) {
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={t("intel.chartLabel")} direction="ltr">
         {[0, 0.5, 1].map((f) => (
           <g key={f}>
-            <line x1={L} x2={W - 4} y1={T + h - h * f} y2={T + h - h * f} stroke="#e6e3da" />
-            <text x={L - 5} y={T + h - h * f + 4} fontSize="10" fill="#6b7d79" textAnchor="end">{Math.round(peak * f)}</text>
+            <line x1={L} x2={W - 4} y1={T + h - h * f} y2={T + h - h * f} className="stroke-line" />
+            <text x={L - 5} y={T + h - h * f + 4} fontSize="10" className="fill-ink-mute" textAnchor="end">{Math.round(peak * f)}</text>
           </g>
         ))}
         {series.map((d, i) => {
@@ -94,7 +94,7 @@ export function DailyChart({ series }: { series: DayPoint[] }) {
           );
         })}
         {ticks.map((i) => (
-          <text key={i} x={i === 0 ? L : i === n - 1 ? W - 4 : L + i * step + step / 2} y={H - 6} fontSize="10" fill="#6b7d79"
+          <text key={i} x={i === 0 ? L : i === n - 1 ? W - 4 : L + i * step + step / 2} y={H - 6} fontSize="10" className="fill-ink-mute"
                 textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>{series[i].day}</text>
         ))}
       </svg>

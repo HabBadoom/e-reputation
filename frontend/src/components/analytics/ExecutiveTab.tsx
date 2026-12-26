@@ -85,7 +85,7 @@ export function ExecutiveTab({ filters, onDrill }: {
       series: [{
         type: "gauge", startAngle: 180, endAngle: 0, min: 0, max: 100, radius: "100%", center: ["50%", "78%"],
         progress: { show: true, width: 16, itemStyle: { color: COLORS.brand } },
-        axisLine: { lineStyle: { width: 16, color: [[1, "#ecebe5"]] } },
+        axisLine: { lineStyle: { width: 16, color: [[1, COLORS.track]] } },
         pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
         title: { show: false },
         detail: { offsetCenter: [0, "-12%"], fontSize: 30, fontWeight: 600, color: COLORS.ink,
@@ -106,7 +106,7 @@ export function ExecutiveTab({ filters, onDrill }: {
                   style: { text: fmtNumber(sentTotal, locale), fontSize: 24, fontWeight: 600, fill: COLORS.ink,
                            textAlign: "center", textVerticalAlign: "middle" } }],
       series: [{ type: "pie", radius: ["56%", "82%"], center: ["50%", "50%"], label: { show: false },
-                 avoidLabelOverlap: true, itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
+                 avoidLabelOverlap: true, itemStyle: { borderColor: COLORS.paper, borderWidth: 2 },
                  data: MAIN.map((k) => ({ name: label("sentiment", k), value: x.sentiment.counts[k],
                                           itemStyle: { color: SENT_COLOR[k] } })) }],
     };
@@ -126,7 +126,7 @@ export function ExecutiveTab({ filters, onDrill }: {
       yAxis: { type: "category", data: ["NSS"], show: false },
       tooltip: { show: false },
       series: [{ type: "bar", barWidth: 18, data: [{ value: v, itemStyle: { color: v >= 0 ? COLORS.positive : COLORS.negative } }],
-                 showBackground: true, backgroundStyle: { color: "#f1f0eb" },
+                 showBackground: true, backgroundStyle: { color: COLORS.track },
                  markLine: { symbol: "none", silent: true, data: lines } }],
     };
   }, [x, filters.compare, locale, t]);

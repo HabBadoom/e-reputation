@@ -17,33 +17,50 @@ echarts.use([
 ]);
 
 export const THEME = "aynpulse";
+export const THEME_DARK = "aynpulse-dark";
 
-// Palette of the interface (tailwind.config.ts) — sentiment colours are semantic.
+const dark = () => typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+const LIGHT_UI = { ink: "#0b1220", soft: "#3b4658", mute: "#6b7686", line: "#dde3ea", paper: "#ffffff", grid: "#eef1f5", track: "#eaeef3" };
+const DARK_UI = { ink: "#e6edf5", soft: "#a9b4c4", mute: "#7b8798", line: "#212c40", paper: "#0f1624", grid: "#1a2436", track: "#1b2537" };
+
+// Palette of the interface (globals.css). Sentiment colours are semantic and read on both
+// themes; ink, soft, mute, line, paper, grid and track follow the theme when an option is built.
 export const COLORS = {
-  ink: "#0f1f1c", soft: "#3d4f4b", mute: "#6b7d79", line: "#dcdad2", paper: "#ffffff",
-  brand: "#0d6b5c", positive: "#1f7a4d", negative: "#b4372f", neutral: "#8a9a96",
-  mixed: "#a86a10", uncertain: "#c9c6bc", unanalysed: "#e4e2da", info: "#2d5d8a",
+  get ink() { return (dark() ? DARK_UI : LIGHT_UI).ink; },
+  get soft() { return (dark() ? DARK_UI : LIGHT_UI).soft; },
+  get mute() { return (dark() ? DARK_UI : LIGHT_UI).mute; },
+  get line() { return (dark() ? DARK_UI : LIGHT_UI).line; },
+  get paper() { return (dark() ? DARK_UI : LIGHT_UI).paper; },
+  get grid() { return (dark() ? DARK_UI : LIGHT_UI).grid; },
+  get track() { return (dark() ? DARK_UI : LIGHT_UI).track; },
+  brand: "#16a34a", volt: "#b6ff3b", positive: "#16a34a", negative: "#e0413a", neutral: "#94a3b8",
+  mixed: "#f59e0b", uncertain: "#cbd5e1", unanalysed: "#e2e8f0", info: "#3b82f6",
 };
-// Categorical colours (brands, channels): distinguishable, readable on white.
-export const CATEGORICAL = ["#0d6b5c", "#2d5d8a", "#a86a10", "#7a4fa0", "#c0567a", "#3f8f8a", "#5b6b2f", "#8a5a44"];
+// Categorical colours (brands, channels): vivid, distinguishable on white and on dark.
+export const CATEGORICAL = ["#16a34a", "#3b82f6", "#f59e0b", "#a855f7", "#ec4899", "#14b8a6", "#84cc16", "#f97316"];
 
-echarts.registerTheme(THEME, {
-  color: CATEGORICAL,
-  backgroundColor: "transparent",
-  textStyle: { color: COLORS.soft, fontSize: 12 },
-  categoryAxis: {
-    axisLine: { lineStyle: { color: COLORS.line } }, axisTick: { show: false },
-    axisLabel: { color: COLORS.mute }, splitLine: { show: false },
-  },
-  valueAxis: {
-    axisLine: { show: false }, axisLabel: { color: COLORS.mute },
-    splitLine: { lineStyle: { color: "#eeede8" } },
-  },
-  tooltip: {
-    backgroundColor: "#0f1f1c", borderWidth: 0, textStyle: { color: "#ffffff", fontSize: 12 },
-    extraCssText: "border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.18);",
-  },
-  legend: { textStyle: { color: COLORS.soft } },
-});
+function theme(ui: typeof LIGHT_UI) {
+  return {
+    color: CATEGORICAL,
+    backgroundColor: "transparent",
+    textStyle: { color: ui.soft, fontSize: 12 },
+    categoryAxis: {
+      axisLine: { lineStyle: { color: ui.line } }, axisTick: { show: false },
+      axisLabel: { color: ui.mute }, splitLine: { show: false },
+    },
+    valueAxis: {
+      axisLine: { show: false }, axisLabel: { color: ui.mute },
+      splitLine: { lineStyle: { color: ui.grid } },
+    },
+    tooltip: {
+      backgroundColor: ui === DARK_UI ? "#1b2537" : "#0b1220", borderWidth: ui === DARK_UI ? 1 : 0,
+      borderColor: "#2b3850", textStyle: { color: "#ffffff", fontSize: 12 },
+      extraCssText: "border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.25);",
+    },
+    legend: { textStyle: { color: ui.soft } },
+  };
+}
+echarts.registerTheme(THEME, theme(LIGHT_UI));
+echarts.registerTheme(THEME_DARK, theme(DARK_UI));
 
 export { echarts };

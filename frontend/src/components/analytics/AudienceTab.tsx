@@ -85,7 +85,7 @@ export function AudienceTab({ filters, onDrill }: {
                  label: { show: true, formatter: "{b}", color: "#ffffff", fontSize: 12, fontWeight: 600,
                           overflow: "break", lineHeight: 15, padding: 4 },
                  visibleMin: 400,
-                 itemStyle: { borderColor: "#ffffff", borderWidth: 2, gapWidth: 2 },
+                 itemStyle: { borderColor: COLORS.paper, borderWidth: 2, gapWidth: 2 },
                  data: x.topics.map((c) => ({ name: c.topic, value: c.volume, itemStyle: { color: nssColor(c.nss) } })) }],
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -121,7 +121,7 @@ export function AudienceTab({ filters, onDrill }: {
       xAxis: { type: "category", data: Array.from({ length: 24 }, (_, h) => `${h}h`), splitArea: { show: true } },
       yAxis: { type: "category", data: days, inverse: true, splitArea: { show: true } },
       visualMap: { min: 0, max, calculable: false, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120,
-                   inRange: { color: ["#f1f0eb", "#9fd3c7", COLORS.brand] }, text: [t("an.more_"), t("an.less")] },
+                   inRange: { color: [COLORS.track, "#86efac", COLORS.brand] }, text: [t("an.more_"), t("an.less")] },
       series: [{ type: "heatmap", data: x.heatmap.map((c) => [c.hour, c.weekday - 1, c.count]),
                  emphasis: { itemStyle: { borderColor: COLORS.ink, borderWidth: 1 } } }],
     };
@@ -189,7 +189,7 @@ export function AudienceTab({ filters, onDrill }: {
             {(["words", "hashtags", "emojis"] as CloudTab[]).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={cloudTab === k}
                       onClick={() => setCloudTab(k)}
-                      className={`rounded-full px-3 py-1 ${cloudTab === k ? "bg-brand text-white" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                      className={`rounded-full px-3 py-1 ${cloudTab === k ? "bg-brand text-on-brand" : "text-ink-soft hover:bg-paper-sunk"}`}>
                 {t(`an.cloud.${k}` as MessageKey)}
               </button>
             ))}

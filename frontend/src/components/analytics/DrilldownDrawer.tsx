@@ -72,7 +72,7 @@ export function DrilldownDrawer({ filters, point, title, onChange, onClose }: {
   const data = q.data;
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="presentation">
-      <div className="absolute inset-0 bg-ink/30" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden />
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="drill-title"
            className="relative flex h-full w-full max-w-xl flex-col bg-paper-raised shadow-2xl">
         <header className="space-y-2 border-b border-line px-5 py-4">

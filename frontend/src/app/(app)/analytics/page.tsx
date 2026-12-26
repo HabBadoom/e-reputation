@@ -18,6 +18,7 @@ import { useI18n } from "@/components/providers";
 import type { Drilldown } from "@/lib/analytics/drilldown";
 import { parseFilters, toSearch, type PageFilters } from "@/lib/analytics/filters";
 import { TABS, type TabKey } from "@/lib/analytics/types";
+import { useThemeMode } from "@/lib/theme";
 import type { MessageKey } from "@/lib/i18n";
 
 export default function AnalyticsPage() {
@@ -30,6 +31,7 @@ export default function AnalyticsPage() {
 
 function Analytics() {
   const { t } = useI18n();
+  const mode = useThemeMode();     // charts are rebuilt in the theme's colours
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -66,7 +68,7 @@ function Analytics() {
         ))}
       </div>
 
-      <div id="analytics-panel" role="tabpanel" aria-labelledby={`tab-${filters.tab}`} aria-live="polite">
+      <div key={mode} id="analytics-panel" role="tabpanel" aria-labelledby={`tab-${filters.tab}`} aria-live="polite">
         {filters.tab === "executive" ? <ExecutiveTab filters={filters} onDrill={onDrill} />
           : filters.tab === "sentiment" ? <SentimentTab filters={filters} onDrill={onDrill} />
           : filters.tab === "competition" ? <CompetitionTab filters={filters} onDrill={onDrill} />

@@ -1,22 +1,30 @@
 import type { Config } from "tailwindcss";
 
 // Use logical utilities (ms-/me-/ps-/pe-/start-/end-) everywhere so Arabic RTL works for free.
+const v = (name: string) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
 export default {
+  darkMode: "class",
   content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // Colours are CSS variables (globals.css): light by default, dark under html.dark.
       colors: {
-        ink: { DEFAULT: "#0f1f1c", soft: "#3d4f4b", mute: "#6b7d79" },
-        paper: { DEFAULT: "#f6f5f1", raised: "#ffffff", sunk: "#ecebe5" },
-        line: "#dcdad2",
-        brand: { DEFAULT: "#0d6b5c", strong: "#08483e", tint: "#e3f1ed" },
-        signal: { pos: "#1f7a4d", neg: "#b4372f", warn: "#a86a10", info: "#2d5d8a" },
+        ink: { DEFAULT: v("ink"), soft: v("ink-soft"), mute: v("ink-mute") },
+        paper: { DEFAULT: v("paper"), raised: v("paper-raised"), sunk: v("paper-sunk") },
+        line: v("line"),
+        brand: { DEFAULT: v("brand"), strong: v("brand-strong"), tint: v("brand-tint") },
+        "on-brand": v("on-brand"),
+        volt: { DEFAULT: "#b6ff3b", strong: "#9ee81f", ink: "#0b1220" },   // the fluo signature
+        nav: { DEFAULT: v("nav"), line: v("nav-line"), text: v("nav-text"), hover: v("nav-hover") },
+        signal: { pos: v("pos"), neg: v("neg"), warn: v("warn"), info: v("info") },
       },
+      boxShadow: { card: "0 1px 2px rgb(15 23 42 / 0.04), 0 1px 8px rgb(15 23 42 / 0.05)" },
       fontFamily: {
         sans: ["var(--font-sans)", "var(--font-arabic)", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
-      borderRadius: { DEFAULT: "6px" },
+      borderRadius: { DEFAULT: "8px" },
     },
   },
   plugins: [],

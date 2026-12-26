@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { cookies } from "next/headers";
 import { Providers } from "@/components/providers";
 import { DEFAULT_LOCALE, LOCALE_COOKIE, dirOf, isLocale } from "@/lib/i18n";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 // IBM Plex, shipped with the app (./fonts, SIL Open Font License 1.1, IBM/plex @ ba3013d):
@@ -38,7 +39,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const raw = (await cookies()).get(LOCALE_COOKIE)?.value;
   const locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   return (
-    <html lang={locale} dir={dirOf(locale)} className={`${sans.variable} ${arabic.variable} ${mono.variable}`}>
+    <html lang={locale} dir={dirOf(locale)} className={`${sans.variable} ${arabic.variable} ${mono.variable}`}
+          suppressHydrationWarning>
+      <head>
+        {/* Theme before the first paint (no flash of the wrong theme). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="min-h-screen font-sans">
         <Providers locale={locale}>{children}</Providers>
       </body>

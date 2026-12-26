@@ -30,7 +30,7 @@ export default function OnePageReport({ params }: { params: Promise<{ id: string
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/reports" className="text-sm text-brand hover:underline">← {t("op.back")}</Link>
         {report.data?.status === "ready" && (
-          <a href={`/api/v1/reports/${id}/download`} className="rounded bg-brand px-3 py-1.5 text-sm text-white">
+          <a href={`/api/v1/reports/${id}/download`} className="rounded bg-brand px-3 py-1.5 text-sm text-on-brand">
             {t("op.download")}
           </a>
         )}

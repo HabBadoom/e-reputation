@@ -1,13 +1,14 @@
 "use client";
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
-import { hasMessage, LOCALES } from "@/lib/i18n";
+import { hasMessage, LOCALES, type MessageKey } from "@/lib/i18n";
+import { applyChoice, readChoice, type ThemeChoice } from "@/lib/theme";
 import { useI18n } from "./providers";
 
 type Variant = "primary" | "ghost" | "danger";
 const variants: Record<Variant, string> = {
-  primary: "bg-brand text-white hover:bg-brand-strong disabled:bg-ink-mute",
+  primary: "bg-brand text-on-brand hover:bg-brand-strong disabled:bg-ink-mute",
   ghost: "border border-line bg-paper-raised text-ink hover:bg-paper-sunk",
   danger: "border border-signal-neg/30 text-signal-neg hover:bg-signal-neg/5",
 };
@@ -74,7 +75,7 @@ export function UpgradeLink({ className = "" }: { className?: string }) {
   const { t } = useI18n();
   return (
     <a href="/billing#plans"
-       className={`inline-flex items-center rounded bg-brand px-3 py-1 text-xs font-medium text-white hover:bg-brand-strong ${className}`}>
+       className={`inline-flex items-center rounded bg-brand px-3 py-1 text-xs font-medium text-on-brand hover:bg-brand-strong ${className}`}>
       {t("bill.upgradeCta")}
     </a>
   );
@@ -108,7 +109,7 @@ export function fieldErrors(error: unknown): Record<string, string> {
   return out;
 }
 
-export function LangSwitcher() {
+export function LangSwitcher({ onNav = false }: { onNav?: boolean }) {
   const { locale, setLocale, t } = useI18n();
   return (
     <div className="flex gap-1 text-xs" role="group" aria-label="Language">
@@ -117,9 +118,28 @@ export function LangSwitcher() {
           key={l}
           onClick={() => setLocale(l)}
           aria-pressed={l === locale}
-          className={`rounded px-2 py-1 ${l === locale ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-sunk"}`}
+          className={`rounded px-2 py-1 ${l === locale ? (onNav ? "bg-volt text-volt-ink" : "bg-ink text-paper")
+            : (onNav ? "text-nav-text hover:bg-nav-hover" : "text-ink-soft hover:bg-paper-sunk")}`}
         >
           {t(`lang.${l}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ThemeSwitcher() {
+  const { t } = useI18n();
+  const [choice, setChoice] = useState<ThemeChoice>("system");
+  useEffect(() => setChoice(readChoice()), []);
+  const options: { v: ThemeChoice; icon: string }[] = [{ v: "light", icon: "☀" }, { v: "dark", icon: "☾" }, { v: "system", icon: "◐" }];
+  return (
+    <div className="flex gap-1 text-xs" role="group" aria-label={t("theme.label")}>
+      {options.map((o) => (
+        <button key={o.v} type="button" aria-pressed={choice === o.v} title={t(`theme.${o.v}` as MessageKey)}
+                onClick={() => { applyChoice(o.v); setChoice(o.v); }}
+                className={`rounded px-2 py-1 ${choice === o.v ? "bg-volt text-volt-ink" : "text-nav-text hover:bg-nav-hover"}`}>
+          <span aria-hidden>{o.icon}</span> {t(`theme.${o.v}` as MessageKey)}
         </button>
       ))}
     </div>

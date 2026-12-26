@@ -57,7 +57,7 @@ export function CompetitionTab({ filters, onDrill }: {
     return {
       tooltip: { trigger: "item", formatter: "{b} : {c} %" },
       series: [{ type: "pie", radius: ["52%", "80%"], label: { show: false },
-                 itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
+                 itemStyle: { borderColor: COLORS.paper, borderWidth: 2 },
                  data: x.entities.map((e) => ({ name: e.entity, value: value(e), itemStyle: { color: colors[e.entity] } })) }],
     };
   }, [x, metric, colors]);
@@ -110,7 +110,7 @@ export function CompetitionTab({ filters, onDrill }: {
           return { value: [e.volume, pos(e)], name: low ? `${e.entity}*` : e.entity,
                    symbolSize: 14 + 36 * Math.sqrt(e.engagement / maxEng),
                    itemStyle: { color: colors[e.entity], opacity: low ? 0.4 : 0.85,
-                                borderColor: low ? colors[e.entity] : "#ffffff", borderType: low ? "dashed" : "solid", borderWidth: low ? 2 : 1 } };
+                                borderColor: low ? colors[e.entity] : COLORS.paper, borderType: low ? "dashed" : "solid", borderWidth: low ? 2 : 1 } };
         }),
         label: { show: true, position: "top", color: COLORS.ink, fontWeight: 600, formatter: "{b}" },
         markLine: { symbol: "none", silent: true, lineStyle: { color: COLORS.mute, type: "dashed" }, label: { show: false },

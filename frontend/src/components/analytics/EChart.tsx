@@ -4,6 +4,7 @@
 // accessible (aria description + role=img), reduced motion respected, PNG export.
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { useThemeMode } from "@/lib/theme";
 
 export interface ChartClick {
   componentType: string;
@@ -33,20 +34,22 @@ export function EChart({ option, height = 280, label, onClick, ref }: {
   const latest = useRef(option);
   latest.current = option;
   const font = useRef("sans-serif");
+  const mode = useThemeMode();          // the chart is drawn again in the other theme
 
   useImperativeHandle(ref, () => ({
-    toPng: () => chart.current?.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: "#ffffff" }) ?? null,
-  }), []);
+    toPng: () => chart.current?.getDataURL({ type: "png", pixelRatio: 2,
+                                             backgroundColor: mode === "dark" ? "#0f1624" : "#ffffff" }) ?? null,
+  }), [mode]);
 
   useEffect(() => {
     let disposed = false;
     let observer: ResizeObserver | null = null;
-    void import("@/lib/echarts").then(({ echarts, THEME }) => {
+    void import("@/lib/echarts").then(({ echarts, THEME, THEME_DARK }) => {
       if (disposed || !el.current) return;
       // Canvas text must use the page's real font (next/font names are generated), or
       // ECharts measures one font and draws another: legends then overlap.
       font.current = getComputedStyle(el.current).fontFamily || "sans-serif";
-      const c = echarts.init(el.current, THEME, { renderer: "canvas" });
+      const c = echarts.init(el.current, mode === "dark" ? THEME_DARK : THEME, { renderer: "canvas" });
       chart.current = c;
       c.setOption(withDefaults(latest.current, font.current), { notMerge: true });
       c.on("click", (p: unknown) => click.current?.(p as ChartClick));
@@ -63,7 +66,7 @@ export function EChart({ option, height = 280, label, onClick, ref }: {
       chart.current?.dispose();
       chart.current = null;
     };
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     chart.current?.setOption(withDefaults(option, font.current), { notMerge: true, lazyUpdate: true });

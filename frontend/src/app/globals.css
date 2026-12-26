@@ -2,7 +2,28 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+:root {
+  color-scheme: light;
+  /* Light: Talkwalker-like cool greys and navy ink; emerald for text on white, volt (fluo
+     green) as the signature in the navigation and highlights. Channels: "R G B". */
+  --c-ink: 11 18 32; --c-ink-soft: 59 70 88; --c-ink-mute: 107 118 134;
+  --c-paper: 244 246 249; --c-paper-raised: 255 255 255; --c-paper-sunk: 234 238 243;
+  --c-line: 221 227 234;
+  --c-brand: 4 138 79; --c-brand-strong: 3 102 59; --c-brand-tint: 229 250 238;
+  --c-on-brand: 255 255 255;
+  --c-nav: 11 18 32; --c-nav-line: 30 41 59; --c-nav-text: 168 179 196; --c-nav-hover: 22 32 50;
+  --c-pos: 22 140 82; --c-neg: 207 52 52; --c-warn: 196 122 10; --c-info: 37 99 235;
+}
+html.dark {
+  color-scheme: dark;
+  --c-ink: 230 237 245; --c-ink-soft: 169 180 196; --c-ink-mute: 123 135 152;
+  --c-paper: 8 12 22; --c-paper-raised: 15 22 36; --c-paper-sunk: 22 31 48;
+  --c-line: 33 44 64;
+  --c-brand: 182 255 59; --c-brand-strong: 212 255 122; --c-brand-tint: 31 48 22;
+  --c-on-brand: 11 18 32;
+  --c-nav: 5 8 15; --c-nav-line: 24 33 50; --c-nav-text: 150 162 180; --c-nav-hover: 18 26 42;
+  --c-pos: 61 220 132; --c-neg: 255 107 107; --c-warn: 255 181 71; --c-info: 96 165 250;
+}
 html, body { background: theme("colors.paper.DEFAULT"); color: theme("colors.ink.DEFAULT"); }
 body { -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid theme("colors.brand.DEFAULT"); outline-offset: 2px; }
@@ -13,12 +34,13 @@ body { -webkit-font-smoothing: antialiased; }
   .field { @apply w-full rounded border border-line bg-paper-raised px-3 py-2 text-base sm:text-sm
                  placeholder:text-ink-mute focus:border-brand focus:outline-none; }
   .label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-soft; }
-  .card  { @apply rounded border border-line bg-paper-raised; }
+  .card  { @apply rounded-lg border border-line bg-paper-raised shadow-card dark:shadow-none; }
 }
 
 /* Analytics printable report (/print/analytics): white label, one tab per page. */
 @media print {
   @page { margin: 12mm; }
+  html.dark { color-scheme: light; }
   html, body { background: #ffffff !important; }
   .no-print { display: none !important; }
   .print-section { break-before: page; }

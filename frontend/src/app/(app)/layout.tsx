@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useI18n } from "@/components/providers";
-import { LangSwitcher, Spinner } from "@/components/ui";
+import { LangSwitcher, Spinner, ThemeSwitcher } from "@/components/ui";
 import { api, ApiError, type AlertSummary } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
@@ -30,6 +30,19 @@ const NAV: { href: string; key: MessageKey; perm?: string }[] = [
   { href: "/account", key: "nav.account" },
 ];
 
+/** Wordmark: "Ayn" + a pulsing volt dot + "Pulse". */
+function Logo() {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-base font-semibold tracking-tight text-white">
+      <span className="relative inline-flex h-2.5 w-2.5" aria-hidden>
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-volt opacity-60 motion-reduce:hidden" />
+        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-volt shadow-[0_0_10px_#b6ff3b]" />
+      </span>
+      Ayn<span className="text-volt">Pulse</span>
+    </span>
+  );
+}
+
 /** Open alerts counter, refreshed every minute. */
 function AlertBell() {
   const { t } = useI18n();
@@ -42,7 +55,7 @@ function AlertBell() {
   const urgent = (q.data?.by_severity.CRITICAL ?? 0) + (q.data?.by_severity.HIGH ?? 0) > 0;
   return (
     <Link href="/alerts" aria-label={t("bell.label", { n })}
-          className="relative inline-flex h-8 w-8 items-center justify-center rounded text-ink-soft hover:bg-paper-sunk">
+          className="relative inline-flex h-8 w-8 items-center justify-center rounded text-nav-text hover:bg-nav-hover hover:text-white">
       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
         <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z" strokeLinejoin="round" />
         <path d="M10 20a2 2 0 0 0 4 0" strokeLinecap="round" />
@@ -101,53 +114,57 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-line bg-paper-raised md:flex">
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
-          <span className="text-base font-semibold tracking-tight">{t("app.name")}</span>
+      {/* Navigation: dark in both themes (Talkwalker-like), volt (fluo green) as the signature. */}
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-nav-line bg-nav text-nav-text md:flex">
+        <div className="flex items-center justify-between border-b border-nav-line px-5 py-3.5">
+          <Logo />
           {u.permissions.includes("alerts:read") && <AlertBell />}
         </div>
-        <div className="border-b border-line px-3 py-3">
+        <div className="border-b border-nav-line px-3 py-3">
           {u.tenants.length > 1 ? (
-            <select className="field" value={u.tenant.id} onChange={(e) => switchTenant(e.target.value)}
-                    aria-label="Organization">
+            <select className="w-full rounded border border-nav-line bg-nav-hover px-2 py-1.5 text-sm text-white focus:border-volt focus:outline-none"
+                    value={u.tenant.id} onChange={(e) => switchTenant(e.target.value)} aria-label="Organization">
               {u.tenants.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           ) : (
-            <p className="truncate px-2 text-sm font-medium">{u.tenant.name}</p>
+            <p className="truncate px-2 text-sm font-medium text-white">{u.tenant.name}</p>
           )}
-          <p className="mt-1 px-2 text-xs text-ink-mute">{t(`role.${u.tenant.role}`)}</p>
+          <p className="mt-1 px-2 text-xs">{t(`role.${u.tenant.role}`)}</p>
         </div>
-        <nav className="flex-1 space-y-0.5 p-3">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto p-3">
           {NAV.filter((n) => !n.perm || u.permissions.includes(n.perm)).map((n) => {
             const active = path === n.href || path.startsWith(n.href + "/");
             return (
               <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
-                    className={`block rounded px-2 py-1.5 text-sm ${active ? "bg-brand-tint font-medium text-brand-strong" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                    className={`relative block rounded px-3 py-1.5 text-sm transition-colors ${active
+                      ? "bg-nav-hover font-medium text-white before:absolute before:inset-y-1 before:start-0 before:w-[3px] before:rounded-full before:bg-volt before:shadow-[0_0_8px_#b6ff3b]"
+                      : "hover:bg-nav-hover hover:text-white"}`}>
                 {t(n.key)}
               </Link>
             );
           })}
           {u.is_platform_admin && (
             <Link href="/admin" aria-current={path.startsWith("/admin") ? "page" : undefined}
-                  className={`mt-4 block rounded border-t border-line px-2 pb-1.5 pt-3 text-sm ${path.startsWith("/admin") ? "font-medium text-brand-strong" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                  className={`mt-4 block rounded border-t border-nav-line px-3 pb-1.5 pt-3 text-sm ${path.startsWith("/admin") ? "font-medium text-volt" : "hover:bg-nav-hover hover:text-white"}`}>
               {t("nav.admin")}
             </Link>
           )}
         </nav>
-        <div className="space-y-3 border-t border-line p-3">
-          <LangSwitcher />
+        <div className="space-y-3 border-t border-nav-line p-3">
+          <ThemeSwitcher />
+          <LangSwitcher onNav />
           <div className="flex items-center justify-between px-1 text-xs">
-            <span className="truncate text-ink-soft" dir="ltr">{u.email}</span>
-            <button onClick={logout} className="text-brand hover:underline">{t("auth.logout")}</button>
+            <span className="truncate" dir="ltr">{u.email}</span>
+            <button onClick={logout} className="text-volt hover:underline">{t("auth.logout")}</button>
           </div>
         </div>
       </aside>
       <div className="flex-1">
-        <header className="flex items-center justify-between border-b border-line bg-paper-raised px-4 py-3 md:hidden">
-          <span className="font-semibold">{t("app.name")}</span>
+        <header className="flex items-center justify-between gap-2 bg-nav px-4 py-3 text-nav-text md:hidden">
+          <Logo />
           {u.permissions.includes("alerts:read") && <AlertBell />}
           <nav className="flex gap-3 text-sm">
-            {NAV.slice(0, 3).map((n) => <Link key={n.href} href={n.href}>{t(n.key)}</Link>)}
+            {NAV.slice(0, 3).map((n) => <Link key={n.href} href={n.href} className="hover:text-white">{t(n.key)}</Link>)}
           </nav>
         </header>
         {!u.email_verified && <UnverifiedBanner />}
