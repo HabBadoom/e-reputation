@@ -153,6 +153,8 @@ export interface AudienceTab {
   words: { word: string; count: number; positive: number; negative: number; neutral: number }[];
   hashtag_cloud?: { word: string; count: number; positive: number; negative: number; neutral: number }[];
   emoji_cloud?: { word: string; count: number; positive: number; negative: number; neutral: number }[];
+  trends?: { comparable: boolean } & Record<"words" | "hashtags" | "emojis",
+    { word: string; count: number; previous: number; positive: number; negative: number; neutral: number }[]>;
   hashtags: { key: string; count: number; avg_engagement: number | null }[];
   emojis: { key: string; count: number; avg_engagement: number | null }[];
   heatmap: { weekday: number; hour: number; count: number }[];

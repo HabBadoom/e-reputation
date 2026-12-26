@@ -1,7 +1,11 @@
 // Word cloud layout (Talkwalker-like theme cloud): terms packed on an Archimedean spiral from
 // the centre, largest first, no overlap; tone = net sentiment of the mentions using the term.
 
-export interface CloudItem { key: string; label: string; count: number; positive: number; neutral: number; negative: number }
+export interface CloudItem {
+  key: string; label: string; count: number; positive: number; neutral: number; negative: number;
+  previous?: number;   // "Tendances": mentions in the previous period
+  weight?: number;     // what the size follows (default: count; "Tendances": the increase)
+}
 
 export interface Placed { item: CloudItem; x: number; y: number; w: number; h: number; size: number; tone: Tone }
 export type Tone = "positive" | "neutral" | "negative";
@@ -19,16 +23,17 @@ export function toneOf(i: CloudItem): Tone {
 
 export function layoutCloud(items: CloudItem[], width: number, height: number,
                             measure: (text: string, size: number) => number): Placed[] {
-  const sorted = [...items].filter((i) => i.count > 0).sort((a, b) => b.count - a.count);
+  const wt = (i: CloudItem) => i.weight ?? i.count;
+  const sorted = [...items].filter((i) => wt(i) > 0).sort((a, b) => wt(b) - wt(a));
   if (!sorted.length || width < 50) return [];
-  const max = sorted[0].count, min = sorted[sorted.length - 1].count;
+  const max = wt(sorted[0]), min = wt(sorted[sorted.length - 1]);
   const placed: Placed[] = [];
   const ratio = width / height;
   const hits = (x: number, y: number, w: number, h: number) =>
     x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2
     || placed.some((p) => x < p.x + p.w && x + w > p.x && y < p.y + p.h && y + h > p.y);
   for (const item of sorted) {
-    const t = max === min ? 1 : Math.sqrt((item.count - min) / (max - min));
+    const t = max === min ? 1 : Math.sqrt((wt(item) - min) / (max - min));
     let size = Math.round(MIN_FONT + (MAX_FONT - MIN_FONT) * t);
     let spot: { x: number; y: number; w: number; h: number } | null = null;
     while (!spot && size >= MIN_FONT - 2) {

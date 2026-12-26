@@ -21,7 +21,8 @@ export function WordCloud({ items, total, height = 360, label, onPick, fmt, word
   label: string;
   onPick: (item: CloudItem) => void;
   fmt: (v: number) => string;
-  words: { mentions: string; share: string; positive: string; neutral: string; negative: string };
+  words: { mentions: string; share: string; positive: string; neutral: string; negative: string;
+           previous: string; isNew: string };
 }) {
   const box = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
@@ -67,6 +68,13 @@ export function WordCloud({ items, total, height = 360, label, onPick, fmt, word
           <p className="mb-1 text-sm font-semibold" dir="auto">{hover.item.label}</p>
           <p>{fmt(hover.item.count)} {words.mentions}
              {total ? ` · ${words.share} ${(100 * hover.item.count / total).toFixed(1)} %` : ""}</p>
+          {hover.item.previous !== undefined && (
+            <p className="font-medium text-brand-strong">
+              {hover.item.previous
+                ? `▲ +${fmt(hover.item.count - hover.item.previous)} (${words.previous} ${fmt(hover.item.previous)})`
+                : `▲ ${words.isNew}`}
+            </p>
+          )}
           <Split item={hover.item} words={words} fmt={fmt} />
         </div>
       )}

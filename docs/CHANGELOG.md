@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.4 — Word cloud: "Tendances" mode (2026-12-26)
+
+### Added
+- Word cloud: **Fréquence | ▲ Tendances** switch. "Tendances" shows the words, hashtags or emojis used by more mentions than in the previous period of the same length (at least 2 mentions now), sized by the increase, coloured by tone; hover shows "+N (période précédente M)" or "Nouveau sur la période". Shown only once collection covers the previous period ("Historique insuffisant" otherwise). CSV export adds the previous period.
+- API `/analytics/audience`: `trends` {comparable, words, hashtags, emojis} with `previous` per term (60 each).
+
 ## 0.33.3 — Analytics: Talkwalker-style word cloud (2026-12-26)
 
 ### Changed

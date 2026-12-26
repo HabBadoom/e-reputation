@@ -795,7 +795,8 @@ def _emerging(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters) -> list
 # --- tab 5: influence, topics & audience ----------------------------------------------------
 
 TOP_WORDS = 100            # word cloud (Talkwalker-like, 0.32.0)
-TOP_CLOUD_TAGS = 60        # hashtag and emoji clouds
+TOP_CLOUD_TAGS = 60        # hashtag and emoji clouds, and each "Tendances" cloud
+TREND_MIN = 2              # mentions in the period for a term to count as rising
 TOP_TAGS = 10
 TOP_SOURCES = 15
 TOP_INFLUENCERS = 50
@@ -815,6 +816,18 @@ class WordOut(BaseModel):
     positive: int
     negative: int
     neutral: int
+
+
+class TrendTerm(WordOut):
+    previous: int                    # mentions using it in the previous period of same length
+
+
+class CloudTrends(BaseModel):
+    """Word cloud, "Tendances" mode: terms used more than in the previous period."""
+    comparable: bool                 # collection covers the previous period
+    words: list[TrendTerm] = []
+    hashtags: list[TrendTerm] = []
+    emojis: list[TrendTerm] = []
 
 
 class TagStat(BaseModel):
@@ -858,6 +871,7 @@ class AudienceTab(BaseModel):
     words: list[WordOut]
     hashtag_cloud: list[WordOut] = []     # word cloud tabs "Hashtags" and "Emojis"
     emoji_cloud: list[WordOut] = []
+    trends: CloudTrends | None = None
     hashtags: list[TagStat]
     emojis: list[TagStat]
     heatmap: list[HeatCell]
@@ -948,6 +962,44 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
             {**params, "stop": stop, "top": top})]
 
     words = cloud(af.WORDS, TOP_WORDS, True)
+
+    # "Tendances": terms used by at least TREND_MIN mentions and more than in the previous
+    # period, ranked by the increase. Only when collection already covered that period.
+    scope = [Mention.tenant_id == f.tenant_id]
+    if f.brand_id:
+        scope.append(Mention.brand_id == f.brand_id)
+    first = db.scalar(select(func.min(Mention.collected_at)).where(*scope))
+    comparable = first is not None and first <= ps
+    sql_p, params_p = af.where(f.shifted(ps, pe))
+
+    def rising(col: str, stopped: bool) -> list[TrendTerm]:
+        if not comparable:
+            return []
+        cond = "WHERE k <> ALL(CAST(:stop AS text[]))" if stopped else ""
+        now = db.execute(text(f"""
+            SELECT k, count(DISTINCT id) AS n,
+                   count(DISTINCT id) FILTER (WHERE s = 'positive') AS pos,
+                   count(DISTINCT id) FILTER (WHERE s = 'negative') AS neg,
+                   count(DISTINCT id) FILTER (WHERE s = 'neutral') AS neu
+            FROM (SELECT m.id AS id, unnest({col}) AS k, {af.SENTIMENT} AS s {sql}) x
+            {cond}
+            GROUP BY k HAVING count(DISTINCT id) >= :min
+            ORDER BY n DESC, k LIMIT 3000"""),  # noqa: S608
+            {**params, "stop": stop, "min": TREND_MIN}).all()
+        if not now:
+            return []
+        before = dict(db.execute(text(f"""
+            SELECT k, count(DISTINCT id) FROM (SELECT m.id AS id, unnest({col}) AS k {sql_p}) x
+            WHERE k = ANY(CAST(:keys AS text[])) GROUP BY k"""),  # noqa: S608
+            {**params_p, "keys": [r.k for r in now]}).all())
+        up = [TrendTerm(word=r.k, count=int(r.n), previous=int(before.get(r.k, 0)),
+                        positive=int(r.pos), negative=int(r.neg), neutral=int(r.neu))
+              for r in now if int(r.n) > int(before.get(r.k, 0))]
+        up.sort(key=lambda t: (-(t.count - t.previous), -t.count, t.word))
+        return up[:TOP_CLOUD_TAGS]
+
+    trends = CloudTrends(comparable=comparable, words=rising(af.WORDS, True),
+                         hashtags=rising("m.hashtags", False), emojis=rising("m.emojis", False))
     hashtag_cloud = cloud("m.hashtags", TOP_CLOUD_TAGS, False)
     emoji_cloud = cloud("m.emojis", TOP_CLOUD_TAGS, False)
 
@@ -998,7 +1050,7 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
                          granularity=mx.granularity(f.start, f.end),
                          timezone=get_settings().analytics_timezone),
         total=total, topics=topics, words=words, hashtag_cloud=hashtag_cloud,
-        emoji_cloud=emoji_cloud, hashtags=tagstats("m.hashtags"),
+        emoji_cloud=emoji_cloud, trends=trends, hashtags=tagstats("m.hashtags"),
         emojis=tagstats("m.emojis"), heatmap=heat, sources=sources, influencers=influencers)
 
 

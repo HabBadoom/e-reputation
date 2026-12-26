@@ -53,14 +53,23 @@ export function AudienceTab({ filters, onDrill }: {
   const r23 = useRef<EChartHandle>(null), r25 = useRef<EChartHandle>(null);
   const n = (v: number) => fmtNumber(v, locale);
   const [cloudTab, setCloudTab] = useState<CloudTab>("words");
+  const [trending, setTrending] = useState(false);     // "Tendances": terms used more than before
   const cloud = useMemo<CloudItem[]>(() => {
     if (!x) return [];
+    const label = (w: string) => cloudTab === "hashtags" ? `#${w}` : w;
+    if (trending) {
+      const tr = x.trends?.[cloudTab] ?? [];
+      return tr.map((w) => ({ key: w.word, label: label(w.word), count: w.count, previous: w.previous,
+                              weight: w.count - w.previous,
+                              positive: w.positive, neutral: w.neutral, negative: w.negative }));
+    }
     const src = cloudTab === "words" ? x.words : cloudTab === "hashtags" ? (x.hashtag_cloud ?? []) : (x.emoji_cloud ?? []);
-    return src.map((w) => ({ key: w.word, label: cloudTab === "hashtags" ? `#${w.word}` : w.word, count: w.count,
+    return src.map((w) => ({ key: w.word, label: label(w.word), count: w.count,
                              positive: w.positive, neutral: w.neutral, negative: w.negative }));
-  }, [x, cloudTab]);
+  }, [x, cloudTab, trending]);
   const cloudWords = { mentions: t("an.cloud.mentions"), share: t("an.cloud.share"),
-                       positive: t("an.s.positive"), neutral: t("an.s.neutral"), negative: t("an.s.negative") };
+                       positive: t("an.s.positive"), neutral: t("an.s.neutral"), negative: t("an.s.negative"),
+                       previous: t("an.cloud.previous"), isNew: t("an.cloud.new") };
   const days = useMemo(() => [1, 2, 3, 4, 5, 6, 7].map((d) => t(`an.wd.${d}` as MessageKey)), [t]);
 
   const treemap = useMemo<EChartsCoreOption | null>(() => {
@@ -163,9 +172,20 @@ export function AudienceTab({ filters, onDrill }: {
 
         <ChartCard title={t("an.c21")} info={t("an.i.c21")} file={`word-cloud-${cloudTab}`}
                    data={{ columns: [cloudTab === "words" ? t("an.col.word") : cloudTab === "hashtags" ? "#" : "Emoji",
-                                     t("an.k.volume"), t("an.s.positive"), t("an.s.neutral"), t("an.s.negative")],
-                           rows: cloud.map((w) => [w.label, w.count, w.positive, w.neutral, w.negative]) }}>
-          <div role="tablist" aria-label={t("an.c21")} className="mb-2 flex justify-center gap-1 text-sm">
+                                     t("an.k.volume"), ...(trending ? [t("an.cloud.previous")] : []),
+                                     t("an.s.positive"), t("an.s.neutral"), t("an.s.negative")],
+                           rows: cloud.map((w) => [w.label, w.count, ...(trending ? [w.previous ?? 0] : []),
+                                                   w.positive, w.neutral, w.negative]) }}>
+          <div className="mb-2 flex flex-wrap items-center justify-center gap-2 text-sm">
+          <div role="group" aria-label={t("an.cloud.mode")} className="flex rounded-full border border-line p-0.5">
+            {[false, true].map((tr) => (
+              <button key={String(tr)} type="button" aria-pressed={trending === tr} onClick={() => setTrending(tr)}
+                      className={`rounded-full px-3 py-1 ${trending === tr ? "bg-ink text-paper" : "text-ink-soft hover:bg-paper-sunk"}`}>
+                {tr ? `▲ ${t("an.cloud.trends")}` : t("an.cloud.frequency")}
+              </button>
+            ))}
+          </div>
+          <div role="tablist" aria-label={t("an.c21")} className="flex justify-center gap-1">
             {(["words", "hashtags", "emojis"] as CloudTab[]).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={cloudTab === k}
                       onClick={() => setCloudTab(k)}
@@ -173,6 +193,7 @@ export function AudienceTab({ filters, onDrill }: {
                 {t(`an.cloud.${k}` as MessageKey)}
               </button>
             ))}
+          </div>
           </div>
           {cloud.length ? (
             <>
@@ -182,7 +203,8 @@ export function AudienceTab({ filters, onDrill }: {
               <CloudLegend words={cloudWords} />
             </>
           ) : <ChartState kind="empty" height={340}
-                          message={cloudTab === "hashtags" ? t("an.noHashtag") : cloudTab === "emojis" ? t("an.noEmoji") : undefined} />}
+                          message={trending ? (x.trends?.comparable ? t("an.cloud.noRise") : t("an.cloud.noHistory"))
+                            : cloudTab === "hashtags" ? t("an.noHashtag") : cloudTab === "emojis" ? t("an.noEmoji") : undefined} />}
         </ChartCard>
 
         <ChartCard title={t("an.c22a")} info={t("an.i.c22")} chart={r22a} file="top-hashtags"

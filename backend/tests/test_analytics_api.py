@@ -230,3 +230,16 @@ def test_audience_tab_and_drilldowns(api):
     for s in x["sources"]:
         assert _get(api, D, period="7d", d_source=s["source"])["total"] == s["volume"]
     assert x["hashtags"] == [] and x["influencers"] == []
+    # Collected today: nothing to compare the period with, so no "Tendances".
+    assert x["trends"]["comparable"] is False and x["trends"]["words"] == []
+
+
+def test_cloud_trends_once_history_covers_the_previous_period(api, owner_engine):
+    from sqlalchemy import text as sql
+    with owner_engine.begin() as c:
+        c.execute(sql("UPDATE mentions SET collected_at = collected_at - interval '30 days' "
+                      "WHERE tenant_id = :t"), {"t": api.tenant_id})
+    tr = _get(api, "/api/v1/analytics/audience", period="7d")["trends"]
+    assert tr["comparable"] is True
+    w = {t["word"]: t for t in tr["words"]}
+    assert w["texte"]["count"] == 7 and w["texte"]["previous"] == 0        # new this week
