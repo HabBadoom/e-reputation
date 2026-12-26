@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.2 — Scanner: clearer buttons (2026-12-26)
+
+### Changed
+- "Mes collectes en cours": each collection has three buttons, **Ouvrir**, **Ouvrir dans un nouvel onglet** and **Annuler** (with confirmation). In a collection, "← Mes collectes en cours" and "Abandonner cette collecte" are buttons too (user's request: more visible for agents).
+
 ## 0.33.1 — Scanner on phones (2026-12-26)
 
 ### Fixed

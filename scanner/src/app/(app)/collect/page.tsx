@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useI18n } from "@/components/providers";
-import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
+import { Badge, Button, buttonClass, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type CollectionSession } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
 
@@ -75,7 +75,15 @@ function stateOf(s: CollectionSession): { key: MessageKey; tone: "brand" | "warn
 
 function OpenCard({ s, fmtDate }: { s: CollectionSession; fmtDate: (d: string) => string }) {
   const { t } = useI18n();
+  const qc = useQueryClient();
   const st = stateOf(s);
+  const cancel = useMutation({
+    mutationFn: () => api.post<CollectionSession>(`/sessions/${s.id}/cancel`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["sessions"] });
+      qc.invalidateQueries({ queryKey: ["session", s.id] });
+    },
+  });
   return (
     <Card title={
       <span className="flex flex-wrap items-center gap-2">
@@ -95,11 +103,16 @@ function OpenCard({ s, fmtDate }: { s: CollectionSession; fmtDate: (d: string) =
       {s.expires_soon && s.expires_at && (
         <p className="mt-2 text-xs text-signal-warn">{t("collect.expiresSoon", { date: fmtDate(s.expires_at) })}</p>
       )}
-      <div className="mt-3 flex flex-wrap gap-3 text-sm">
-        <Link href={`/collect/${s.id}`} className="font-medium text-brand hover:underline">{t("open.open")} →</Link>
-        <a href={`/collect/${s.id}`} target="_blank" rel="noopener" className="text-ink-soft hover:underline">
+      <ErrorBanner error={cancel.error} />
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link href={`/collect/${s.id}`} className={buttonClass("primary")}>{t("open.open")} →</Link>
+        <a href={`/collect/${s.id}`} target="_blank" rel="noopener" className={buttonClass("ghost")}>
           {t("open.openTab")} ↗
         </a>
+        <Button variant="danger" disabled={cancel.isPending}
+                onClick={() => { if (window.confirm(t("collect.cancelConfirm"))) cancel.mutate(); }}>
+          {t("open.cancel")}
+        </Button>
       </div>
     </Card>
   );
