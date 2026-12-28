@@ -78,13 +78,12 @@ def test_every_admin_route_refuses_clients(make_user):
     from app.main import app
     owner = make_user()
     checked = 0
-    for route in app.routes:
-        path = getattr(route, "path", "")
+    for path, operations in app.openapi()["paths"].items():
         if not path.startswith("/api/v1/admin"):
             continue
         url = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), path)
-        for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
-            r = owner.c.request(method, url, headers=owner._h())
+        for method in operations:
+            r = owner.c.request(method.upper(), url, headers=owner._h())
             assert r.status_code == 403, f"{method} {path}: {r.status_code}"
             checked += 1
     assert checked >= 40
