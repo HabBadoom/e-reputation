@@ -16,6 +16,7 @@ from app.core.rate_limit import RedisLimiter, get_limiter
 from app.core.security import constant_time_eq
 from app.db.session import session_scope
 from app.modules.admin.router import router as admin_router
+from app.modules.admin.supervision import router as supervision_router
 from app.modules.ai.router import router as ai_router
 from app.modules.alerts.router import router as alerts_router
 from app.modules.analytics.annotations import router as annotations_router
@@ -23,7 +24,6 @@ from app.modules.analytics.explore import router as explore_router
 from app.modules.analytics.insights import router as insights_router
 from app.modules.analytics.router import router as analytics_router
 from app.modules.analytics.share import router as share_router
-from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.autonomy.router import admin_router as autonomy_admin_router
 from app.modules.autonomy.router import router as autonomy_router
@@ -152,7 +152,7 @@ def create_app() -> FastAPI:
 
     v1 = APIRouter(prefix="/api/v1")
     for r in (auth_router, tenancy_router, brands_router, catalog_router, monitoring_router,
-              mentions_router, sources_router, nlp_router, dashboard_router, audit_router,
+              mentions_router, sources_router, nlp_router, dashboard_router, supervision_router,
               analytics_router, share_router, explore_router, insights_router, annotations_router,
               alerts_router,
               reports_router,

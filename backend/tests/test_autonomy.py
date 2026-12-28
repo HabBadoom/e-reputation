@@ -23,7 +23,7 @@ from app.social.auto import (
     tiktok_candidate,
     youtube_candidate,
 )
-from tests.conftest import drain
+from tests.conftest import audit_rows, drain
 from tests.test_social import OLD, S, apify, make_user, no_automation, youtube  # noqa: F401
 
 FB_GROUP_RESULTS = [
@@ -273,8 +273,7 @@ def test_discovery_groups_automatic_pages_and_accounts_to_agents(  # noqa: F811
     assert api.post(f"{base}/{other['id']}/dismiss").json()["status"] == "dismissed"
     assert len([s for s in _queue(api) if s["tenant_id"] == api.tenant_id]) == 1
     # Decisions are written to the organisation's audit log
-    audit = api.get("/api/v1/audit-logs", params={"limit": 50}).json()
-    actions = {a["action"] for a in (audit["items"] if isinstance(audit, dict) else audit)}
+    actions = {a["action"] for a in audit_rows(owner_engine, api.tenant_id)}
     assert {"platform.social_source_added", "platform.social_suggestion_dismissed",
             "platform.discovery"} <= actions
 

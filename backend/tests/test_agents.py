@@ -29,6 +29,13 @@ GOOD_DRAFT = {"should_reply": True, "language": "fr", "needs_facts": True, "note
 
 
 @pytest.fixture
+def make_user(make_user, platform_admin):
+    """Everyone here is also on the AynPulse team: these pages belong to the console. What a
+    client gets is tested in test_platform_roles."""
+    return lambda **kw: platform_admin(make_user(**kw))
+
+
+@pytest.fixture
 def model(monkeypatch):
     state = {"calls": [], "draft": dict(GOOD_DRAFT),
              "route": {"task": "brand_health", "brand": "ALL", "reason": "r"}}

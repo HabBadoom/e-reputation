@@ -45,8 +45,6 @@ def test_cross_tenant_access_is_denied_everywhere(make_user):
     # Org, members, audit, dashboard: only own tenant
     assert a.get("/api/v1/organization").json()["name"] == "Tenant A"
     assert [m["email"] for m in a.get("/api/v1/members").json()] == [a.email]
-    audit = a.get("/api/v1/audit-logs").json()["items"]
-    assert audit and all(e["actor_email"] in (a.email, None) for e in audit)
     assert a.get("/api/v1/dashboard/summary").json()["brands_total"] == 1
 
     # Cannot switch into a tenant you don't belong to

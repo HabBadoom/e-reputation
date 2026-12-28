@@ -15,33 +15,37 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, get_auth
-from app.core.errors import Forbidden, NotFound
+from app.core.errors import NotFound
 from app.core.rate_limit import get_limiter
-from app.db.models import DialectExpression, LanguageAnnotation, LanguageEvaluationRun, User
+from app.db.models import DialectExpression, LanguageAnnotation, LanguageEvaluationRun
 from app.db.session import get_db
 from app.jobs.queue import enqueue
+from app.modules.admin.roles import require_platform
 from app.nlp.prompts import INTENTS, LANGUAGES
 from app.nlp.service import validation_status
 
 router = APIRouter(prefix="/nlp", tags=["nlp"])
 
 
-def platform_admin(ctx: AuthContext = Depends(get_auth),
-                   db: Session = Depends(get_db)) -> AuthContext:
-    user = db.get(User, ctx.user_id)
-    if user is None or not user.is_platform_admin:
-        raise Forbidden("Platform administrators only")
-    return ctx
+platform_admin = require_platform("nlp:manage")
 
 
 # ---------------------------------------------------------------- everyone
 @router.get("/status")
 def status(_: AuthContext = Depends(get_auth), db: Session = Depends(get_db)) -> dict:
+    """Which labels may be shown as validated. Scores and thresholds stay in the console."""
+    return {"tasks": {k: {"validated": v["validated"]}
+                      for k, v in validation_status(db)["tasks"].items()}}
+
+
+@router.get("/validation")
+def validation(_: AuthContext = Depends(platform_admin), db: Session = Depends(get_db)) -> dict:
     return validation_status(db)
 
 
 @router.get("/expressions")
-def expressions(_: AuthContext = Depends(get_auth), db: Session = Depends(get_db)) -> list[dict]:
+def expressions(_: AuthContext = Depends(platform_admin),
+                db: Session = Depends(get_db)) -> list[dict]:
     return [{"canonical": e.canonical, "arabic": e.arabic, "variants": e.variants,
              "meaning_fr": e.meaning_fr, "polarity": e.polarity, "status": e.status}
             for e in db.scalars(select(DialectExpression).order_by(DialectExpression.canonical))]

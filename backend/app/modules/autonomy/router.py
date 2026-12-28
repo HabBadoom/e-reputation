@@ -23,7 +23,7 @@ from app.core.errors import Conflict, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import Mention, MonitoringProject, Source, SourceSuggestion
 from app.db.session import get_db
-from app.modules.admin.router import require_platform_admin
+from app.modules.admin.roles import require_platform
 from app.modules.admin.scope import platform_tenant
 from app.modules.audit.service import record
 from app.social import auto
@@ -206,7 +206,7 @@ def _admin_project(p: MonitoringProject) -> AdminProjectOut:
 
 
 @admin_router.get("/social/suggestions", response_model=list[SuggestionOut])
-def review_queue(ctx: AuthContext = Depends(require_platform_admin),
+def review_queue(ctx: AuthContext = Depends(require_platform("social:manage")),
                  db: Session = Depends(get_db),
                  status: Literal["pending", "accepted", "dismissed"] = "pending",
                  limit: int = Query(default=100, ge=1, le=500)) -> list[SuggestionOut]:

@@ -212,13 +212,11 @@ def test_corpus_only_with_opt_in_and_purged_on_opt_out(make_user, openai, owner_
     assert _corpus_count(owner_engine) == 0
 
 
-def test_gold_review_and_benchmark(make_user, openai, owner_engine, monkeypatch):
+def test_gold_review_and_benchmark(make_user, openai, platform_admin, monkeypatch):
     admin = make_user(org="Platform")
     user = make_user(org="Customer")
     assert admin.get("/api/v1/nlp/corpus/stats").status_code == 403
-    with owner_engine.begin() as c:
-        c.execute(text("UPDATE users SET is_platform_admin = true WHERE email = :e"),
-                  {"e": admin.email})
+    platform_admin(admin)
     assert admin.get("/api/v1/auth/me").json()["is_platform_admin"] is True
     assert user.get("/api/v1/nlp/corpus/queue").status_code == 403
 
@@ -256,6 +254,9 @@ def test_gold_review_and_benchmark(make_user, openai, owner_engine, monkeypatch)
     assert "language_heuristic_baseline" in done["metrics"]
 
     status = user.get("/api/v1/nlp/status").json()
+    assert set(status) == {"tasks"} and set(status["tasks"]["sentiment"]) == {"validated"}
+    assert user.get("/api/v1/nlp/validation").status_code == 403
+    assert admin.get("/api/v1/nlp/validation").json()["tasks"]["sentiment"]["n"] == 4
     assert status["tasks"]["sentiment"]["validated"] is False      # 4 < 100 gold items
     monkeypatch.setattr(get_settings(), "nlp_min_gold_items", 1)
     monkeypatch.setattr(get_settings(), "nlp_min_macro_f1", 0.5)
@@ -271,8 +272,10 @@ def test_collection_run_triggers_analysis(make_user, internet, openai):  # noqa:
     assert any(m["analysis"]["sentiment"] == "negative" for m in items)   # "panne" articles
 
 
-def test_expression_dictionary_is_readable(make_user):
+def test_expression_dictionary_is_readable(make_user, platform_admin):
     api = make_user()
+    assert api.get("/api/v1/nlp/expressions").status_code == 403
+    platform_admin(api)
     exprs = {e["canonical"]: e for e in api.get("/api/v1/nlp/expressions").json()}
     assert exprs["bzaf"]["arabic"] == "بزاف" and "bezzaf" in exprs["bzaf"]["variants"]
     assert exprs["hogra"]["polarity"] == "negative"

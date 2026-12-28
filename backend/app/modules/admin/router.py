@@ -1,12 +1,13 @@
 """Platform administration console (platform administrators only).
 
+Each route asks for one capability; `roles.py` says which internal role has it.
 Cross-tenant listings go through SECURITY DEFINER functions that check the flag themselves.
 Acting on one organization switches the database context to it; every such change is written
 to that organization's own audit log, so its owners can see what the platform did.
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -15,12 +16,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, get_auth
+from app.api.deps import AuthContext
 from app.billing import invoices as inv_svc
 from app.billing.usage import month_summary
-from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
 from app.db.models import (
+    AuditLog,
     BillingAccount,
     Brand,
     Competitor,
@@ -37,27 +38,15 @@ from app.db.models import (
     Subscription,
     Tenant,
     User,
-    UserMfa,
 )
 from app.db.session import get_db, set_context
+from app.modules.admin.roles import active_capabilities, require_platform
 from app.modules.audit.service import record
 from app.modules.billing.entitlements import KEYS
 from app.modules.billing.router import AccountIn
 from app.nlp import budget as ai_budget
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-
-
-def require_platform_admin(ctx: AuthContext = Depends(get_auth),
-                           db: Session = Depends(get_db)) -> AuthContext:
-    if not db.scalar(select(User.is_platform_admin).where(User.id == ctx.user_id)):
-        raise AppError("Platform administrators only", code="forbidden", status_code=403)
-    if get_settings().admin_require_mfa:
-        mfa = db.get(UserMfa, ctx.user_id)
-        if mfa is None or mfa.enabled_at is None:
-            raise AppError("Enable two-step verification to use the admin console",
-                           code="mfa_required", status_code=403)
-    return ctx
 
 
 def _enter(db: Session, ctx: AuthContext, tenant_id: uuid.UUID) -> Tenant:
@@ -74,15 +63,28 @@ def _leave(db: Session, ctx: AuthContext) -> None:
 
 # ------------------------------------------------------------------------ overview
 @router.get("/stats")
-def stats(ctx: AuthContext = Depends(require_platform_admin),
+def stats(ctx: AuthContext = Depends(require_platform("overview:read")),
           db: Session = Depends(get_db)) -> dict[str, Any]:
-    return db.execute(text("SELECT admin_platform_stats()")).scalar_one()
+    out = db.execute(text("SELECT admin_platform_stats()")).scalar_one()
+    caps = active_capabilities(db, ctx.user_id)
+    if "subscriptions:read" not in caps:         # revenue: commercial roles only
+        for k in ("subscriptions", "pending_requests", "invoices", "outstanding",
+                  "paid_last_30d"):
+            out[k] = None
+    if not caps & {"subscriptions:read", "agents:manage"}:
+        out["usage_month"] = None
+    return out
 
 
 @router.get("/tenants")
-def tenants(ctx: AuthContext = Depends(require_platform_admin),
+def tenants(ctx: AuthContext = Depends(require_platform("customers:read")),
             db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    return [dict(r._mapping) for r in db.execute(text("SELECT * FROM admin_tenants()"))]
+    rows = [dict(r._mapping) for r in db.execute(text("SELECT * FROM admin_tenants()"))]
+    caps = active_capabilities(db, ctx.user_id)
+    hidden = [] if "subscriptions:read" in caps else ["open_invoices", "pending_request"]
+    if not caps & {"subscriptions:read", "agents:manage"}:
+        hidden.append("ai_calls_month")
+    return [{**r, **dict.fromkeys(hidden)} for r in rows]
 
 
 # -------------------------------------------------------------------- one tenant
@@ -142,24 +144,43 @@ def _limits_out(db: Session, tenant_id: uuid.UUID, sub: Subscription) -> list[di
              "effective": applied.get(k), "used": used.get(k)} for k in KEYS]
 
 
+def _record_view(db: Session, ctx: AuthContext, tenant_id: uuid.UUID, request: Request) -> None:
+    """Once per person and half hour: the page reloads the sheet after each change."""
+    seen = db.scalar(select(AuditLog.id).where(
+        AuditLog.tenant_id == tenant_id, AuditLog.actor_user_id == ctx.user_id,
+        AuditLog.action == "platform.client_viewed",
+        AuditLog.created_at > datetime.now(UTC) - timedelta(minutes=30)).limit(1))
+    if seen is None:
+        record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
+               action="platform.client_viewed", target_type="tenant", target_id=tenant_id,
+               request=request)
+        db.flush()
+
+
 @router.get("/tenants/{tenant_id}")
-def tenant_detail(tenant_id: uuid.UUID, ctx: AuthContext = Depends(require_platform_admin),
+def tenant_detail(tenant_id: uuid.UUID, request: Request,
+                  ctx: AuthContext = Depends(require_platform("customers:read")),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
+    """One client. The commercial part is for commercial roles, the AI budget for technical
+    ones; opening the sheet is written to the audit log."""
+    caps = active_capabilities(db, ctx.user_id)
+    money = "subscriptions:read" in caps
+    technical = "agents:manage" in caps
     t = _enter(db, ctx, tenant_id)
     sub = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).one()
     acct = db.get(BillingAccount, tenant_id)
     out = {
         "id": t.id, "name": t.name, "slug": t.slug, "created_at": t.created_at,
-        "subscription": _sub_out(db, sub).model_dump(),
-        "billing_account": _account_out(acct),
-        "missing_billing_fields": inv_svc.missing_buyer_fields(acct),
-        "usage_month": month_summary(db),
-        "ai_budget": ai_budget.summary(db, tenant_id),
+        "subscription": {**_sub_out(db, sub).model_dump(), **({} if money else {"notes": ""})},
+        "billing_account": _account_out(acct) if money else {},
+        "missing_billing_fields": inv_svc.missing_buyer_fields(acct) if money else [],
+        "usage_month": month_summary(db) if money or technical else {},
+        "ai_budget": ai_budget.summary(db, tenant_id) if money or technical else None,
         "invoices": [_invoice_out(db, i) for i in db.scalars(
             select(Invoice).where(Invoice.tenant_id == tenant_id)
-            .order_by(Invoice.created_at.desc()))],
+            .order_by(Invoice.created_at.desc()))] if money else [],
         "status": t.status, "default_locale": t.default_locale,
-        "limits": _limits_out(db, tenant_id, sub),
+        "limits": _limits_out(db, tenant_id, sub) if money else [],
         "members": [{"id": u.id, "email": u.email, "name": u.full_name, "role": role,
                      "status": m.status, "last_login_at": u.last_login_at}
                     for m, u, role in db.execute(
@@ -178,15 +199,18 @@ def tenant_detail(tenant_id: uuid.UUID, ctx: AuthContext = Depends(require_platf
                       "status": r.status, "created_at": r.created_at}
                      for r in db.scalars(select(PlanChangeRequest).where(
                          PlanChangeRequest.tenant_id == tenant_id)
-                         .order_by(PlanChangeRequest.created_at.desc()).limit(20))],
+                         .order_by(PlanChangeRequest.created_at.desc()).limit(20))]
+        if money else [],
     }
+    _record_view(db, ctx, tenant_id, request)
     _leave(db, ctx)
+    db.commit()
     return out
 
 
 @router.post("/tenants/{tenant_id}/ai-requeue")
 def ai_requeue(tenant_id: uuid.UUID, request: Request,
-               ctx: AuthContext = Depends(require_platform_admin),
+               ctx: AuthContext = Depends(require_platform("agents:manage")),
                db: Session = Depends(get_db)) -> dict[str, int]:
     """Queue the mentions blocked by the AI budget now (as far as the budget allows)."""
     _enter(db, ctx, tenant_id)
@@ -211,7 +235,7 @@ class SubscriptionPatch(BaseModel):
 
 @router.patch("/tenants/{tenant_id}/subscription", response_model=SubscriptionOut)
 def change_subscription(tenant_id: uuid.UUID, body: SubscriptionPatch, request: Request,
-                        ctx: AuthContext = Depends(require_platform_admin),
+                        ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                         db: Session = Depends(get_db)) -> SubscriptionOut:
     _enter(db, ctx, tenant_id)
     sub = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).one()
@@ -249,7 +273,8 @@ class RequestDecision(BaseModel):
 
 @router.post("/tenants/{tenant_id}/requests/{request_id}")
 def handle_request(tenant_id: uuid.UUID, request_id: uuid.UUID, body: RequestDecision,
-                   request: Request, ctx: AuthContext = Depends(require_platform_admin),
+                   request: Request,
+                   ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                    db: Session = Depends(get_db)) -> dict[str, str]:
     _enter(db, ctx, tenant_id)
     r = db.get(PlanChangeRequest, request_id)
@@ -285,7 +310,7 @@ class TenantPatch(BaseModel):
 
 @router.patch("/tenants/{tenant_id}")
 def update_tenant(tenant_id: uuid.UUID, body: TenantPatch, request: Request,
-                  ctx: AuthContext = Depends(require_platform_admin),
+                  ctx: AuthContext = Depends(require_platform("customers:write")),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     t = _enter(db, ctx, tenant_id)
     changes = body.model_dump(exclude_unset=True)
@@ -306,7 +331,7 @@ def update_tenant(tenant_id: uuid.UUID, body: TenantPatch, request: Request,
 
 @router.put("/tenants/{tenant_id}/billing-account")
 def update_billing_account(tenant_id: uuid.UUID, body: AccountIn, request: Request,
-                           ctx: AuthContext = Depends(require_platform_admin),
+                           ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                            db: Session = Depends(get_db)) -> dict[str, Any]:
     """The client's legal details, as printed on invoices, corrected by the operator."""
     _enter(db, ctx, tenant_id)
@@ -332,7 +357,7 @@ class LimitsIn(BaseModel):
 
 @router.put("/tenants/{tenant_id}/limits")
 def update_limits(tenant_id: uuid.UUID, body: LimitsIn, request: Request,
-                  ctx: AuthContext = Depends(require_platform_admin),
+                  ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     _enter(db, ctx, tenant_id)
     bad = [k for k, v in body.overrides.items() if k not in KEYS or (v is not None and v < 0)]
@@ -378,7 +403,7 @@ def _get_invoice(db: Session, tenant_id: uuid.UUID, invoice_id: uuid.UUID) -> In
 
 @router.post("/tenants/{tenant_id}/invoices", status_code=201)
 def create_invoice(tenant_id: uuid.UUID, body: InvoiceBody, request: Request,
-                   ctx: AuthContext = Depends(require_platform_admin),
+                   ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     _enter(db, ctx, tenant_id)
     if body.from_subscription:
@@ -404,7 +429,7 @@ def create_invoice(tenant_id: uuid.UUID, body: InvoiceBody, request: Request,
 
 @router.put("/tenants/{tenant_id}/invoices/{invoice_id}")
 def update_invoice(tenant_id: uuid.UUID, invoice_id: uuid.UUID, body: InvoiceBody,
-                   ctx: AuthContext = Depends(require_platform_admin),
+                   ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     _enter(db, ctx, tenant_id)
     i = _get_invoice(db, tenant_id, invoice_id)
@@ -433,7 +458,7 @@ class VoidBody(BaseModel):
 
 @router.post("/tenants/{tenant_id}/invoices/{invoice_id}/issue")
 def issue_invoice(tenant_id: uuid.UUID, invoice_id: uuid.UUID, request: Request,
-                  ctx: AuthContext = Depends(require_platform_admin),
+                  ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     _enter(db, ctx, tenant_id)
     i = inv_svc.issue(db, _get_invoice(db, tenant_id, invoice_id))
@@ -448,7 +473,8 @@ def issue_invoice(tenant_id: uuid.UUID, invoice_id: uuid.UUID, request: Request,
 
 @router.post("/tenants/{tenant_id}/invoices/{invoice_id}/paid")
 def invoice_paid(tenant_id: uuid.UUID, invoice_id: uuid.UUID, body: PaymentBody,
-                 request: Request, ctx: AuthContext = Depends(require_platform_admin),
+                 request: Request,
+                   ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     _enter(db, ctx, tenant_id)
     i = _get_invoice(db, tenant_id, invoice_id)
@@ -462,7 +488,7 @@ def invoice_paid(tenant_id: uuid.UUID, invoice_id: uuid.UUID, body: PaymentBody,
 
 @router.post("/tenants/{tenant_id}/invoices/{invoice_id}/void")
 def invoice_void(tenant_id: uuid.UUID, invoice_id: uuid.UUID, body: VoidBody, request: Request,
-                 ctx: AuthContext = Depends(require_platform_admin),
+                 ctx: AuthContext = Depends(require_platform("subscriptions:write")),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     _enter(db, ctx, tenant_id)
     i = _get_invoice(db, tenant_id, invoice_id)
@@ -479,7 +505,7 @@ def invoice_void(tenant_id: uuid.UUID, invoice_id: uuid.UUID, body: VoidBody, re
 
 @router.get("/tenants/{tenant_id}/invoices/{invoice_id}/pdf")
 def invoice_pdf(tenant_id: uuid.UUID, invoice_id: uuid.UUID,
-                ctx: AuthContext = Depends(require_platform_admin),
+                ctx: AuthContext = Depends(require_platform("subscriptions:read")),
                 db: Session = Depends(get_db)) -> Response:
     _enter(db, ctx, tenant_id)
     i = _get_invoice(db, tenant_id, invoice_id)
@@ -506,7 +532,7 @@ def _plan_out(db: Session, p: Plan) -> dict[str, Any]:
 
 
 @router.get("/plans")
-def list_plans(ctx: AuthContext = Depends(require_platform_admin),
+def list_plans(ctx: AuthContext = Depends(require_platform("plans:manage")),
                db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     return [_plan_out(db, p) for p in db.scalars(select(Plan).order_by(Plan.sort_order,
                                                                        Plan.key))]
@@ -529,7 +555,7 @@ class PlanPatch(BaseModel):
 
 @router.patch("/plans/{key}")
 def update_plan(key: str, body: PlanPatch, request: Request,
-                ctx: AuthContext = Depends(require_platform_admin),
+                ctx: AuthContext = Depends(require_platform("plans:manage")),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     p = _plan(db, key)
     for k, v in body.model_dump(exclude_unset=True).items():
@@ -544,7 +570,7 @@ def update_plan(key: str, body: PlanPatch, request: Request,
 
 @router.put("/plans/{key}/entitlements")
 def set_entitlements(key: str, body: dict[str, int | None], request: Request,
-                     ctx: AuthContext = Depends(require_platform_admin),
+                     ctx: AuthContext = Depends(require_platform("plans:manage")),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     """Set limits; null = unlimited. Unknown keys are refused."""
     p = _plan(db, key)
@@ -573,7 +599,7 @@ class PriceBody(BaseModel):
 
 @router.post("/plans/{key}/prices")
 def set_price(key: str, body: PriceBody, request: Request,
-              ctx: AuthContext = Depends(require_platform_admin),
+              ctx: AuthContext = Depends(require_platform("plans:manage")),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     """A new price replaces the active one for that currency and interval (history kept)."""
     p = _plan(db, key)
@@ -591,7 +617,7 @@ def set_price(key: str, body: PriceBody, request: Request,
 
 @router.delete("/plans/{key}/prices/{price_id}")
 def remove_price(key: str, price_id: uuid.UUID,
-                 ctx: AuthContext = Depends(require_platform_admin),
+                 ctx: AuthContext = Depends(require_platform("plans:manage")),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     p = _plan(db, key)
     price = db.get(PlanPrice, price_id)
@@ -615,7 +641,7 @@ def _connector_out(c: ConnectorPolicy) -> dict[str, Any]:
 
 
 @router.get("/connectors")
-def connectors(ctx: AuthContext = Depends(require_platform_admin),
+def connectors(ctx: AuthContext = Depends(require_platform("connectors:manage")),
                db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     return [_connector_out(c) for c in db.scalars(select(ConnectorPolicy)
                                                   .order_by(ConnectorPolicy.key))]
@@ -623,7 +649,7 @@ def connectors(ctx: AuthContext = Depends(require_platform_admin),
 
 @router.patch("/connectors/{key}")
 def review_connector(key: str, body: ReviewBody, request: Request,
-                     ctx: AuthContext = Depends(require_platform_admin),
+                     ctx: AuthContext = Depends(require_platform("connectors:manage")),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     """Record the outcome of the legal review. Approval should follow a qualified review
     (Algerian law 18-07, platform terms); the reviewer and notes are kept."""
@@ -650,7 +676,7 @@ class ScannerAccessIn(BaseModel):
 
 
 @router.get("/scanner/accounts")
-def scanner_accounts(ctx: AuthContext = Depends(require_platform_admin),
+def scanner_accounts(ctx: AuthContext = Depends(require_platform("scanner:manage")),
                      db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     return [dict(r._mapping) for r in db.execute(text("SELECT * FROM admin_scanner_accounts()"))]
 
@@ -685,14 +711,14 @@ def _set_scanner_access(db: Session, ctx: AuthContext, request: Request,
 
 @router.post("/scanner/accounts/{account_id}/revoke")
 def revoke_scanner_access(account_id: uuid.UUID, body: ScannerAccessIn, request: Request,
-                          ctx: AuthContext = Depends(require_platform_admin),
+                          ctx: AuthContext = Depends(require_platform("scanner:manage")),
                           db: Session = Depends(get_db)) -> dict[str, Any]:
     return _set_scanner_access(db, ctx, request, account_id, False, body.reason.strip())
 
 
 @router.post("/scanner/accounts/{account_id}/restore")
 def restore_scanner_access(account_id: uuid.UUID, request: Request,
-                           ctx: AuthContext = Depends(require_platform_admin),
+                           ctx: AuthContext = Depends(require_platform("scanner:manage")),
                            db: Session = Depends(get_db)) -> dict[str, Any]:
     return _set_scanner_access(db, ctx, request, account_id, True, "")
 
@@ -706,21 +732,22 @@ class ScannerDecisionIn(BaseModel):
 
 
 @router.get("/scanner/review")
-def scanner_review_queue(ctx: AuthContext = Depends(require_platform_admin),
+def scanner_review_queue(ctx: AuthContext = Depends(require_platform("scanner:manage")),
                          db: Session = Depends(get_db)) -> dict[str, Any]:
     from app.scanner import review
     return review.pending(db, ctx)
 
 
 @router.get("/scanner/brands")
-def scanner_brands(ctx: AuthContext = Depends(require_platform_admin),
+def scanner_brands(ctx: AuthContext = Depends(require_platform("scanner:manage")),
                    db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     from app.scanner import review
     return review.brands(db)
 
 
 @router.get("/scanner/items/{item_id}/image")
-def scanner_item_image(item_id: uuid.UUID, ctx: AuthContext = Depends(require_platform_admin),
+def scanner_item_image(item_id: uuid.UUID,
+                       ctx: AuthContext = Depends(require_platform("scanner:manage")),
                        db: Session = Depends(get_db)) -> Response:
     from app.scanner import review
     data, mime = review.image(db, ctx, item_id)
@@ -731,7 +758,7 @@ def scanner_item_image(item_id: uuid.UUID, ctx: AuthContext = Depends(require_pl
 
 @router.post("/scanner/review/{item_id}")
 def scanner_review_decide(item_id: uuid.UUID, body: ScannerDecisionIn,
-                          ctx: AuthContext = Depends(require_platform_admin),
+                          ctx: AuthContext = Depends(require_platform("scanner:manage")),
                           db: Session = Depends(get_db)) -> dict[str, Any]:
     from app.scanner import review
     out = review.decide(db, ctx, item_id, brand_names=body.brands, discard=body.discard)
@@ -778,7 +805,7 @@ def _clean_names(data: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/sector-catalog")
-def admin_sector_catalog(ctx: AuthContext = Depends(require_platform_admin),
+def admin_sector_catalog(ctx: AuthContext = Depends(require_platform("sectors:manage")),
                          db: Session = Depends(get_db)) -> list[dict[str, Any]]:
     """The whole reference list, retired entries included."""
     from app.modules.catalog.router import reference_list
@@ -787,7 +814,7 @@ def admin_sector_catalog(ctx: AuthContext = Depends(require_platform_admin),
 
 @router.post("/sector-catalog/groups", status_code=201)
 def add_sector_group(body: SectorGroupIn, request: Request,
-                     ctx: AuthContext = Depends(require_platform_admin),
+                     ctx: AuthContext = Depends(require_platform("sectors:manage")),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     from app.db.models import SectorGroup
     data = _clean_names(body.model_dump())
@@ -804,7 +831,7 @@ def add_sector_group(body: SectorGroupIn, request: Request,
 
 @router.patch("/sector-catalog/groups/{group_id}")
 def update_sector_group(group_id: uuid.UUID, body: SectorGroupPatch, request: Request,
-                        ctx: AuthContext = Depends(require_platform_admin),
+                        ctx: AuthContext = Depends(require_platform("sectors:manage")),
                         db: Session = Depends(get_db)) -> dict[str, Any]:
     from app.db.models import SectorGroup
     g = db.get(SectorGroup, group_id)
@@ -832,7 +859,7 @@ def _flush_sector(db: Session) -> None:
 
 @router.post("/sector-catalog/sectors", status_code=201)
 def add_sector_entry(body: SectorEntryIn, request: Request,
-                     ctx: AuthContext = Depends(require_platform_admin),
+                     ctx: AuthContext = Depends(require_platform("sectors:manage")),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     from app.db.models import SectorCatalog, SectorGroup
     if db.get(SectorGroup, body.group_id) is None:
@@ -853,7 +880,7 @@ def add_sector_entry(body: SectorEntryIn, request: Request,
 
 @router.patch("/sector-catalog/sectors/{sector_id}")
 def update_sector_entry(sector_id: uuid.UUID, body: SectorEntryPatch, request: Request,
-                        ctx: AuthContext = Depends(require_platform_admin),
+                        ctx: AuthContext = Depends(require_platform("sectors:manage")),
                         db: Session = Depends(get_db)) -> dict[str, Any]:
     """Rename, move to another group, or retire (active=false): brands that already use a
     retired sector keep it; it is no longer offered."""

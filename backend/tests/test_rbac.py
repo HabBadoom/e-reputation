@@ -13,7 +13,7 @@ def test_viewer_analyst_admin_permissions(make_user):
     assert viewer.get("/api/v1/brands").status_code == 200
     assert viewer.post("/api/v1/brands", json={"name": "X"}).status_code == 403
     assert viewer.patch(f"/api/v1/brands/{brand['id']}", json={"name": "Y"}).status_code == 403
-    assert viewer.get("/api/v1/audit-logs").status_code == 403
+    assert owner.get("/api/v1/audit-logs").status_code == 404      # console only
     assert viewer.post("/api/v1/invitations", json={"email": "z@example.dz"}).status_code == 403
 
     assert analyst.post("/api/v1/brands", json={"name": "Ifri"}).status_code == 201

@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
 from app.db.models import (
-    AuditLog,
     Brand,
     BrandAlias,
     Competitor,
@@ -21,7 +20,6 @@ from app.db.models import (
     MonitoringRun,
     Product,
     Source,
-    User,
 )
 from app.db.session import get_db
 from app.modules.mentions.present import INTERNAL_HOST, method_key
@@ -33,12 +31,6 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 class Capability(BaseModel):
     available: bool
     reason: str | None = None
-
-
-class Activity(BaseModel):
-    action: str
-    actor_email: str | None
-    created_at: datetime
 
 
 class LastRun(BaseModel):
@@ -90,7 +82,6 @@ class DashboardOut(BaseModel):
     mention_stats: MentionStats
     source_stats: SourceStats
     sentiment_stats: SentimentStats
-    recent_activity: list[Activity]
     mentions: Capability
     sentiment: Capability
     sources: Capability
@@ -176,17 +167,9 @@ def summary(ctx: AuthContext = Depends(require("brands:read")),
         analysed=analysed, about_brand=sum(c for _, c in dist),
         distribution=[Count(key=str(k), count=c) for k, c in dist],
         validated=v["validated"], macro_f1=v["macro_f1"])
-    activity: list[Activity] = []
-    if ctx.has("audit:read"):
-        rows = db.execute(
-            select(AuditLog.action, User.email, AuditLog.created_at)
-            .outerjoin(User, User.id == AuditLog.actor_user_id)
-            .where(AuditLog.tenant_id == t).order_by(AuditLog.created_at.desc()).limit(8)
-        ).all()
-        activity = [Activity(action=a, actor_email=e, created_at=c) for a, e, c in rows]
     return DashboardOut(
         brands_total=brands_total or 0, brands_active=brands_active or 0,
-        aliases_total=aliases or 0, members_total=members or 0, recent_activity=activity,
+        aliases_total=aliases or 0, members_total=members or 0,
         products_total=n(Product, Product.tenant_id == t),
         competitors_total=n(Competitor, Competitor.tenant_id == t),
         projects_total=n(MonitoringProject, MonitoringProject.tenant_id == t),

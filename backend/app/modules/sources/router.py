@@ -22,7 +22,7 @@ from app.core.errors import AppError, Conflict, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import ConnectorPolicy, Source
 from app.db.session import get_db
-from app.modules.admin.router import require_platform_admin
+from app.modules.admin.roles import require_platform
 from app.modules.audit.service import record
 
 router = APIRouter(tags=["sources"])
@@ -315,7 +315,7 @@ class ConnectorOut(BaseModel):
 
 
 @router.get("/connectors", response_model=list[ConnectorOut])
-def list_connectors(_: AuthContext = Depends(require_platform_admin),
+def list_connectors(_: AuthContext = Depends(require_platform("connectors:manage")),
                     db: Session = Depends(get_db)) -> list[ConnectorOut]:
     """What can collect data, whether it is configured, and its compliance status.
     Platform administrators only: clients never see the providers (decision 2026-12-03)."""

@@ -21,6 +21,7 @@ from app.core.rate_limit import get_limiter
 from app.core.security import hash_token, new_csrf_token
 from app.db.models import Membership, RefreshToken, Role, Tenant, User
 from app.db.session import get_db, set_context
+from app.modules.admin.roles import role_capabilities
 from app.modules.audit.service import record
 from app.modules.auth import account, service
 from app.modules.auth.schemas import (
@@ -166,7 +167,8 @@ def me(ctx: AuthContext = Depends(get_auth), db: Session = Depends(get_db)) -> M
     current = next(t for t in tenants if t.id == ctx.tenant_id)
     return MeOut(user_id=user.id, email=user.email, full_name=user.full_name, locale=user.locale,
                  email_verified=user.email_verified_at is not None,
-                 is_platform_admin=user.is_platform_admin,
+                 is_platform_admin=user.is_platform_admin, platform_role=user.platform_role,
+                 platform_capabilities=sorted(role_capabilities(user.platform_role)),
                  mfa_enabled=account.mfa_enabled(db, user.id),
                  tenant=current, permissions=sorted(ctx.permissions), tenants=tenants)
 
