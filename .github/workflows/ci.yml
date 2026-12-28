@@ -218,7 +218,7 @@ jobs:
           case "$m" in *"[screens]"*) uv run --no-project --with pillow python scripts/ui-sheets.py /tmp/ui ;; esac
       - name: Server logs
         if: failure()
-        run: tail -60 /tmp/api.log /tmp/web.log
+        run: for f in /tmp/api.log /tmp/web.log; do echo "== $f"; tail -n 60 $f; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: interface, path: /tmp/ui, retention-days: 14 }
