@@ -20,7 +20,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             bzaf · بزاف · bezzaf — 3jebni · عجبني
           </p>
         </div>
-        <p className="relative text-xs text-white/40">© {new Date().getFullYear()}</p>
+        <p className="relative text-xs text-white/70">© {new Date().getFullYear()}</p>
       </aside>
       <main className="flex flex-col">
         <div className="flex justify-end p-4"><LangSwitcher /></div>

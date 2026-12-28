@@ -60,9 +60,9 @@ function SectorGroupCard({ g }: { g: CatalogGroup }) {
         <>
           <ul className="divide-y divide-line">{g.sectors.map((s) => <SectorRow key={`${s.id}-${s.active}-${s.name}`} s={s} />)}</ul>
           <form className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-            <input className="field" required placeholder={t("adm.sec.nameFr")} value={f.name_fr} onChange={(e) => setF({ ...f, name_fr: e.target.value })} />
-            <input className="field" placeholder={t("adm.sec.nameEn")} value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} />
-            <input className="field" dir="rtl" placeholder={t("adm.sec.nameAr")} value={f.name_ar} onChange={(e) => setF({ ...f, name_ar: e.target.value })} />
+            <input className="field" required placeholder={t("adm.sec.nameFr")} aria-label={t("adm.sec.nameFr")} value={f.name_fr} onChange={(e) => setF({ ...f, name_fr: e.target.value })} />
+            <input className="field" placeholder={t("adm.sec.nameEn")} aria-label={t("adm.sec.nameEn")} value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} />
+            <input className="field" dir="rtl" placeholder={t("adm.sec.nameAr")} aria-label={t("adm.sec.nameAr")} value={f.name_ar} onChange={(e) => setF({ ...f, name_ar: e.target.value })} />
             <Button type="submit" disabled={add.isPending}>{t("common.add")}</Button>
           </form>
           <ErrorBanner error={add.error} />
@@ -89,9 +89,9 @@ export function SectorCatalogEditor() {
       {q.data.map((g) => <SectorGroupCard key={g.id} g={g} />)}
       <Card title={t("adm.sec.newGroup")}>
         <form className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-          <input className="field" required placeholder={t("adm.sec.nameFr")} value={f.name_fr} onChange={(e) => setF({ ...f, name_fr: e.target.value })} />
-          <input className="field" placeholder={t("adm.sec.nameEn")} value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} />
-          <input className="field" dir="rtl" placeholder={t("adm.sec.nameAr")} value={f.name_ar} onChange={(e) => setF({ ...f, name_ar: e.target.value })} />
+          <input className="field" required placeholder={t("adm.sec.nameFr")} aria-label={t("adm.sec.nameFr")} value={f.name_fr} onChange={(e) => setF({ ...f, name_fr: e.target.value })} />
+          <input className="field" placeholder={t("adm.sec.nameEn")} aria-label={t("adm.sec.nameEn")} value={f.name_en} onChange={(e) => setF({ ...f, name_en: e.target.value })} />
+          <input className="field" dir="rtl" placeholder={t("adm.sec.nameAr")} aria-label={t("adm.sec.nameAr")} value={f.name_ar} onChange={(e) => setF({ ...f, name_ar: e.target.value })} />
           <Button type="submit" disabled={add.isPending}>{t("common.add")}</Button>
         </form>
         <ErrorBanner error={add.error} />

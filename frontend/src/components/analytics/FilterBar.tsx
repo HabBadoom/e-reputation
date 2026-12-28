@@ -126,7 +126,7 @@ export function MultiSelect({ title, options, selected, render, onChange, showCo
   return (
     <div className="relative" ref={box}>
       <button type="button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}
-              className={`rounded border px-2.5 py-1 text-sm ${className} ${selected.length ? "border-brand bg-brand-tint text-brand-strong" : "border-line bg-paper-raised text-ink-soft"}`}>
+              className={`rounded border ${className || "px-2.5 py-1 text-sm"} ${selected.length ? "border-brand bg-brand-tint text-brand-strong" : "border-line bg-paper-raised text-ink-soft"}`}>
         {title}{showCount && selected.length ? ` (${selected.length})` : ""} <span aria-hidden>▾</span>
       </button>
       {open && (

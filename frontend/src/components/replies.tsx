@@ -35,7 +35,7 @@ export function ResponseDraft({ a, canApprove }: { a: AiActionOut; canApprove: b
       )}
       {a.status === "pending_approval" && canApprove ? (
         <>
-          <textarea className="field min-h-24" dir="auto" maxLength={800} value={reply} onChange={(e) => setReply(e.target.value)} />
+          <textarea className="field min-h-24" dir="auto" maxLength={800} aria-label={t("replies.title")} value={reply} onChange={(e) => setReply(e.target.value)} />
           {Boolean(a.params.needs_facts) && <p className="text-xs text-signal-warn">{t("ai.needsFacts")}</p>}
           <div className="flex gap-2">
             <Button disabled={approve.isPending || !reply.trim()} onClick={() => approve.mutate()}>{t("ai.approveReply")}</Button>

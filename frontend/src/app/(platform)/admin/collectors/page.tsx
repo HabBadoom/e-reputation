@@ -222,7 +222,7 @@ function BrowserInner() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">{t("browser.title")}</h1>
+        <h1 className="text-2xl font-semibold">{t("nav.a.collectors")}</h1>
         <p className="mt-1 text-sm text-ink-soft">{t("browser.subtitle")}</p>
       </div>
       <nav className="flex gap-1 border-b border-line" role="tablist">

@@ -65,7 +65,7 @@ function PlanEditor({ p }: { p: AdminPlan }) {
           {ENTITLEMENTS.map((k) => (
             <label key={k} className="flex items-center justify-between gap-2 text-sm">
               <span className="text-ink-soft">{t(`plan.${k}` as MessageKey)}</span>
-              <input className="field !w-24 text-end" inputMode="numeric" placeholder="∞" value={ents[k]}
+              <input className="field !w-24 text-end" inputMode="numeric" placeholder="∞" aria-label={t(`plan.${k}` as MessageKey)} value={ents[k]}
                      onChange={(e) => setEnts({ ...ents, [k]: e.target.value.replace(/[^0-9]/g, "") })} />
             </label>
           ))}
@@ -90,7 +90,7 @@ function PlanEditor({ p }: { p: AdminPlan }) {
             <select className="field !w-auto" value={price.billing_interval} onChange={(e) => setPrice({ ...price, billing_interval: e.target.value })}>
               <option value="month">{t("bill.monthly")}</option><option value="year">{t("bill.yearly")}</option>
             </select>
-            <input className="field !w-32" inputMode="decimal" placeholder={t("adm.amountHt")} value={price.amount}
+            <input className="field !w-32" inputMode="decimal" placeholder={t("adm.amountHt")} aria-label={t("adm.amountHt")} value={price.amount}
                    onChange={(e) => setPrice({ ...price, amount: e.target.value })} />
             <Button type="submit" variant="ghost" disabled={parseMoney(price.amount) === null || !price.amount || addPrice.isPending}>{t("common.add")}</Button>
           </form>

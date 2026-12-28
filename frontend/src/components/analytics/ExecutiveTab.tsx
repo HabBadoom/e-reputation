@@ -60,7 +60,7 @@ export function ExecutiveTab({ filters, onDrill }: {
                label: { formatter: crisis ? t("an.crisisMark") : (e.label ?? ""), color: crisis ? COLORS.negative : COLORS.info } };
     });
     return {
-      grid: { left: 48, right: 56, top: 40, bottom: 28 },
+      grid: { left: 48, right: 56, top: 64, bottom: 28 },
       tooltip: { trigger: "axis" },
       legend: { top: 0, left: 0 },
       xAxis: { type: "category", data: labels },

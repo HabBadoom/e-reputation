@@ -88,8 +88,8 @@ export default function DashboardPage() {
       )}
       {canMentions && d.brands_total > 0 && <IntelTiles />}
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label={t("dash.brands")} value={d.brands_total} sub={`${d.brands_active} ${t("dash.active")}`} />
-        <Stat label={t("dash.projects")} value={d.projects_total} sub={`${d.projects_active} ${t("dash.active")}`} />
+        <Stat label={t("dash.brands")} value={d.brands_total} sub={t("dash.active", { n: d.brands_active })} />
+        <Stat label={t("dash.projects")} value={d.projects_total} sub={t("dash.active", { n: d.projects_active })} />
         <Stat label={t("dash.members")} value={d.members_total} />
         <Stat label={t("dash.products")} value={d.products_total} />
         <Stat label={t("dash.competitors")} value={d.competitors_total} />

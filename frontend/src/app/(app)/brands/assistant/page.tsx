@@ -38,7 +38,7 @@ function Start() {
         )}
         <label className="block md:col-span-2">
           <span className="label">{t("ba.ownBrands")}</span>
-          <textarea className="field min-h-20" dir="auto" placeholder={t("ba.ownBrandsPlaceholder")}
+          <textarea className="field min-h-20" dir="auto" placeholder={t("ba.ownBrandsPlaceholder")} aria-label={t("ba.ownBrandsPlaceholder")}
                     value={own} onChange={(e) => setOwn(e.target.value)} />
           <span className="mt-1 block text-xs text-ink-mute">{t("ba.ownBrandsHint")}</span>
         </label>

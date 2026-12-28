@@ -20,8 +20,8 @@ export const THEME = "aynpulse";
 export const THEME_DARK = "aynpulse-dark";
 
 const dark = () => typeof document !== "undefined" && document.documentElement.classList.contains("dark");
-const LIGHT_UI = { ink: "#0b1220", soft: "#3b4658", mute: "#6b7686", line: "#dde3ea", paper: "#ffffff", grid: "#eef1f5", track: "#eaeef3" };
-const DARK_UI = { ink: "#e6edf5", soft: "#a9b4c4", mute: "#7b8798", line: "#212c40", paper: "#0f1624", grid: "#1a2436", track: "#1b2537" };
+const LIGHT_UI = { ink: "#0b1220", soft: "#3b4658", mute: "#596475", line: "#dde3ea", paper: "#ffffff", grid: "#eef1f5", track: "#eaeef3" };
+const DARK_UI = { ink: "#e6edf5", soft: "#a9b4c4", mute: "#8c98aa", line: "#212c40", paper: "#0f1624", grid: "#1a2436", track: "#1b2537" };
 
 // Palette of the interface (globals.css). Sentiment colours are semantic and read on both
 // themes; ink, soft, mute, line, paper, grid and track follow the theme when an option is built.

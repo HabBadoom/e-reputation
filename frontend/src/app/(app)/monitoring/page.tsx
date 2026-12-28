@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { langLabel } from "@/components/analysis";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import {
@@ -165,7 +166,7 @@ function ProjectRow({ p, canWrite }: { p: MonitoringProject; canWrite: boolean }
           </p>
           <p className="mt-1 text-sm text-ink-soft">
             <Link className="hover:underline" href={`/brands/${p.brand_id}`}>{p.brand_name}</Link>
-            {" · "}{frequencyLabel(p.frequency_minutes, t)}{" · "}{p.languages.join(", ")}
+            {" · "}{frequencyLabel(p.frequency_minutes, t)}{" · "}{p.languages.map((l) => langLabel(l, t)).join(", ")}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
             {t("monitoring.lastRun")}: {p.last_run ? <><RunBadge run={p.last_run} />{p.last_run.finished_at && fmtDate(p.last_run.finished_at)}</> : t("monitoring.never")}

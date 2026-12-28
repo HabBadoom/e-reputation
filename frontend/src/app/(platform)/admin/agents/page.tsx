@@ -61,8 +61,8 @@ function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
   return (
     <Card title={t("ai.new")}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className="block sm:col-span-1"><span className="label">{t("ai.task")}</span>
+        <div className="grid gap-4">
+          <label className="block"><span className="label">{t("ai.task")}</span>
             <select className="field" value={kind} onChange={(e) => setKind(e.target.value as TaskKind)}>
               {KINDS.map((k) => <option key={k} value={k}>{t(`ai.kind.${k}`)}</option>)}
             </select>
@@ -81,7 +81,7 @@ function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
         {kind === "ask" && (
           <label className="block"><span className="label">{t("ai.goal")}</span>
             <textarea className="field min-h-20" dir="auto" maxLength={1000} required minLength={3}
-                      value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t("ai.goalPlaceholder")} />
+                      value={goal} onChange={(e) => setGoal(e.target.value)} placeholder={t("ai.goalPlaceholder")} aria-label={t("ai.goalPlaceholder")} />
           </label>
         )}
         <p className="text-xs text-ink-mute">{t(`ai.help.${kind}`)}</p>

@@ -34,7 +34,7 @@ function ConnectorRow({ c }: { c: ConnectorReview }) {
           </select>
         </label>
         <label className="block"><span className="label">{t("adm.notes")}</span>
-          <input className="field" value={notes} placeholder={t("adm.notesPlaceholder")} onChange={(e) => setNotes(e.target.value)} />
+          <input className="field" value={notes} placeholder={t("adm.notesPlaceholder")} aria-label={t("adm.notesPlaceholder")} onChange={(e) => setNotes(e.target.value)} />
         </label>
         <Button type="submit" variant="ghost" disabled={save.isPending}>{t("common.save")}</Button>
       </form>

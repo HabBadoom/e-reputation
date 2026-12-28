@@ -49,12 +49,12 @@ export function Card({ title, action, children, className = "" }: {
   return (
     <section className={`card ${className}`}>
       {(title || action) && (
-        <header className="flex items-center justify-between border-b border-line px-5 py-3">
+        <header className={`flex flex-wrap items-center justify-between gap-2 px-5 py-3 ${children != null && children !== false ? "border-b border-line" : ""}`}>
           <h2 className="text-sm font-semibold">{title}</h2>
           {action}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      {children != null && children !== false && <div className="p-5">{children}</div>}
     </section>
   );
 }

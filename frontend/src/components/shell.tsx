@@ -99,7 +99,7 @@ export function Shell({ sections, home, email, header, bell, banner, other, admi
           {sections.map((sec, i) => (
             <div key={sec.id} role="group" aria-labelledby={`nav-${sec.id}`}
                  className={i ? "pt-3" : ""}>
-              <p id={`nav-${sec.id}`} className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-nav-text/70">{t(sec.title)}</p>
+              <p id={`nav-${sec.id}`} className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-nav-text/90">{t(sec.title)}</p>
               {sec.items.map((n) => {
                 const active = isActive(path, n);
                 return (
@@ -124,7 +124,7 @@ export function Shell({ sections, home, email, header, bell, banner, other, admi
           <ThemeSwitcher />
           <LangSwitcher onNav />
           <div className="flex items-center justify-between gap-3 px-1 text-sm md:text-xs">
-            <span className="truncate" dir="ltr">{email}</span>
+            <span className="truncate" dir="ltr" title={email}>{email}</span>
             <button onClick={logout} className="shrink-0 py-1 text-volt hover:underline">{t("auth.logout")}</button>
           </div>
         </div>

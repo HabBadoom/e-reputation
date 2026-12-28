@@ -18,14 +18,14 @@ const statusTone = (s: SubscriptionStatus) =>
   s === "active" ? "brand" : s === "trialing" ? "neutral" : s === "past_due" ? "warn" : "neg";
 
 function UsageBar({ label, used, limit }: { label: string; used: number; limit: number | null | undefined }) {
-  const { t } = useI18n();
+  const { t, fmtNum } = useI18n();
   const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
   return (
     <li>
       <div className="mb-1 flex justify-between gap-3 text-sm">
         <span>{label}</span>
         <span className="tabular-nums text-ink-soft">
-          {used.toLocaleString()} / {limit === null || limit === undefined ? t("plan.unlimited") : limit.toLocaleString()}
+          {fmtNum(used)} / {limit === null || limit === undefined ? t("plan.unlimited") : fmtNum(limit)}
         </span>
       </div>
       {limit !== null && limit !== undefined && (
@@ -94,7 +94,7 @@ function PlanCard({ p, current, pending, canManage, onRequest }: {
   p: PublicPlan; current: boolean; pending: boolean; canManage: boolean;
   onRequest: (key: string, interval: "month" | "year") => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, locale, fmtNum } = useI18n();
   const [interval, setInterval] = useState<"month" | "year">("month");
   const highlights = ["max_brands", "max_mentions_per_month", "max_reports_per_month", "max_members"] as const;
   return (
@@ -116,7 +116,7 @@ function PlanCard({ p, current, pending, canManage, onRequest }: {
         {highlights.map((k) => (
           <li key={k} className="flex justify-between gap-2">
             <span>{t(`plan.${k}` as MessageKey)}</span>
-            <span className="tabular-nums">{p.limits[k] === null || p.limits[k] === undefined ? t("plan.unlimited") : p.limits[k]!.toLocaleString()}</span>
+            <span className="tabular-nums">{p.limits[k] === null || p.limits[k] === undefined ? t("plan.unlimited") : fmtNum(p.limits[k]!)}</span>
           </li>
         ))}
       </ul>

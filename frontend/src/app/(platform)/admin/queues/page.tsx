@@ -8,7 +8,7 @@ import { api, type JobQueues } from "@/lib/api";
 
 /** Background jobs, read only: what waits, what runs, what failed. No job content is sent. */
 export default function QueuesPage() {
-  const { t, fmtDate } = useI18n();
+  const { t, fmtDate, fmtNum } = useI18n();
   const q = useQuery({ queryKey: ["admin", "jobs"], queryFn: () => api.get<JobQueues>("/admin/jobs"), refetchInterval: 15_000 });
   const d = q.data;
   const sum = (k: "running" | "succeeded_24h" | "dead_7d") => (d?.kinds ?? []).reduce((n, x) => n + x[k], 0);
@@ -23,7 +23,7 @@ export default function QueuesPage() {
             [t("queues.done"), sum("succeeded_24h")], [t("queues.dead"), sum("dead_7d")]].map(([k, v]) => (
             <div key={k} className="card p-4">
               <p className="text-xs text-ink-mute">{k}</p>
-              <p className="mt-1 text-lg font-semibold tabular-nums">{v.toLocaleString()}</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums">{fmtNum(v)}</p>
             </div>
           ))}
         </div>

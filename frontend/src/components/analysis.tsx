@@ -42,7 +42,7 @@ export function AnalysisBadges({ a }: { a: Analysis }) {
     <span className="flex flex-wrap items-center gap-1">
       {a.sentiment && (
         <Badge tone={SENT_TONE[a.sentiment]}>
-          {t(`sent.${a.sentiment}`)}{!validated && <span className="ms-1 opacity-60">· {t("nlp.notValidated")}</span>}
+          {t(`sent.${a.sentiment}`)}{!validated && <span className="ms-1 font-normal">· {t("nlp.notValidated")}</span>}
         </Badge>
       )}
       {a.sarcasm === "yes" && <Badge tone="warn">{t("nlp.sarcasm")}</Badge>}

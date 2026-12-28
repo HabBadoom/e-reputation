@@ -140,7 +140,7 @@ function ScannerReviewCard({ item, brands }: { item: ScannerReviewItem; brands: 
             {item.confidence != null && ` (${Math.round(item.confidence * 100)} %)`}
           </p>
           <div>
-            <input className="field w-full text-sm" placeholder={t("adm.scannerReview.search")}
+            <input className="field w-full text-sm" placeholder={t("adm.scannerReview.search")} aria-label={t("adm.scannerReview.search")}
                    value={filter} onChange={(e) => setFilter(e.target.value)} />
             <div className="mt-2 flex flex-wrap gap-2">
               {[...new Set([...chosen, ...shown.map((b) => b.name)])].map((n) => {

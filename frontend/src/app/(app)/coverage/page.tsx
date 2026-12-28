@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { langLabel } from "@/components/analysis";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type CoverageInfo, type MonitoringProject } from "@/lib/api";
@@ -65,7 +66,7 @@ function CoverageView() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-3 text-xs text-ink-mute">{t("coverage.zone", { langs: c.data.languages.join(", ") })}</p>
+              <p className="mt-3 text-xs text-ink-mute">{t("coverage.zone", { langs: c.data.languages.map((l) => langLabel(l, t)).join(", ") })}</p>
             </Card>
           </div>
           <div className="space-y-6">

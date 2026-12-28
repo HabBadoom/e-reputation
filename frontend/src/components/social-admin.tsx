@@ -53,7 +53,7 @@ function Providers({ o }: { o: SocialOverview }) {
               <p role="alert" className="mt-2 rounded border border-signal-neg/40 p-2 text-xs text-signal-neg">
                 {t("social.providerProblem")}{" "}
                 <span dir="ltr">{p.problem}</span>
-                {p.problem_at && <> · {new Date(p.problem_at).toLocaleString()}</>}
+                {p.problem_at && <> · {fmtDate(p.problem_at)}</>}
               </p>
             )}
           </li>
@@ -64,7 +64,7 @@ function Providers({ o }: { o: SocialOverview }) {
 }
 
 function Usage({ o }: { o: SocialOverview }) {
-  const { t } = useI18n();
+  const { t, fmtNum } = useI18n();
   return (
     <Card title={t("social.usage")}>
       <ul className="grid gap-x-8 gap-y-3 md:grid-cols-2">
@@ -75,7 +75,7 @@ function Usage({ o }: { o: SocialOverview }) {
               <div className="mb-1 flex justify-between gap-3 text-sm">
                 <span>{t(`social.metric.${u.metric}`)}</span>
                 <span className="tabular-nums text-ink-soft">
-                  {u.used.toLocaleString()} / {u.limit === null ? t("plan.unlimited") : u.limit.toLocaleString()}
+                  {fmtNum(u.used)} / {u.limit === null ? t("plan.unlimited") : fmtNum(u.limit)}
                 </span>
               </div>
               {u.limit !== null && (
@@ -323,7 +323,7 @@ function AutoWebsites({ base }: { base: string }) {
               <a href={s.url} target="_blank" rel="noreferrer noopener" className="font-medium hover:underline" dir="ltr">{s.domain}</a>
               <span className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
                 <span className="tabular-nums">{t("social.autoWebsitesMentions", { n: s.mentions_count })}</span>
-                {s.last_collected_at && <span>{new Date(s.last_collected_at).toLocaleDateString()}</span>}
+                {s.last_collected_at && <span>{fmtDate(s.last_collected_at)}</span>}
                 <Badge tone={COVERAGE_TONE[s.coverage_status]}>{t(`coverage.${s.coverage_status}`)}</Badge>
               </span>
             </li>

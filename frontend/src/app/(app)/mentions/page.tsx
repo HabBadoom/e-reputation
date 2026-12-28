@@ -92,7 +92,7 @@ function SetAside({ m }: { m: Mention }) {
 }
 
 function MentionCard({ m }: { m: Mention }) {
-  const { t } = useI18n();
+  const { t, fmtNum } = useI18n();
   const canCorrect = useCan("nlp:correct");
   const canAi = useCan("ai:run");
   const qc = useQueryClient();
@@ -122,7 +122,7 @@ function MentionCard({ m }: { m: Mention }) {
       {m.original_text && <p className="mt-1 text-sm leading-relaxed text-ink-soft" dir="auto">{m.original_text}</p>}
       {m.engagement && Object.keys(m.engagement).length > 0 && (
         <p className="mt-1 text-xs text-ink-mute" title={t("social.engagementNote")}>
-          {Object.entries(m.engagement).map(([k, v]) => `${t(`eng.${k}` as MessageKey)} ${v.toLocaleString()}`).join(" · ")}
+          {Object.entries(m.engagement).map(([k, v]) => `${t(`eng.${k}` as MessageKey)} ${fmtNum(v)}`).join(" · ")}
         </p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -241,8 +241,8 @@ function MentionList() {
           </button>
         ))}
       </div>
-      <div className="card grid gap-3 p-4 md:grid-cols-3 lg:grid-cols-6">
-        <input className="field md:col-span-2" type="search" dir="auto" placeholder={t("mentions.search")}
+      <div className="card grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+        <input className="field sm:col-span-2" type="search" aria-label={t("mentions.search")} dir="auto" placeholder={t("mentions.search")}
                value={f.q} onChange={set("q")} />
         <select className="field" value={f.brand_id} onChange={set("brand_id")} aria-label={t("monitoring.brand")}>
           <option value="">{t("mentions.allBrands")}</option>
@@ -272,7 +272,7 @@ function MentionList() {
                      showCount={false} className="field w-full text-start"
                      options={["dz", "unknown", "foreign"]} selected={zones} render={(z) => t(`zone.${z}` as MessageKey)}
                      onChange={(v) => { setOffset(0); setZones(v); }} />
-        <label className="flex items-center gap-2 text-sm md:col-span-3 lg:col-span-6">
+        <label className="flex items-center gap-2 text-sm sm:col-span-2 xl:col-span-4">
           <input type="checkbox" checked={f.include_reposts} onChange={set("include_reposts")} />
           {t("mentions.showReposts")}
         </label>

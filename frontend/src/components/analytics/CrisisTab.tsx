@@ -58,7 +58,7 @@ export function CrisisTab({ filters, onDrill }: {
           + `${t("an.usual")} : ${fmtNumber(v.mean, locale)} (${t("an.threshold")} ${fmtNumber(v.upper, locale)})`
           + (v.anomalous ? `<br/><b>${t("an.anomaly")}</b>` : "");
       } },
-      xAxis: { type: "category", data: labels, axisLabel: { interval: 5 } },
+      xAxis: { type: "category", data: labels, axisLabel: { interval: 5, hideOverlap: true } },
       yAxis: { type: "value", minInterval: 1 },
       series: [
         { type: "line", stack: "band", name: "_", data: lower, symbol: "none", lineStyle: { opacity: 0 }, silent: true, tooltip: { show: false } },

@@ -19,7 +19,7 @@ const toIso = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : nul
 
 // Operators only: the client never sees the AI budget nor why an analysis waits.
 function AiBudgetCard({ d }: { d: AdminTenantDetail }) {
-  const { t } = useI18n();
+  const { t, fmtNum } = useI18n();
   const qc = useQueryClient();
   const canRequeue = useStaffCan("agents:manage");
   const b = d.ai_budget;
@@ -34,8 +34,8 @@ function AiBudgetCard({ d }: { d: AdminTenantDetail }) {
     <Card title={t("adm.ai.title")}>
       <div className="space-y-3 text-sm">
         <p className="tabular-nums">
-          <span className="text-lg font-semibold">{b.used.toLocaleString()}</span>
-          {" / "}{b.limit === null ? t("adm.ai.unlimited") : b.limit.toLocaleString()} {t("adm.ai.calls")}
+          <span className="text-lg font-semibold">{fmtNum(b.used)}</span>
+          {" / "}{b.limit === null ? t("adm.ai.unlimited") : fmtNum(b.limit)} {t("adm.ai.calls")}
           {pct !== null && <span className="ms-2 text-ink-mute">({pct} %)</span>}
         </p>
         {pct !== null && (
@@ -102,7 +102,7 @@ function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
         <label className="block"><span className="label">{t("adm.periodEnd")}</span>
           <input type="date" className="field" value={f.current_period_end} onChange={(e) => setF({ ...f, current_period_end: e.target.value })} /></label>
         <label className="block"><span className="label">{t("adm.contractAmount")}</span>
-          <input className="field" inputMode="decimal" placeholder={t("adm.contractAmountHelp")} value={f.amount} aria-invalid={badAmount}
+          <input className="field" inputMode="decimal" placeholder={t("adm.contractAmountHelp")} aria-label={t("adm.contractAmountHelp")} value={f.amount} aria-invalid={badAmount}
                  onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
         <label className="block sm:col-span-2"><span className="label">{t("adm.terms")}</span>
           <textarea className="field" rows={3} maxLength={4000} value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} /></label>
@@ -148,9 +148,9 @@ function InvoiceEditor({ id, draft, onDone }: { id: string; draft?: AdminInvoice
       <div className="space-y-2">
         {lines.map((l, i) => (
           <div key={i} className="grid gap-2 sm:grid-cols-[1fr_80px_140px_auto]">
-            <input className="field" placeholder={t("adm.lineDesc")} value={l.description} onChange={(e) => set(i, { description: e.target.value })} />
+            <input className="field" placeholder={t("adm.lineDesc")} aria-label={t("adm.lineDesc")} value={l.description} onChange={(e) => set(i, { description: e.target.value })} />
             <input className="field" inputMode="decimal" aria-label={t("adm.qty")} value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value })} />
-            <input className="field" inputMode="decimal" placeholder={t("adm.unitHt")} value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} />
+            <input className="field" inputMode="decimal" placeholder={t("adm.unitHt")} aria-label={t("adm.unitHt")} value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} />
             <button type="button" className="text-xs text-signal-neg hover:underline" disabled={lines.length === 1}
                     onClick={() => setLines(lines.filter((_, j) => j !== i))}>{t("common.delete")}</button>
           </div>
@@ -165,7 +165,7 @@ function InvoiceEditor({ id, draft, onDone }: { id: string; draft?: AdminInvoice
           <select className="field" value={meta.locale} onChange={(e) => setMeta({ ...meta, locale: e.target.value })}>
             {(["fr", "ar", "en"] as const).map((l) => <option key={l} value={l}>{t(`lang.${l}`)}</option>)}</select></label>
         <label className="block"><span className="label">{t("adm.vat")}</span>
-          <input className="field" inputMode="decimal" placeholder={t("adm.vatDefault")} value={meta.tax_rate} onChange={(e) => setMeta({ ...meta, tax_rate: e.target.value })} /></label>
+          <input className="field" inputMode="decimal" placeholder={t("adm.vatDefault")} aria-label={t("adm.vatDefault")} value={meta.tax_rate} onChange={(e) => setMeta({ ...meta, tax_rate: e.target.value })} /></label>
         <label className="block"><span className="label">{t("adm.stamp")}</span>
           <input className="field" inputMode="decimal" value={meta.stamp} onChange={(e) => setMeta({ ...meta, stamp: e.target.value })} /></label>
         <label className="block"><span className="label">{t("adm.periodStart")}</span>
@@ -228,14 +228,14 @@ function InvoiceRow({ id, inv, missing }: { id: string; inv: AdminInvoice; missi
         <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); paid.mutate(); }}>
           <select className="field !w-auto" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>
             {METHODS.map((m) => <option key={m} value={m}>{t(`adm.pm.${m}`)}</option>)}</select>
-          <input className="field !w-48" placeholder={t("adm.reference")} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} />
+          <input className="field !w-48" placeholder={t("adm.reference")} aria-label={t("adm.reference")} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} />
           <input type="date" className="field !w-auto" value={pay.paid_at} aria-label={t("adm.paidAt")} onChange={(e) => setPay({ ...pay, paid_at: e.target.value })} />
           <Button type="submit" variant="ghost" disabled={paid.isPending}>{t("adm.markPaid")}</Button>
         </form>
       )}
       {mode === "void" && (
         <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); voidIt.mutate(); }}>
-          <input className="field !w-72" placeholder={t("adm.voidReason")} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <input className="field !w-72" placeholder={t("adm.voidReason")} aria-label={t("adm.voidReason")} value={reason} onChange={(e) => setReason(e.target.value)} />
           <Button type="submit" variant="danger" disabled={reason.trim().length < 3 || voidIt.isPending}>{t("adm.void")}</Button>
         </form>
       )}
@@ -344,7 +344,7 @@ function DetailsCard({ d }: { d: AdminTenantDetail }) {
 
 /** Each limit: the plan's, this client's own (empty = follows the plan, "∞" = no limit). */
 function LimitsCard({ d }: { d: AdminTenantDetail }) {
-  const { t } = useI18n();
+  const { t, fmtNum } = useI18n();
   const qc = useQueryClient();
   const init = Object.fromEntries(d.limits.map((l) => [l.key, l.override === "inherit" ? "" : l.override === null ? "∞" : String(l.override)]));
   const [v, setV] = useState<Record<string, string>>(init);
@@ -360,7 +360,7 @@ function LimitsCard({ d }: { d: AdminTenantDetail }) {
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
   });
-  const show = (n: number | null | undefined) => (n === null || n === undefined ? "∞" : n.toLocaleString());
+  const show = (n: number | null | undefined) => (n === null || n === undefined ? "∞" : fmtNum(n));
   return (
     <Card title={t("adm.sheet.limits")}>
       <p className="mb-3 text-xs text-ink-mute">{t("adm.sheet.limitsHelp")}</p>
@@ -385,7 +385,7 @@ function LimitsCard({ d }: { d: AdminTenantDetail }) {
                            onChange={(e) => setV({ ...v, [l.key]: e.target.value.replace(/[^0-9∞]/g, "") })} />
                   </td>
                   <td className={`py-1.5 text-end tabular-nums ${over ? "text-signal-neg" : ""}`}>
-                    {l.used === null ? "—" : `${l.used.toLocaleString()} / ${show(l.effective)}`}
+                    {l.used === null ? "—" : `${fmtNum(l.used)} / ${show(l.effective)}`}
                   </td>
                 </tr>
               );
@@ -482,7 +482,7 @@ function PeopleAndBrands({ d }: { d: AdminTenantDetail }) {
 }
 
 export default function TenantAdminPage() {
-  const { t, locale } = useI18n();
+  const { t, locale, fmtNum } = useI18n();
   const { id } = useParams<{ id: string }>();
   // The API sends each role only its part of the sheet; the cards follow.
   const edit = useStaffCan("customers:write");
@@ -499,7 +499,7 @@ export default function TenantAdminPage() {
       <div>
         <Link href="/admin/organizations" className="text-sm text-brand hover:underline"><span className="flip-rtl inline-block">←</span> {t("nav.a.organizations")}</Link>
         <h1 className="mt-1 text-xl font-semibold">{d.name}</h1>
-        <p className="text-sm text-ink-mute"><code>{d.slug}</code> · {fmtDay(d.created_at, locale)}</p>
+        <p className="text-sm text-ink-mute"><bdi><code>{d.slug}</code></bdi> · <bdi>{fmtDay(d.created_at, locale)}</bdi></p>
       </div>
       {edit ? <DetailsCard d={d} key={`details-${d.name}-${d.status}`} /> : <SummaryCard d={d} />}
       {money && <RequestsCard d={d} />}
@@ -511,7 +511,7 @@ export default function TenantAdminPage() {
           <dl className="grid grid-cols-2 gap-3 text-sm">
             {usageKeys.map((k) => (
               <div key={k}><dt className="text-xs text-ink-mute">{t(`adm.u.${k}` as MessageKey)}</dt>
-                <dd className="tabular-nums font-medium">{(d.usage_month[k] ?? 0).toLocaleString()}</dd></div>
+                <dd className="tabular-nums font-medium">{fmtNum(d.usage_month[k] ?? 0)}</dd></div>
             ))}
           </dl>
         </Card>

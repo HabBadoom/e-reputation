@@ -73,7 +73,7 @@ function LoginForm() {
                value={password} onChange={(e) => setPassword(e.target.value)} />
         <Button type="submit" className="w-full" disabled={login.isPending}>{t("auth.login")}</Button>
       </form>
-      <div className="mt-6 flex justify-between text-sm">
+      <div className="mt-6 flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm">
         <Link className="text-brand hover:underline" href="/forgot-password">{t("auth.forgot")}</Link>
         <span className="text-ink-soft">
           {t("auth.noAccount")}{" "}

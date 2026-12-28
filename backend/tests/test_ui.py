@@ -30,7 +30,7 @@ BASE = os.environ.get("UI_BASE_URL", "")
 OUT = Path(os.environ.get("UI_OUT", "/tmp/ui"))  # noqa: S108
 pytestmark = pytest.mark.skipif(not BASE, reason="UI_BASE_URL not set")
 
-SIZES = {"phone": (390, 844), "desktop": (1280, 860)}
+SIZES = {"desktop": (1280, 860), "laptop": (1040, 760), "phone": (390, 844)}
 TABS = ("executive", "sentiment", "competition", "crisis", "press", "insights")
 CLIENT = ["/start", "/dashboard", "/brands", "/brands/{brand}", "/brands/assistant",
           "/monitoring", "/coverage", "/mentions", "/mentions?view=replies", "/alerts",
@@ -237,7 +237,7 @@ def test_interface(make_user, owner_engine, monkeypatch, seller, browser):  # no
                     page.goto(BASE + url)
                     with contextlib.suppress(PlaywrightTimeout):     # a page that polls
                         page.wait_for_load_state("networkidle", timeout=8_000)
-                    for size in ("desktop", "phone"):
+                    for size in SIZES:
                         page.set_viewport_size(dict(zip(("width", "height"), SIZES[size],
                                                         strict=True)))
                         page.wait_for_timeout(250)
@@ -246,6 +246,8 @@ def test_interface(make_user, owner_engine, monkeypatch, seller, browser):  # no
                             found.append({"page": path, "lang": lang, "theme": theme,
                                           "size": size, **f})
                         now.clear()
+                        if size == "laptop":              # checked, not photographed
+                            continue
                         slug = path.strip("/").replace("/", "_").replace("?", "-").replace(
                             "{", "").replace("}", "").replace("&period=7d", "") or "home"
                         page.screenshot(path=OUT / f"{who}-{slug}-{lang}-{theme}-{size}.jpg",

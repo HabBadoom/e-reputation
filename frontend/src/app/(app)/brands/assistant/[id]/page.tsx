@@ -52,7 +52,7 @@ function Spellings({ items, onChange, editable }: {
         </span>
       ))}
       {editable && (
-        <input className="field w-36 py-0.5 text-xs" dir="auto" placeholder={t("ba.addSpelling")} value={v}
+        <input className="field w-36 py-0.5 text-xs" dir="auto" placeholder={t("ba.addSpelling")} aria-label={t("ba.addSpelling")} value={v}
                onChange={(e) => setV(e.target.value)}
                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} onBlur={add} />
       )}
@@ -167,7 +167,7 @@ function Words({ title, help, items, onChange, editable }: {
         ))}
       </ul>
       {editable && (
-        <input className="field mt-3 max-w-xs" dir="auto" placeholder={t("ba.addWord")} value={v}
+        <input className="field mt-3 max-w-xs" dir="auto" placeholder={t("ba.addWord")} aria-label={t("ba.addWord")} value={v}
                onChange={(e) => setV(e.target.value)}
                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} onBlur={add} />
       )}
@@ -322,7 +322,7 @@ export default function DraftPage() {
                 )}
                 {canApprove && d.status === "submitted" && (
                   <div className="space-y-2">
-                    <textarea className="field min-h-16" dir="auto" placeholder={t("ba.notePlaceholder")} value={note}
+                    <textarea className="field min-h-16" dir="auto" placeholder={t("ba.notePlaceholder")} aria-label={t("ba.notePlaceholder")} value={note}
                               onChange={(e) => setNote(e.target.value)} />
                     <div className="flex flex-wrap gap-3">
                       <Button disabled={approve.isPending} onClick={() => approve.mutate()}>{t("ba.approve")}</Button>
