@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { BrandSelect } from "@/components/intel";
 import { useI18n } from "@/components/providers";
+import { ResponseDraft } from "@/components/replies";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import {
   api, type ActionStatus, type AgentCatalog, type AgentFinding, type AiActionOut, type AiTask,
@@ -87,45 +88,6 @@ function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
         <Button type="submit" disabled={create.isPending}>{t("ai.start")}</Button>
       </form>
     </Card>
-  );
-}
-
-function ResponseDraft({ a, canApprove }: { a: AiActionOut; canApprove: boolean }) {
-  const { t } = useI18n();
-  const qc = useQueryClient();
-  const [reply, setReply] = useState(String(a.params.reply ?? ""));
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["ai-task"] }); qc.invalidateQueries({ queryKey: ["ai-approvals"] }); qc.invalidateQueries({ queryKey: ["ai-tasks"] }); };
-  const approve = useMutation({
-    mutationFn: () => api.post(`/ai/actions/${a.id}/approve`, reply !== a.params.reply ? { reply } : {}),
-    onSuccess: refresh,
-  });
-  const reject = useMutation({ mutationFn: () => api.post(`/ai/actions/${a.id}/reject`, {}), onSuccess: refresh });
-  const url = typeof a.rationale.mention_url === "string" ? a.rationale.mention_url : null;
-  return (
-    <div className="space-y-2">
-      {url && (
-        <p className="text-xs text-ink-soft">
-          {t("ai.replyTo")} <a href={url} target="_blank" rel="noopener noreferrer nofollow" className="text-brand hover:underline" dir="auto">
-            {String(a.rationale.mention_title || url)}</a>
-        </p>
-      )}
-      {a.status === "pending_approval" && canApprove ? (
-        <>
-          <textarea className="field min-h-24" dir="auto" maxLength={800} value={reply} onChange={(e) => setReply(e.target.value)} />
-          {Boolean(a.params.needs_facts) && <p className="text-xs text-signal-warn">{t("ai.needsFacts")}</p>}
-          <div className="flex gap-2">
-            <Button disabled={approve.isPending || !reply.trim()} onClick={() => approve.mutate()}>{t("ai.approveReply")}</Button>
-            <Button variant="ghost" disabled={reject.isPending} onClick={() => reject.mutate()}>{t("ai.reject")}</Button>
-          </div>
-          <ErrorBanner error={approve.error ?? reject.error} />
-        </>
-      ) : (
-        <p className="whitespace-pre-wrap rounded bg-paper-sunk p-3 text-sm" dir="auto">
-          {String((a.result.approved_reply as string | undefined) ?? a.params.reply ?? "")}
-        </p>
-      )}
-      {a.status === "executed" && <p className="text-xs text-ink-mute">{t("ai.notPublished")}</p>}
-    </div>
   );
 }
 

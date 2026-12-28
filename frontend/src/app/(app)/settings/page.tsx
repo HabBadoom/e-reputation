@@ -53,7 +53,7 @@ function PlanCard() {
         </li>
       </ul>
       <p className="mt-4 text-xs text-ink-mute">
-        {canBilling ? <Link href="/billing" className="text-brand hover:underline">{t("plan.manage")}</Link> : t("plan.contact")}
+        {canBilling ? <Link href="/subscription" className="text-brand hover:underline">{t("plan.manage")}</Link> : t("plan.contact")}
       </p>
     </Card>
   );

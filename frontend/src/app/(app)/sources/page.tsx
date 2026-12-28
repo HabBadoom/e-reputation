@@ -7,7 +7,7 @@ import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import { api, type Coverage, type Page, type Source, type SourceCheck } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
-import { useCan } from "@/lib/session";
+import { useCan, useMe } from "@/lib/session";
 
 const COVERAGE_TONE: Record<Coverage, "brand" | "neutral" | "warn" | "neg"> = {
   AVAILABLE: "brand", PARTIALLY_AVAILABLE: "neutral", PENDING_AUTHORIZATION: "warn",
@@ -50,6 +50,7 @@ function SourceRow({ s, canWrite, onChecked }: { s: Source; canWrite: boolean; o
   const toggle = useMutation({ mutationFn: () => api.patch(`/sources/${s.id}`, { enabled: !s.enabled }), onSuccess: refresh });
   const del = useMutation({ mutationFn: () => api.del(`/sources/${s.id}`), onSuccess: refresh });
   const canBrowse = useCan("browser:run");
+  const isAdmin = !!useMe().data?.is_platform_admin;
   const mode = useMutation({ mutationFn: (render_mode: Source["render_mode"]) => api.patch(`/sources/${s.id}`, { render_mode }), onSuccess: refresh });
   const render = useMutation({ mutationFn: () => api.post<{ mission_id: string; status: string; error: string | null }>(`/sources/${s.id}/browser-check`) });
   return (
@@ -77,7 +78,7 @@ function SourceRow({ s, canWrite, onChecked }: { s: Source; canWrite: boolean; o
         {render.data && (
           <p className="mt-1 text-xs text-ink-soft">
             {render.data.status === "QUEUED" ? t("sources.renderQueued") : t("sources.renderRefused", { r: render.data.error ?? "" })}
-            {" "}<Link href="/browser" className="text-brand hover:underline">{t("nav.browser")}</Link>
+            {isAdmin && <>{" "}<Link href="/browser" className="text-brand hover:underline">{t("nav.browser")}</Link></>}
           </p>
         )}
       </div>

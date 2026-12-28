@@ -197,7 +197,7 @@ def verify(secret: str, headers, body: bytes) -> bool:
 ## Upgrades and the client sheet (0.25.0)
 
 - A `plan_limit_reached` error (HTTP 402) is shown with a "Choisir une offre supérieure" button that
-  leads to `/billing#plans`; the owner or an administrator (`billing:manage`) sends
+  leads to `/subscription#plans`; the owner or an administrator (`billing:manage`) sends
   `POST /api/v1/billing/plan-request`. The account keeps working with its current plan meanwhile.
 - `POST /api/v1/admin/tenants/{id}/requests/{rid}` `{"status": "done"}` now **applies** the requested
   plan and billing interval (a trial, expired or cancelled subscription becomes active);

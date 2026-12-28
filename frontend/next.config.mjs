@@ -17,6 +17,10 @@ export default {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${backend}/api/:path*` }];
   },
+  // Old address of the subscription page (bookmarks, e-mails already sent).
+  async redirects() {
+    return [{ source: "/billing", destination: "/subscription", permanent: false }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

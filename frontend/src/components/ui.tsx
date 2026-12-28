@@ -75,7 +75,7 @@ export function Badge({ tone = "neutral", children }: { tone?: keyof typeof tone
 export function UpgradeLink({ className = "" }: { className?: string }) {
   const { t } = useI18n();
   return (
-    <a href="/billing#plans"
+    <a href="/subscription#plans"
        className={`inline-flex items-center rounded-full bg-volt px-3 py-1 text-xs font-semibold text-volt-ink hover:bg-volt-strong hover:shadow-[0_0_14px_rgba(182,255,59,.55)] ${className}`}>
       {t("bill.upgradeCta")}
     </a>

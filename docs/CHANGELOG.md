@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Client / administration separation, sprint 2: client navigation
+
+Branch `feature/aynpulse-client-admin-separation`. One domain name, two accesses (decision 2026-12-28).
+
+### Changed
+- Client menu in sections: Pilotage, Monitoring, Intelligence, Mon organisation, Compte personnel (`frontend/src/lib/navigation.ts`, one definition for the side bar and the phone drawer, tested).
+- "Facturation" is now **Mon abonnement**, at `/subscription`; `/billing` redirects there (API paths unchanged). E-mails and links updated.
+- Audit log, browsers, AI agents and language (NLP) leave the client menu. Platform administrators find them under "Administration". Pages, APIs and data are unchanged. **Hiding is not protection**: the pages still open by address and their APIs still answer clients until sprints 3 and 4.
+- AI replies to mentions stay with clients, inside Mentions: the draft opens under the mention, and a **Réponses** view lists what waits for approval and previous requests. Same API and permissions as before.
+
 ## 0.35.1 — Phone navigation (2026-12-26)
 
 ### Fixed

@@ -8,28 +8,8 @@ import { useI18n } from "@/components/providers";
 import { NavIcon } from "@/components/nav-icons";
 import { LangSwitcher, Spinner, ThemeSwitcher } from "@/components/ui";
 import { api, ApiError, type AlertSummary } from "@/lib/api";
-import type { MessageKey } from "@/lib/i18n";
+import { isActive, menuFor } from "@/lib/navigation";
 import { useMe } from "@/lib/session";
-
-const NAV: { href: string; key: MessageKey; perm?: string }[] = [
-  { href: "/dashboard", key: "nav.dashboard" },
-  { href: "/brands", key: "nav.brands" },
-  { href: "/monitoring", key: "nav.monitoring", perm: "monitoring:read" },
-  { href: "/coverage", key: "nav.coverage", perm: "monitoring:read" },
-  { href: "/mentions", key: "nav.mentions", perm: "mentions:read" },
-  { href: "/analytics", key: "nav.analytics", perm: "mentions:read" },
-  { href: "/alerts", key: "nav.alerts", perm: "alerts:read" },
-  { href: "/reports", key: "nav.reports", perm: "reports:read" },
-  { href: "/browser", key: "nav.browser", perm: "browser:read" },
-  { href: "/ai-agents", key: "nav.agents", perm: "ai:read" },
-  { href: "/sources", key: "nav.sources", perm: "sources:read" },
-  { href: "/nlp", key: "nav.nlp" },
-  { href: "/team", key: "nav.team" },
-  { href: "/audit", key: "nav.audit", perm: "audit:read" },
-  { href: "/billing", key: "nav.billing", perm: "billing:read" },
-  { href: "/settings", key: "nav.settings" },
-  { href: "/account", key: "nav.account" },
-];
 
 /** Wordmark: "Ayn" + a pulsing volt dot + "Pulse". */
 function Logo() {
@@ -146,25 +126,24 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <p className="mt-1 px-2 text-xs">{t(`role.${u.tenant.role}`)}</p>
         </div>
         <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-3">
-          {NAV.filter((n) => !n.perm || u.permissions.includes(n.perm)).map((n) => {
-            const active = path === n.href || path.startsWith(n.href + "/");
-            return (
-              <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
-                    className={`group relative flex items-center gap-2.5 rounded px-3 py-2.5 text-base transition-colors md:py-1.5 md:text-sm ${active
-                      ? "bg-nav-hover font-medium text-white before:absolute before:inset-y-1 before:start-0 before:w-[3px] before:rounded-full before:bg-volt before:shadow-[0_0_8px_#b6ff3b]"
-                      : "hover:bg-nav-hover hover:text-white"}`}>
-                <span className={active ? "text-volt" : "text-nav-text group-hover:text-volt"}><NavIcon href={n.href} /></span>
-                {t(n.key)}
-              </Link>
-            );
-          })}
-          {u.is_platform_admin && (
-            <Link href="/admin" aria-current={path.startsWith("/admin") ? "page" : undefined}
-                  className={`mt-4 flex items-center gap-2.5 rounded border-t border-nav-line px-3 pb-2.5 pt-3 text-base md:pb-1.5 md:text-sm ${path.startsWith("/admin") ? "font-medium text-volt" : "hover:bg-nav-hover hover:text-white"}`}>
-              <NavIcon href="/admin" />
-              {t("nav.admin")}
-            </Link>
-          )}
+          {menuFor(u.permissions, u.is_platform_admin).map((sec, i) => (
+            <div key={sec.id} role="group" aria-labelledby={`nav-${sec.id}`}
+                 className={sec.id === "platform" ? "mt-4 border-t border-nav-line pt-2" : i ? "pt-3" : ""}>
+              <p id={`nav-${sec.id}`} className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-nav-text/70">{t(sec.title)}</p>
+              {sec.items.map((n) => {
+                const active = isActive(path, n.href);
+                return (
+                  <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined}
+                        className={`group relative flex items-center gap-2.5 rounded px-3 py-2.5 text-base transition-colors md:py-1.5 md:text-sm ${active
+                          ? "bg-nav-hover font-medium text-white before:absolute before:inset-y-1 before:start-0 before:w-[3px] before:rounded-full before:bg-volt before:shadow-[0_0_8px_#b6ff3b]"
+                          : "hover:bg-nav-hover hover:text-white"}`}>
+                    <span className={active ? "text-volt" : "text-nav-text group-hover:text-volt"}><NavIcon href={n.href} /></span>
+                    {t(n.key)}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className="space-y-3 border-t border-nav-line p-3">
           <ThemeSwitcher />

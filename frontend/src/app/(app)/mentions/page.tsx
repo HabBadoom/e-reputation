@@ -1,11 +1,12 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
-import { Fragment, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Fragment, Suspense, useState } from "react";
 import { AnalysisBadges, AnalysisDetails, CorrectionForm, langLabel, SENTIMENTS } from "@/components/analysis";
 import { MultiSelect } from "@/components/analytics/FilterBar";
 import { useI18n } from "@/components/providers";
+import { RepliesView, ReplyPanel, usePendingReplies } from "@/components/replies";
 import { Badge, Button, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type Brand, type Mention, type MentionDetail, type Page, type Verification } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
@@ -94,10 +95,10 @@ function MentionCard({ m }: { m: Mention }) {
   const { t } = useI18n();
   const canCorrect = useCan("nlp:correct");
   const canAi = useCan("ai:run");
-  const router = useRouter();
+  const qc = useQueryClient();
   const draft = useMutation({
     mutationFn: () => api.post<{ id: string }>("/ai/tasks", { kind: "respond_to_mention", mention_id: m.id }),
-    onSuccess: (task) => router.push(`/ai-agents?task=${task.id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-tasks"] }),
   });
   const [open, setOpen] = useState(false);
   const [correcting, setCorrecting] = useState(false);
@@ -144,12 +145,45 @@ function MentionCard({ m }: { m: Mention }) {
         </span>
       </div>
       {correcting && <CorrectionForm id={m.id} a={m.analysis} onDone={() => setCorrecting(false)} />}
+      <ErrorBanner error={draft.error} />
+      {draft.data && <ReplyPanel taskId={draft.data.id} />}
       {open && <Provenance id={m.id} />}
     </li>
   );
 }
 
 export default function MentionsPage() {
+  return <Suspense><Mentions /></Suspense>;
+}
+
+/** Mentions | Replies (AI drafts waiting for approval, and previous ones). */
+function Mentions() {
+  const { t } = useI18n();
+  const router = useRouter();
+  const canAi = useCan("ai:read");
+  const pending = usePendingReplies();
+  const view = useSearchParams().get("view");
+  const replies = canAi && view === "replies";
+  return (
+    <div className="space-y-6">
+      {canAi && (
+        <div role="tablist" aria-label={t("mentions.title")} className="flex w-fit rounded-full border border-line p-0.5 text-sm">
+          {([false, true] as const).map((r) => (
+            <button key={String(r)} role="tab" aria-selected={replies === r}
+                    onClick={() => router.replace(r ? "/mentions?view=replies" : "/mentions")}
+                    className={`rounded-full px-4 py-1.5 ${replies === r ? "bg-volt font-semibold text-volt-ink" : "text-ink-soft hover:text-ink"}`}>
+              {t(r ? "replies.title" : "mentions.title")}
+              {r && pending.data?.length ? <span className="ms-1 tabular-nums">({pending.data.length})</span> : null}
+            </button>
+          ))}
+        </div>
+      )}
+      {replies ? <RepliesView /> : <MentionList />}
+    </div>
+  );
+}
+
+function MentionList() {
   const { t } = useI18n();
   const [f, setF] = useState({ brand_id: "", verification: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", include_reposts: false });
   // Algeria by default; unchecking every zone shows all of them.
