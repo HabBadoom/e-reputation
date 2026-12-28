@@ -34,7 +34,7 @@ export const CHANNEL_TONE: Record<ChannelStatus, "brand" | "neutral" | "warn" | 
 };
 
 function Providers({ o }: { o: SocialOverview }) {
-  const { t } = useI18n();
+  const { t, fmtDate } = useI18n();
   return (
     <Card title={t("social.providers")}>
       <ul className="grid gap-3 md:grid-cols-2">
@@ -310,7 +310,7 @@ function SourceRow({ base, s }: { base: string; s: SocialSource }) {
 /** Websites the web search registered on its own (a mention was found there). The client never
  * sees them; every collection keeps the list up to date. */
 function AutoWebsites({ base }: { base: string }) {
-  const { t } = useI18n();
+  const { t, fmtDate } = useI18n();
   const q = useQuery({ queryKey: ["admin-social", base, "websites"], queryFn: () => api.get<Source[]>(`${base}/websites`) });
   return (
     <Card title={t("social.autoWebsites")}>

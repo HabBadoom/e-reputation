@@ -188,7 +188,7 @@ export default function NlpPage() {
   const { t } = useI18n();
   return (
     <div className="max-w-5xl space-y-6">
-      <h1 className="text-2xl font-semibold">{t("nav.a.nlp")}</h1>
+      <h1 className="text-2xl font-semibold">{t("nav.nlp")}</h1>
       <StatusCard />
       <AdminSection />
       <Expressions />

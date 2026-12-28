@@ -23,7 +23,7 @@ export default function QueuesPage() {
             [t("queues.done"), sum("succeeded_24h")], [t("queues.dead"), sum("dead_7d")]].map(([k, v]) => (
             <div key={k} className="card p-4">
               <p className="text-xs text-ink-mute">{k}</p>
-              <p className="mt-1 text-lg font-semibold tabular-nums">{fmtNum(v)}</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums">{fmtNum(Number(v))}</p>
             </div>
           ))}
         </div>
