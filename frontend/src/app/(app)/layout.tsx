@@ -2,12 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { useI18n } from "@/components/providers";
-import { Shell, useSignedIn } from "@/components/shell";
+import { NoAccess, Shell, useSignedIn } from "@/components/shell";
 import { Spinner } from "@/components/ui";
 import { api, type AlertSummary } from "@/lib/api";
-import { clientMenu } from "@/lib/navigation";
+import { CLIENT_NAV, clientHome, clientMenu, mayOpen } from "@/lib/navigation";
 
 /** Open alerts counter, refreshed every minute. */
 function AlertBell() {
@@ -55,8 +56,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const router = useRouter();
   const qc = useQueryClient();
+  const path = usePathname();
   const u = useSignedIn();
-  if (!u) return <Spinner />;
+  const home = u ? clientHome(u.permissions) : "/dashboard";
+  const elsewhere = path === "/dashboard" && home !== path;      // links that lead to "home"
+  useEffect(() => { if (elsewhere) router.replace(home); }, [elsewhere, home, router]);
+  if (!u || elsewhere) return <Spinner />;
 
   async function switchTenant(id: string) {
     await api.post("/auth/switch-tenant", { tenant_id: id });
@@ -78,11 +83,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
   );
   return (
-    <Shell sections={clientMenu(u.permissions)} home="/dashboard" email={u.email} header={header}
+    <Shell sections={clientMenu(u.permissions)} home={home} email={u.email} header={header}
            bell={u.permissions.includes("alerts:read") && <AlertBell />}
            banner={!u.email_verified && <UnverifiedBanner />}
            other={u.is_platform_admin ? { href: "/admin", key: "nav.admin" } : undefined}>
-      {children}
+      {mayOpen(CLIENT_NAV, path, u.permissions) ? children : <NoAccess />}
     </Shell>
   );
 }

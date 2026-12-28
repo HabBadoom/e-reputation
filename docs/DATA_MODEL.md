@@ -62,6 +62,8 @@ Conventions: UUIDv4 primary keys, `timestamptz` everywhere, CHECK constraints fo
 | `language_annotations` | platform (admin-only RLS) | corpus/gold set; `auto_labels` vs human `labels`; `status`, `split` (gold_test/gold_dev/train); origin tenant (cascade + purge on opt-out) |
 | `language_evaluation_runs` | platform | benchmark runs: models, prompt/analysis versions, metrics |
 | `dialect_expressions` | platform, read-only | seed lexicon (`seed_unvalidated`) |
+| `users.platform_role` (0050) | — | internal role; protected by trigger, kept consistent with `is_platform_admin` |
+| `membership_permissions` (0051) | tenant | per-member allow / deny on top of the role |
 | `users.is_platform_admin`, `tenants.nlp_corpus_opt_in` | — | flag protected by trigger; opt-in per organization |
 
 ## Milestone 5 tables

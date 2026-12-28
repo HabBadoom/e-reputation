@@ -60,7 +60,7 @@ Pre-authentication lookups (login by email, refresh token, invitation token) use
 - Prompt injection: untrusted text passed as escaped JSON in a `<data>` frame, explicit system rule, no tools, strict output schema re-validated server-side (tested: frame can't be broken, out-of-schema labels rejected).
 - OpenAI calls gated by `connector_policies('openai')` (blocked in production until approved); only excerpt/title/brand are sent.
 - Corpus: readable only by platform admins (RLS via `app_is_platform_admin()`); tenant contributions only through `corpus_add*` functions that enforce the opt-in; opt-out purges; tenant corrections never enter the gold test split.
-- `users.is_platform_admin` cannot be set or changed by the app role (trigger, tested).
+- `users.is_platform_admin` and `users.platform_role` cannot be set or changed by the app role (trigger, tested). Roles and capabilities: `ACCESS_CONTROL.md`.
 
 ## Alerts, webhooks and reports (Milestone 5)
 

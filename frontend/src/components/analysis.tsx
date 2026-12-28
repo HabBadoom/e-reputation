@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type Analysis, type MentionDetail, type NlpStatus, type Sentiment } from "@/lib/api";
+import { api, type Analysis, type MentionDetail, type NlpLabels, type Sentiment } from "@/lib/api";
 import { hasMessage } from "@/lib/i18n";
 import { useI18n } from "./providers";
 import { Badge, Button, ErrorBanner } from "./ui";
@@ -15,7 +15,7 @@ export const INTENTS = ["complaint", "praise", "recommendation", "purchase_inten
   "support_dissatisfaction", "escalation_threat", "question", "information", "comparison"] as const;
 
 export function useNlpStatus() {
-  return useQuery({ queryKey: ["nlp-status"], queryFn: () => api.get<NlpStatus>("/nlp/status"), staleTime: 300_000 });
+  return useQuery({ queryKey: ["nlp-status"], queryFn: () => api.get<NlpLabels>("/nlp/status"), staleTime: 300_000 });
 }
 
 export function langLabel(code: string | null | undefined, t: ReturnType<typeof useI18n>["t"]) {

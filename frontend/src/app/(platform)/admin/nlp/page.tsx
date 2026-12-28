@@ -2,18 +2,17 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { INTENTS, SENTIMENTS, langLabel, useNlpStatus } from "@/components/analysis";
+import { INTENTS, SENTIMENTS, langLabel } from "@/components/analysis";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
-import { api, type CorpusItem, type EvalRun, type Expression, type MetricBlock } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { api, type CorpusItem, type EvalRun, type Expression, type MetricBlock, type NlpStatus } from "@/lib/api";
 
 const TASKS = ["sentiment", "sarcasm", "about_target", "language", "intents"] as const;
 const LANGS = ["ar-DZ", "ar", "fr", "en", "kab", "mixed", "other"];
 
 function StatusCard() {
   const { t } = useI18n();
-  const s = useNlpStatus().data;
+  const s = useQuery({ queryKey: ["nlp-validation"], queryFn: () => api.get<NlpStatus>("/nlp/validation") }).data;
   if (!s) return <Spinner />;
   return (
     <Card title={t("nlpPage.status")}>
@@ -121,7 +120,7 @@ function AdminSection() {
   const queue = useQuery({ queryKey: ["corpus-queue"], queryFn: () => api.get<CorpusItem[]>("/nlp/corpus/queue?limit=50") });
   const runs = useQuery({ queryKey: ["eval-runs"], queryFn: () => api.get<EvalRun[]>("/nlp/benchmark"),
     refetchInterval: (q) => q.state.data?.some((r) => r.status === "queued" || r.status === "running") ? 5000 : false });
-  const refresh = () => ["corpus-stats", "corpus-queue", "eval-runs", "nlp-status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  const refresh = () => ["corpus-stats", "corpus-queue", "eval-runs", "nlp-validation", "nlp-status"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const sample = useMutation({ mutationFn: () => api.post("/nlp/corpus/sample", { n: 50 }), onSuccess: refresh });
   const bench = useMutation({ mutationFn: () => api.post("/nlp/benchmark", {}), onSuccess: refresh });
   const item = queue.data?.[0];
@@ -187,12 +186,11 @@ function AdminSection() {
 
 export default function NlpPage() {
   const { t } = useI18n();
-  const me = useMe().data;
   return (
     <div className="max-w-5xl space-y-6">
       <h1 className="text-2xl font-semibold">{t("nlpPage.title")}</h1>
       <StatusCard />
-      {me?.is_platform_admin && <AdminSection />}
+      <AdminSection />
       <Expressions />
     </div>
   );

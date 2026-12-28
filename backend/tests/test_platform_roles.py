@@ -144,7 +144,7 @@ def test_database_refuses_the_api_role(make_user, staff):
 
 
 def test_audit_log_and_queues_cover_the_platform(make_user, staff):
-    a, b = make_user(org="A"), make_user(org="B")
+    a, b = make_user(org="Org A"), make_user(org="Org B")
     a.post("/api/v1/brands", json={"name": "Un"})
     b.post("/api/v1/brands", json={"name": "Deux"})
     boss = staff(make_user(), "super_admin")

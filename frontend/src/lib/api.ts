@@ -68,11 +68,13 @@ export const api = {
 };
 
 // ---- types mirroring backend schemas --------------------------------------------------------
-export type RoleKey = "owner" | "admin" | "analyst" | "viewer";
+export type RoleKey = "owner" | "admin" | "analyst" | "viewer" | "billing";
+export type PlatformRole = "super_admin" | "platform_manager" | "technical_admin" | "support";
 export interface TenantSummary { id: string; name: string; slug: string; role: RoleKey }
 export interface Me {
   user_id: string; email: string; full_name: string; locale: string;
   email_verified: boolean; mfa_enabled: boolean; is_platform_admin: boolean;
+  platform_role: PlatformRole | null; platform_capabilities: string[];
   tenant: TenantSummary; permissions: string[]; tenants: TenantSummary[];
 }
 export interface Alias { id: string; alias: string; script: string; kind: string; created_at: string }
@@ -102,13 +104,25 @@ export interface Dashboard {
     top_domains: CountItem[]; by_entity: CountItem[]; by_method: CountItem[] };
   source_stats: { registered: number; monitored: number; by_coverage: CountItem[] };
   sentiment_stats: { analysed: number; about_brand: number; distribution: CountItem[]; validated: boolean; macro_f1: number | null };
-  recent_activity: { action: string; actor_email: string | null; created_at: string }[];
   mentions: Capability; sentiment: Capability; sources: Capability;
 }
 export interface Organization { id: string; name: string; slug: string; status: string; default_locale: string; nlp_corpus_opt_in: boolean; created_at: string }
 export interface AuditEntry {
   id: string; action: string; actor_email: string | null; target_type: string | null;
   target_id: string | null; metadata: Record<string, unknown>; ip: string | null; created_at: string;
+  tenant_id: string; tenant_name: string;
+}
+export interface MemberPermissions {
+  role: RoleKey; items: { key: string; from_role: boolean; granted: boolean; editable: boolean }[];
+}
+export interface StaffList {
+  items: { user_id: string; email: string; full_name: string; platform_role: PlatformRole; mfa_enabled: boolean; last_login_at: string | null }[];
+  roles: Record<PlatformRole, string[]>; assignable: PlatformRole[];
+}
+export interface JobQueues {
+  due: number; oldest_due_seconds: number;
+  kinds: { kind: string; pending: number; running: number; succeeded_24h: number; dead_7d: number; last_success_at: string | null }[];
+  failures: { id: string; kind: string; tenant_name: string | null; attempts: number; error: string | null; finished_at: string }[];
 }
 export interface MfaChallenge { mfa_required: true; mfa_token: string; expires_in: number }
 export interface SessionTokens { mfa_required?: undefined; expires_in: number; tenant_id: string }
@@ -201,6 +215,8 @@ export interface Analysis {
   arbitration_used?: boolean; corrected?: boolean; error?: string | null;
 }
 export interface TaskStatus { validated: boolean; macro_f1: number | null; coverage: number | null; n: number }
+/** What everyone may know: which labels are validated. */
+export interface NlpLabels { tasks: Record<"sentiment" | "sarcasm" | "about_target" | "language" | "intents", { validated: boolean }> }
 export interface NlpStatus {
   run_id: string | null; finished_at: string | null; ai_configured: boolean;
   tasks: Record<"sentiment" | "sarcasm" | "about_target" | "language" | "intents", TaskStatus>;
@@ -362,7 +378,7 @@ export interface BillingOverview {
   invoices: InvoiceSummary[];
 }
 export interface PlatformStats {
-  tenants: number; users: number; pending_requests: number;
+  tenants: number; users: number; pending_requests: number | null;
   subscriptions: Record<string, number> | null; invoices: Record<string, number> | null;
   outstanding: Record<string, number> | null; paid_last_30d: Record<string, number> | null;
   usage_month: Record<string, number> | null;
@@ -385,7 +401,7 @@ export interface ScannerBrandChoice { name: string; organisations: number }
 export interface AdminTenantRow {
   tenant_id: string; name: string; slug: string; created_at: string; plan_key: string; plan_name: string;
   status: SubscriptionStatus; trial_ends_at: string | null; members: number; brands: number;
-  mentions_month: number; ai_calls_month: number; open_invoices: number; pending_request: boolean;
+  mentions_month: number; ai_calls_month: number | null; open_invoices: number | null; pending_request: boolean | null;
 }
 export interface InvoiceLineOut { description: string; quantity: number; unit_minor: number; amount_minor: number }
 export interface AdminInvoice extends InvoiceSummary {
@@ -403,7 +419,8 @@ export interface AdminTenantDetail {
   id: string; name: string; slug: string; created_at: string; subscription: AdminSubscription;
   billing_account: Partial<BillingAccount>; missing_billing_fields: string[];
   usage_month: Record<string, number>; invoices: AdminInvoice[];
-  ai_budget: { used: number; limit: number | null; blocked: number; cost_per_mention: number; share: number | null };
+  /** null for the roles that do not see it */
+  ai_budget: { used: number; limit: number | null; blocked: number; cost_per_mention: number; share: number | null } | null;
   requests: { id: string; plan_key: string; billing_interval: string; message: string; status: string; created_at: string }[];
   status: "active" | "suspended" | "deleted"; default_locale: "fr" | "ar" | "en";
   limits: { key: string; plan: number | null; override: number | null | "inherit"; effective: number | null; used: number | null }[];

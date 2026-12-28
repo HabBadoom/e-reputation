@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LOCALES, translate } from "./i18n";
-import { ADMIN_NAV, CLIENT_NAV, clientMenu, homeFor, isActive } from "./navigation";
+import { ADMIN_NAV, CLIENT_NAV, adminMenu, clientHome, clientMenu, homeFor, isActive, mayOpen } from "./navigation";
 
 const READ = ["tenant:read", "members:read", "brands:read", "monitoring:read", "mentions:read", "sources:read",
   "alerts:read", "reports:read", "browser:read", "ai:read"];
-const OWNER = [...READ, "audit:read", "billing:read", "billing:manage"];
+const OWNER = [...READ, "billing:read", "billing:manage"];
+const BILLING = ["tenant:read", "billing:read", "billing:manage"];
 const hrefs = (perms: string[]) => clientMenu(perms).flatMap((s) => s.items.map((i) => i.href));
 const ADMIN = ADMIN_NAV.flatMap((s) => s.items);
 
@@ -27,7 +28,14 @@ describe("client menu", () => {
     expect(hrefs(OWNER)).toContain("/subscription");
   });
   it("drops empty sections", () => {
-    expect(clientMenu([]).map((s) => s.id)).toEqual(["steering", "organization", "personal"]);
+    expect(clientMenu([]).map((s) => s.id)).toEqual(["organization", "personal"]);
+  });
+  it("gives a billing manager the subscription, not the monitoring", () => {
+    expect(hrefs(BILLING)).toEqual(["/settings", "/subscription", "/account"]);
+    expect(clientHome(BILLING)).toBe("/subscription");
+    expect(mayOpen(CLIENT_NAV, "/brands/12", BILLING)).toBe(false);
+    expect(mayOpen(CLIENT_NAV, "/subscription", BILLING)).toBe(true);
+    expect(mayOpen(CLIENT_NAV, "/start", BILLING)).toBe(true);        // not a menu entry
   });
 });
 
@@ -35,6 +43,19 @@ describe("administration menu", () => {
   it("stays under /admin, without duplicates", () => {
     expect(ADMIN.every((i) => i.href === "/admin" || i.href.startsWith("/admin/"))).toBe(true);
     expect(new Set(ADMIN.map((i) => i.href)).size).toBe(ADMIN.length);
+  });
+});
+
+describe("internal roles", () => {
+  const menu = (caps: string[]) => adminMenu(caps).flatMap((s) => s.items.map((i) => i.href));
+  it("opens only the overview without a capability", () => {
+    expect(menu([])).toEqual(["/admin"]);
+    expect(ADMIN.filter((i) => !i.perm).map((i) => i.href)).toEqual(["/admin"]);
+  });
+  it("follows the capabilities", () => {
+    expect(menu(["overview:read", "customers:read"])).toEqual(["/admin", "/admin/organizations"]);
+    expect(mayOpen(ADMIN_NAV, "/admin/organizations/1", ["customers:read"])).toBe(true);
+    expect(mayOpen(ADMIN_NAV, "/admin/audit", ["customers:read"])).toBe(false);
   });
 });
 
@@ -53,8 +74,9 @@ it("every label exists in the three languages", () => {
 });
 
 it("lands each account in its own space", () => {
-  expect(homeFor({ is_platform_admin: true })).toBe("/admin");
-  expect(homeFor({ is_platform_admin: false })).toBe("/dashboard");
+  expect(homeFor({ is_platform_admin: true, permissions: OWNER })).toBe("/admin");
+  expect(homeFor({ is_platform_admin: false, permissions: OWNER })).toBe("/dashboard");
+  expect(homeFor({ is_platform_admin: false, permissions: BILLING })).toBe("/subscription");
 });
 
 it("marks the current entry, sub-pages included, without prefix collisions", () => {

@@ -48,7 +48,8 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | POST | `/brands/{id}/aliases` | `brands:write` | `script` auto-guessed if omitted |
 | DELETE | `/brands/{id}/aliases/{alias_id}` | `brands:write` | |
 | GET | `/dashboard/summary` | `brands:read` | Real counts; unbuilt capabilities flagged `available: false` |
-| GET | `/audit-logs` | `audit:read` | |
+| GET | `/admin/audit-logs`, `/admin/jobs`, `/admin/staff` | internal role | see `ACCESS_CONTROL.md` |
+| GET, PUT | `/members/{id}/permissions` | `members:manage` | permissions of one member |
 | GET / DELETE | `/auth/sessions` | authenticated | List own sessions; DELETE = sign out all others |
 | DELETE | `/auth/sessions/{id}` | authenticated | Sign out one session (immediate) |
 | GET | `/organization/plan` | `tenant:read` | Plan, limits (`null` = unlimited) and usage |

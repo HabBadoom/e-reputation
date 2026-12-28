@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — Client / administration separation, sprint 4: roles and security
+
+Migrations 0050 and 0051: **back up the database before deploying**.
+
+### Added
+- Internal roles: super administrator, platform manager, technical administrator, support (`docs/ACCESS_CONTROL.md`). Current platform administrators become super administrators. Console menu and pages follow the role.
+- Console pages: **Équipe interne** (give or remove an internal role), **Files d'attente** (read only). The audit log covers every organisation, with filters.
+- Client role **Responsable facturation** (subscription and invoices only) and permissions per member (Équipe → Droits).
+- Opening a client's sheet from the console is written to the audit log.
+
+### Changed
+- Closed to clients, owner included: `/browser`, `/ai/agents`, AI tasks other than replies, `/nlp/expressions`, corpus; `/nlp/status` returns only which labels are validated. Replies to mentions are unchanged, without the agents' internals.
+- `/audit-logs` is replaced by `/admin/audit-logs`; permission `audit:read` removed; "recent activity" leaves the client dashboard. Existing logs are kept.
+- The language console (corpus, benchmark) now requires two-step verification like the rest of the console.
+- A page outside the person's rights says so instead of showing an error.
+
 ## Unreleased — Client / administration separation, sprint 3: administration console
 
 ### Changed

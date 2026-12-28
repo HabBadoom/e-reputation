@@ -8,6 +8,7 @@ import { Badge, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type AdminTenantRow, type PlatformStats } from "@/lib/api";
 import { fmtDay, fmtMoney } from "@/lib/billing";
 import type { MessageKey } from "@/lib/i18n";
+import { useStaffCan } from "@/lib/session";
 
 function money(m: Record<string, number> | null, locale: "fr" | "ar" | "en") {
   const e = Object.entries(m ?? {});
@@ -20,6 +21,7 @@ const COMMERCIAL = ["org", "plan", "status", "invoices"];
 /** Platform figures; `commercial` keeps subscriptions and revenue only. */
 export function StatTiles({ commercial = false }: { commercial?: boolean }) {
   const { t, locale } = useI18n();
+  const commerce = useStaffCan("subscriptions:read");
   const s = useQuery({ queryKey: ["admin", "stats"], queryFn: () => api.get<PlatformStats>("/admin/stats") });
   if (s.error) return <ErrorBanner error={s.error} />;
   if (!s.data) return <Spinner />;
@@ -27,13 +29,13 @@ export function StatTiles({ commercial = false }: { commercial?: boolean }) {
   const sales: [string, string][] = [
     [t("adm.active"), String((st.subscriptions?.active ?? 0) + (st.subscriptions?.past_due ?? 0))],
     [t("adm.trialing"), String(st.subscriptions?.trialing ?? 0)],
-    [t("adm.requests"), String(st.pending_requests)],
+    [t("adm.requests"), String(st.pending_requests ?? 0)],
     [t("adm.outstanding"), money(st.outstanding, locale)],
     [t("adm.paid30"), money(st.paid_last_30d, locale)],
   ];
   const tiles = commercial ? sales : [
-    [t("adm.tenants"), String(st.tenants)], [t("adm.users"), String(st.users)], ...sales,
-    [t("adm.mentionsMonth"), (st.usage_month?.mentions_collected ?? 0).toLocaleString()],
+    [t("adm.tenants"), String(st.tenants)], [t("adm.users"), String(st.users)], ...(commerce ? sales : []),
+    ...(st.usage_month ? [[t("adm.mentionsMonth"), (st.usage_month.mentions_collected ?? 0).toLocaleString()]] : []),
   ];
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -52,6 +54,10 @@ const useTenants = () => useQuery({ queryKey: ["admin", "tenants"], queryFn: () 
 /** Every organisation; `commercial` shows the subscription columns only. */
 export function OrganizationsTable({ title, commercial = false }: { title: string; commercial?: boolean }) {
   const { t, locale } = useI18n();
+  const commerce = useStaffCan("subscriptions:read");
+  const technical = useStaffCan("agents:manage");
+  const ai = !commercial && (commerce || technical);
+  const columns = (commercial ? COMMERCIAL : COLUMNS).filter((c) => (c !== "invoices" || commerce) && (c !== "ai" || ai));
   const rows = useTenants();
   const [q, setQ] = useState("");
   if (rows.error) return <ErrorBanner error={rows.error} />;
@@ -64,7 +70,7 @@ export function OrganizationsTable({ title, commercial = false }: { title: strin
         <table className="w-full text-sm">
           <thead className="text-xs text-ink-mute">
             <tr className="border-b border-line">
-              {(commercial ? COMMERCIAL : COLUMNS).map((h) =>
+              {columns.map((h) =>
                 <th key={h} className="px-4 py-2 text-start font-medium">{t(`adm.col.${h}` as MessageKey)}</th>)}
             </tr>
           </thead>
@@ -84,8 +90,8 @@ export function OrganizationsTable({ title, commercial = false }: { title: strin
                 {!commercial && <td className="px-4 py-2 tabular-nums">{r.members}</td>}
                 {!commercial && <td className="px-4 py-2 tabular-nums">{r.brands}</td>}
                 {!commercial && <td className="px-4 py-2 tabular-nums">{r.mentions_month.toLocaleString()}</td>}
-                {!commercial && <td className="px-4 py-2 tabular-nums">{r.ai_calls_month.toLocaleString()}</td>}
-                <td className="px-4 py-2 tabular-nums">{r.open_invoices}</td>
+                {ai && <td className="px-4 py-2 tabular-nums">{(r.ai_calls_month ?? 0).toLocaleString()}</td>}
+                {commerce && <td className="px-4 py-2 tabular-nums">{r.open_invoices}</td>}
               </tr>
             ))}
           </tbody>
@@ -98,7 +104,9 @@ export function OrganizationsTable({ title, commercial = false }: { title: strin
 /** Plan requests waiting for a decision (taken in the organisation's sheet). */
 export function PendingRequests() {
   const { t } = useI18n();
+  const commerce = useStaffCan("subscriptions:read");
   const rows = useTenants();
+  if (!commerce) return null;
   if (rows.error) return <ErrorBanner error={rows.error} />;
   if (!rows.data) return <Spinner />;
   const list = rows.data.filter((r) => r.pending_request);

@@ -162,19 +162,6 @@ export default function DashboardPage() {
           </Card>
         </div>
       )}
-      {d.recent_activity.length > 0 && (
-        <Card title={t("dash.activity")}>
-          <ul className="divide-y divide-line text-sm">
-            {d.recent_activity.map((a, i) => (
-              <li key={i} className="flex justify-between gap-4 py-2">
-                <span><code className="font-mono text-xs">{a.action}</code>
-                  <span className="ms-2 text-ink-soft" dir="ltr">{a.actor_email}</span></span>
-                <span className="shrink-0 text-ink-mute">{fmtDate(a.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
     </div>
   );
 }

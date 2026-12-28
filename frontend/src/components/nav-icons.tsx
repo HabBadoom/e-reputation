@@ -24,6 +24,8 @@ const P: Record<string, string[]> = {
   "/admin/connectors": ["M9 3v5", "M15 3v5", "M6 8h12v3a6 6 0 0 1-12 0Z", "M12 17v4"],
   "/admin/social": ["M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "m8.6 13.5 6.8 4", "m15.4 6.5-6.8 4"],
   "/admin/scanner": ["M4 8V4h4", "M16 4h4v4", "M20 16v4h-4", "M8 20H4v-4", "M4 12h16"],
+  "/admin/queues": ["M4 6h16", "M4 12h10", "M4 18h6", "M18 14v7", "m15 18 3 3 3-3"],
+  "/admin/team": ["M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "m16 11 2 2 4-4"],
   "/admin/plans": ["M12 3 3 8l9 5 9-5Z", "M3 13l9 5 9-5"],
   "/admin/sectors": ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
 };

@@ -8,7 +8,7 @@ import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type ChallengePage, type Fleet, type MissionDetail, type MissionPage, type MissionStatus } from "@/lib/api";
 import { hasMessage, type MessageKey } from "@/lib/i18n";
-import { useCan, useMe } from "@/lib/session";
+import { useCan } from "@/lib/session";
 
 const STATUS_TONE: Record<MissionStatus, "brand" | "neutral" | "warn" | "neg"> = {
   CREATED: "neutral", VALIDATING: "neutral", QUEUED: "neutral", ASSIGNED: "neutral", RUNNING: "brand",
@@ -216,8 +216,7 @@ function BrowserInner() {
   const { t } = useI18n();
   const router = useRouter();
   const params = useSearchParams();
-  const admin = !!useMe().data?.is_platform_admin;
-  const tabs = (["missions", "challenges", ...(admin ? ["fleet"] : [])] as const);
+  const tabs = ["missions", "challenges", "fleet"] as const;
   const raw = params.get("tab");
   const tab = tabs.find((x) => x === raw) ?? "missions";
   return (

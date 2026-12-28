@@ -4,12 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useI18n } from "@/components/providers";
+import { MemberPermissionsPanel } from "@/components/member-permissions";
 import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import { api, type Invitation, type Member, type RoleKey } from "@/lib/api";
 import { useCan, useMe } from "@/lib/session";
 
-const RANK: Record<RoleKey, number> = { owner: 100, admin: 80, analyst: 50, viewer: 10 };
-const ROLES: RoleKey[] = ["owner", "admin", "analyst", "viewer"];
+const RANK: Record<RoleKey, number> = { owner: 100, admin: 80, analyst: 50, viewer: 10, billing: 5 };
+const ROLES: RoleKey[] = ["owner", "admin", "analyst", "viewer", "billing"];
 
 export default function TeamPage() {
   const { t, fmtDate } = useI18n();
@@ -18,7 +19,9 @@ export default function TeamPage() {
   const me = useMe().data!;
   const canManage = useCan("members:manage");
   const myRank = RANK[me.tenant.role];
-  const assignable = ROLES.filter((r) => RANK[r] <= myRank && (r !== "owner" || me.tenant.role === "owner"));
+  const canBilling = useCan("billing:manage");
+  const assignable = ROLES.filter((r) => RANK[r] <= myRank && (r !== "owner" || me.tenant.role === "owner") && (r !== "billing" || canBilling));
+  const [open, setOpen] = useState<string | null>(null);      // member whose permissions are shown
 
   const members = useQuery({ queryKey: ["members"], queryFn: () => api.get<Member[]>("/members") });
   const invites = useQuery({ queryKey: ["invitations"], queryFn: () => api.get<Invitation[]>("/invitations"), enabled: canManage });
@@ -36,7 +39,7 @@ export default function TeamPage() {
   });
   const changeRole = useMutation({
     mutationFn: ({ id, role }: { id: string; role: RoleKey }) => api.patch(`/members/${id}`, { role }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["members"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["members"] }); qc.invalidateQueries({ queryKey: ["member-permissions"] }); },
   });
   const remove = useMutation({
     mutationFn: (m: Member) => api.del(`/members/${m.membership_id}`),
@@ -66,7 +69,7 @@ export default function TeamPage() {
                     <p className="text-sm font-medium">{m.full_name} {self && <Badge>{t("team.you")}</Badge>}</p>
                     <p className="text-xs text-ink-mute" dir="ltr">{m.email}</p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {manageable ? (
                       <select className="field w-auto" value={m.role}
                               onChange={(e) => changeRole.mutate({ id: m.membership_id, role: e.target.value as RoleKey })}>
@@ -74,12 +77,17 @@ export default function TeamPage() {
                           <option key={r} value={r}>{t(`role.${r}`)}</option>)}
                       </select>
                     ) : <Badge tone={m.role === "owner" ? "brand" : "neutral"}>{t(`role.${m.role}`)}</Badge>}
+                    {manageable && m.role !== "owner" && (
+                      <Button variant="ghost" aria-expanded={open === m.membership_id}
+                              onClick={() => setOpen(open === m.membership_id ? null : m.membership_id)}>{t("perm.title")}</Button>
+                    )}
                     {(manageable || self) && (
                       <Button variant="danger" onClick={() => confirm(t("common.confirmDelete")) && remove.mutate(m)}>
                         {self ? t("team.leave") : t("team.remove")}
                       </Button>
                     )}
                   </div>
+                  {open === m.membership_id && manageable && <MemberPermissionsPanel key={m.role} membershipId={m.membership_id} />}
                 </li>
               );
             })}
@@ -100,6 +108,7 @@ export default function TeamPage() {
             </label>
             <Button type="submit" disabled={invite.isPending}>{t("team.invite")}</Button>
           </form>
+          <p className="mt-2 text-xs text-ink-mute">{t(`role.help.${role}`)}</p>
           <div className="mt-3"><ErrorBanner error={invite.error} /></div>
           {link && (
             <div className="mt-4 rounded border border-brand/30 bg-brand-tint p-3">

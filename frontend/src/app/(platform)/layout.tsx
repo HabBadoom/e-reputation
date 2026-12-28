@@ -3,10 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useI18n } from "@/components/providers";
-import { Shell, useLogout, useSignedIn } from "@/components/shell";
+import { NoAccess, Shell, useLogout, useSignedIn } from "@/components/shell";
 import { Button, ErrorBanner, Spinner } from "@/components/ui";
+import { usePathname } from "next/navigation";
 import { api, ApiError, type PlatformStats } from "@/lib/api";
-import { ADMIN_NAV } from "@/lib/navigation";
+import { ADMIN_NAV, adminMenu, clientHome, mayOpen } from "@/lib/navigation";
 
 function Refused({ kind }: { kind: "denied" | "mfa" }) {
   const { t } = useI18n();
@@ -30,6 +31,7 @@ function Refused({ kind }: { kind: "denied" | "mfa" }) {
  *  accepted the account (administrator, two-step verification); it checks every request too. */
 export default function PlatformLayout({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
+  const path = usePathname();
   const u = useSignedIn();
   const staff = !!u?.is_platform_admin;
   const access = useQuery({
@@ -42,9 +44,13 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   }
   if (!access.data) return access.error ? <main className="p-8"><ErrorBanner error={access.error} /></main> : <Spinner />;
   return (
-    <Shell admin sections={ADMIN_NAV} home="/admin" email={u.email} other={{ href: "/dashboard", key: "nav.workspace" }}
-           header={<p className="border-b border-nav-line px-5 py-3 text-sm font-medium text-white">{t("adm.title")}</p>}>
-      {children}
+    <Shell admin sections={adminMenu(u.platform_capabilities)} home="/admin" email={u.email} other={{ href: clientHome(u.permissions), key: "nav.workspace" }}
+           header={
+             <div className="border-b border-nav-line px-5 py-3">
+               <p className="text-sm font-medium text-white">{t("adm.title")}</p>
+               {u.platform_role && <p className="mt-1 text-xs">{t(`staff.role.${u.platform_role}`)}</p>}
+             </div>}>
+      {mayOpen(ADMIN_NAV, path, u.platform_capabilities) ? children : <NoAccess />}
     </Shell>
   );
 }

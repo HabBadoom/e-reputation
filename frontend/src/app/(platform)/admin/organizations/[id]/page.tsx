@@ -10,6 +10,7 @@ import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/u
 import { api, type AdminInvoice, type AdminPlan, type AdminSubscription, type AdminTenantDetail } from "@/lib/api";
 import { fmtDay, fmtMoney, invoiceTone, parseMoney } from "@/lib/billing";
 import type { MessageKey } from "@/lib/i18n";
+import { useStaffCan } from "@/lib/session";
 
 const STATUSES = ["trialing", "active", "past_due", "canceled", "expired"] as const;
 const METHODS = ["bank_transfer", "ccp", "cheque", "cash", "card", "other"] as const;
@@ -20,11 +21,13 @@ const toIso = (d: string) => (d ? new Date(`${d}T00:00:00Z`).toISOString() : nul
 function AiBudgetCard({ d }: { d: AdminTenantDetail }) {
   const { t } = useI18n();
   const qc = useQueryClient();
+  const canRequeue = useStaffCan("agents:manage");
   const b = d.ai_budget;
   const m = useMutation({
     mutationFn: () => api.post<{ queued: number }>(`/admin/tenants/${d.id}/ai-requeue`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "tenant", d.id] }),
   });
+  if (!b) return null;
   const pct = b.share === null ? null : Math.min(100, Math.round(b.share * 100));
   const tone = pct === null ? "bg-brand" : pct >= 100 ? "bg-signal-neg" : pct >= 80 ? "bg-signal-warn" : "bg-brand";
   return (
@@ -44,7 +47,7 @@ function AiBudgetCard({ d }: { d: AdminTenantDetail }) {
         {b.blocked > 0 ? (
           <div className="flex flex-wrap items-center gap-3 rounded border border-signal-warn/40 bg-signal-warn/10 px-3 py-2">
             <span>{t("adm.ai.blocked", { n: b.blocked })}</span>
-            <Button variant="ghost" onClick={() => m.mutate()} disabled={m.isPending}>{t("adm.ai.requeue")}</Button>
+            {canRequeue && <Button variant="ghost" onClick={() => m.mutate()} disabled={m.isPending}>{t("adm.ai.requeue")}</Button>}
             {m.data && <span className="text-xs text-ink-mute">{m.data.queued ? t("adm.ai.queued", { n: m.data.queued }) : t("adm.ai.noRoom")}</span>}
           </div>
         ) : <p className="text-xs text-ink-mute">{t("adm.ai.none")}</p>}
@@ -421,6 +424,22 @@ function AccountCard({ d }: { d: AdminTenantDetail }) {
   );
 }
 
+/** Read-only identity and subscription, for the roles that change neither. */
+function SummaryCard({ d }: { d: AdminTenantDetail }) {
+  const { t } = useI18n();
+  return (
+    <Card title={t("adm.sheet.details")}>
+      <dl className="grid gap-3 text-sm sm:grid-cols-3">
+        {[[t("adm.sheet.status"), t(d.status === "suspended" ? "adm.sheet.suspended" : "adm.sheet.active")],
+          [t("adm.col.plan"), d.subscription.plan_name],
+          [t("adm.subscription"), t(`bill.st.${d.subscription.status}`)]].map(([k, v]) => (
+          <div key={k}><dt className="text-xs text-ink-mute">{k}</dt><dd className="font-medium">{v}</dd></div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
 function PeopleAndBrands({ d }: { d: AdminTenantDetail }) {
   const { t, fmtDate } = useI18n();
   return (
@@ -431,7 +450,7 @@ function PeopleAndBrands({ d }: { d: AdminTenantDetail }) {
             <li key={m.id} className="flex flex-wrap items-center gap-2 py-1.5">
               <span className="font-medium">{m.name || m.email}</span>
               <span className="text-xs text-ink-mute">{m.email}</span>
-              <Badge>{m.role}</Badge>
+              <Badge>{t(`role.${m.role}` as MessageKey)}</Badge>
               {m.status !== "active" && <Badge tone="warn">{m.status}</Badge>}
               <span className="ms-auto text-xs text-ink-mute">{m.last_login_at ? fmtDate(m.last_login_at) : "—"}</span>
             </li>
@@ -457,6 +476,11 @@ function PeopleAndBrands({ d }: { d: AdminTenantDetail }) {
 export default function TenantAdminPage() {
   const { t, locale } = useI18n();
   const { id } = useParams<{ id: string }>();
+  // The API sends each role only its part of the sheet; the cards follow.
+  const edit = useStaffCan("customers:write");
+  const money = useStaffCan("subscriptions:read");
+  const technical = useStaffCan("agents:manage");
+  const social = useStaffCan("social:manage");
   const q = useQuery({ queryKey: ["admin", "tenant", id], queryFn: () => api.get<AdminTenantDetail>(`/admin/tenants/${id}`) });
   if (q.error) return <ErrorBanner error={q.error} />;
   if (!q.data) return <Spinner />;
@@ -469,12 +493,12 @@ export default function TenantAdminPage() {
         <h1 className="mt-1 text-xl font-semibold">{d.name}</h1>
         <p className="text-sm text-ink-mute"><code>{d.slug}</code> · {fmtDay(d.created_at, locale)}</p>
       </div>
-      <DetailsCard d={d} key={`details-${d.name}-${d.status}`} />
-      <RequestsCard d={d} />
-      <SubscriptionCard id={d.id} sub={d.subscription} />
-      <LimitsCard d={d} key={`limits-${JSON.stringify(d.limits.map((l) => l.override))}`} />
+      {edit ? <DetailsCard d={d} key={`details-${d.name}-${d.status}`} /> : <SummaryCard d={d} />}
+      {money && <RequestsCard d={d} />}
+      {money && <SubscriptionCard id={d.id} sub={d.subscription} />}
+      {money && <LimitsCard d={d} key={`limits-${JSON.stringify(d.limits.map((l) => l.override))}`} />}
       <AiBudgetCard d={d} />
-      <div className="grid gap-6 lg:grid-cols-2">
+      {(money || technical) && <div className="grid gap-6 lg:grid-cols-2">
         <Card title={t("adm.usageMonth")}>
           <dl className="grid grid-cols-2 gap-3 text-sm">
             {usageKeys.map((k) => (
@@ -483,11 +507,11 @@ export default function TenantAdminPage() {
             ))}
           </dl>
         </Card>
-      </div>
-      <AccountCard d={d} />
+      </div>}
+      {money && <AccountCard d={d} />}
       <PeopleAndBrands d={d} />
-      <InvoicesCard d={d} />
-      <TenantSocial tenantId={d.id} />
+      {money && <InvoicesCard d={d} />}
+      {social && <TenantSocial tenantId={d.id} />}
     </div>
   );
 }

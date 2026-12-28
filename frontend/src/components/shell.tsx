@@ -52,6 +52,17 @@ export function useLogout() {
   };
 }
 
+/** A page of this space that the person's role does not include. */
+export function NoAccess() {
+  const { t } = useI18n();
+  return (
+    <div className="card mx-auto max-w-md space-y-2 p-8 text-center">
+      <h1 className="text-xl font-semibold">{t("access.role.title")}</h1>
+      <p className="text-sm text-ink-soft">{t("access.role.text")}</p>
+    </div>
+  );
+}
+
 export function Shell({ sections, home, email, header, bell, banner, other, admin = false, children }: {
   sections: NavSection[]; home: string; email: string;
   header?: ReactNode;                                   // above the menu (organisation, space)
