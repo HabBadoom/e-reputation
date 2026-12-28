@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { ScopeNote } from "@/components/admin/page-head";
 import { useI18n } from "@/components/providers";
 import { Button, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type AuditEntry, type Page } from "@/lib/api";
@@ -21,6 +22,7 @@ export default function AuditPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">{t("audit.title")}</h1>
+      <ScopeNote />
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="border-b border-line text-start text-xs uppercase tracking-wide text-ink-mute">

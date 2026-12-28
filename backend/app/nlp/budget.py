@@ -108,7 +108,7 @@ def notify(db: Session, tenant_id: uuid.UUID, thresholds: list[float], used: int
             + ("Les nouvelles mentions ne sont plus analysées jusqu'au mois prochain ou à "
                "l'augmentation de la limite ; elles seront relancées automatiquement.\n"
                if max(thresholds) >= 1 else "")
-            + f"\nConsole : {s.app_base_url.rstrip('/')}/admin/tenants/{tenant_id}")
+            + f"\nConsole : {s.app_base_url.rstrip('/')}/admin/organizations/{tenant_id}")
     for to in s.platform_notify_emails:
         queue_email(db, EmailMessage(
             to_email=to, to_name="", subject=f"[{s.email_from_name}] Budget IA {pct} % — "

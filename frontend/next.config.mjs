@@ -17,9 +17,16 @@ export default {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${backend}/api/:path*` }];
   },
-  // Old address of the subscription page (bookmarks, e-mails already sent).
+  // Former addresses (bookmarks, e-mails already sent). The query string is kept.
   async redirects() {
-    return [{ source: "/billing", destination: "/subscription", permanent: false }];
+    return [
+      ["/billing", "/subscription"],
+      ["/browser", "/admin/collectors"],
+      ["/ai-agents", "/admin/agents"],
+      ["/nlp", "/admin/nlp"],
+      ["/audit", "/admin/audit"],
+      ["/admin/tenants/:id", "/admin/organizations/:id"],
+    ].map(([source, destination]) => ({ source, destination, permanent: false }));
   },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

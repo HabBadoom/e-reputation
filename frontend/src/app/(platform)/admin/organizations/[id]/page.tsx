@@ -465,7 +465,7 @@ export default function TenantAdminPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/admin" className="text-sm text-brand hover:underline">← {t("adm.title")}</Link>
+        <Link href="/admin/organizations" className="text-sm text-brand hover:underline"><span className="flip-rtl inline-block">←</span> {t("nav.a.organizations")}</Link>
         <h1 className="mt-1 text-xl font-semibold">{d.name}</h1>
         <p className="text-sm text-ink-mute"><code>{d.slug}</code> · {fmtDay(d.created_at, locale)}</p>
       </div>

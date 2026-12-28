@@ -6,10 +6,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { useI18n } from "@/components/providers";
 import { Button, ErrorBanner, Field } from "@/components/ui";
-import { api, type LoginResult } from "@/lib/api";
+import { api, type LoginResult, type Me } from "@/lib/api";
+import { homeFor } from "@/lib/navigation";
 
 function safeNext(n: string | null) {
-  return n && n.startsWith("/") && !n.startsWith("//") ? n : "/dashboard";
+  return n && n.startsWith("/") && !n.startsWith("//") ? n : null;
 }
 
 function LoginForm() {
@@ -21,16 +22,22 @@ function LoginForm() {
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [code, setCode] = useState("");
 
+  // The page asked for, else the person's own space (client workspace or console).
+  async function enter() {
+    const home = await api.get<Me>("/auth/me").then(homeFor, () => "/dashboard");
+    router.replace(next ?? home);
+  }
+
   const login = useMutation({
     mutationFn: () => api.post<LoginResult>("/auth/login", { email, password }),
     onSuccess: (r) => {
       if (r.mfa_required) setMfaToken(r.mfa_token);
-      else router.replace(next);
+      else void enter();
     },
   });
   const mfa = useMutation({
     mutationFn: () => api.post("/auth/login/mfa", { mfa_token: mfaToken, code }),
-    onSuccess: () => router.replace(next),
+    onSuccess: enter,
   });
 
   if (mfaToken) {

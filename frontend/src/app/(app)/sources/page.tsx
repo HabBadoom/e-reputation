@@ -78,7 +78,7 @@ function SourceRow({ s, canWrite, onChecked }: { s: Source; canWrite: boolean; o
         {render.data && (
           <p className="mt-1 text-xs text-ink-soft">
             {render.data.status === "QUEUED" ? t("sources.renderQueued") : t("sources.renderRefused", { r: render.data.error ?? "" })}
-            {isAdmin && <>{" "}<Link href="/browser" className="text-brand hover:underline">{t("nav.browser")}</Link></>}
+            {isAdmin && <>{" "}<Link href="/admin/collectors" className="text-brand hover:underline">{t("nav.browser")}</Link></>}
           </p>
         )}
       </div>

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Client / administration separation, sprint 3: administration console
+
+### Changed
+- The administration console has its own space at `/admin`, with its own frame and menu (three groups); the client workspace no longer contains any administration page. Shared frame: `components/shell.tsx`; menus: `lib/navigation.ts`.
+- The former tabs are pages: `/admin` (figures, pending requests), `/admin/organizations`, `/admin/subscriptions`, `/admin/connectors`, `/admin/social`, `/admin/scanner`, `/admin/plans`, `/admin/sectors`. Technical pages moved: `/browser` → `/admin/collectors`, `/ai-agents` → `/admin/agents`, `/nlp` → `/admin/nlp`, `/audit` → `/admin/audit`, `/admin/tenants/{id}` → `/admin/organizations/{id}`. Former addresses redirect.
+- A client opening `/admin…` sees "Accès réservé"; an administrator without two-step verification is told to turn it on. A console page is drawn only once the API has accepted the account.
+- After signing in, administrators land on `/admin`, clients on `/dashboard` (a requested page still comes first).
+- Audit, agents and browser missions still show one organisation at a time; the page says which.
+- Test: every `/api/v1/admin` route answers 403 to a client. **Still open to clients until sprint 4**: the APIs `/browser`, `/ai`, `/nlp/status`, `/nlp/expressions`, `/audit-logs`.
+
 ## Unreleased — Client / administration separation, sprint 2: client navigation
 
 Branch `feature/aynpulse-client-admin-separation`. One domain name, two accesses (decision 2026-12-28).

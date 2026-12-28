@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { BrandSelect } from "@/components/intel";
+import { ScopeNote } from "@/components/admin/page-head";
 import { useI18n } from "@/components/providers";
 import { ResponseDraft } from "@/components/replies";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
@@ -194,7 +195,7 @@ function Tasks() {
     queryKey: ["ai-tasks"], queryFn: () => api.get<Page<AiTask>>("/ai/tasks?limit=50"),
     refetchInterval: (query) => (query.state.data?.items.some((x) => ["queued", "running"].includes(x.status)) ? 3000 : false),
   });
-  const show = (id: string | null) => router.replace(id ? `/ai-agents?task=${id}` : "/ai-agents");
+  const show = (id: string | null) => router.replace(id ? `/admin/agents?task=${id}` : "/admin/agents");
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="space-y-4">
@@ -282,12 +283,13 @@ function AiInner() {
       </div>
       <nav className="flex gap-1 border-b border-line" role="tablist">
         {tabs.map((x) => (
-          <button key={x} role="tab" aria-selected={tab === x} onClick={() => router.replace(`/ai-agents?tab=${x}`)}
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => router.replace(`/admin/agents?tab=${x}`)}
                   className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === x ? "border-volt font-semibold text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
             {t(`ai.tab.${x}`)}
           </button>
         ))}
       </nav>
+      {tab !== "agents" && <ScopeNote />}
       {tab === "tasks" && <Tasks />}
       {tab === "approvals" && <Approvals />}
       {tab === "agents" && <Catalog />}

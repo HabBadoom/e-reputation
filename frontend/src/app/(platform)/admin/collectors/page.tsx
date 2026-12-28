@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { ScopeNote } from "@/components/admin/page-head";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type ChallengePage, type Fleet, type MissionDetail, type MissionPage, type MissionStatus } from "@/lib/api";
@@ -227,12 +228,13 @@ function BrowserInner() {
       </div>
       <nav className="flex gap-1 border-b border-line" role="tablist">
         {tabs.map((x) => (
-          <button key={x} role="tab" aria-selected={tab === x} onClick={() => router.replace(`/browser?tab=${x}`)}
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => router.replace(`/admin/collectors?tab=${x}`)}
                   className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === x ? "border-volt font-semibold text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
             {t(`browser.tab.${x}` as MessageKey)}
           </button>
         ))}
       </nav>
+      {tab !== "fleet" && <ScopeNote />}
       {tab === "missions" && <Missions />}
       {tab === "challenges" && <Challenges />}
       {tab === "fleet" && <FleetView />}
