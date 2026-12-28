@@ -64,12 +64,15 @@ function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
   const plans = useQuery({ queryKey: ["admin", "plans"], queryFn: () => api.get<AdminPlan[]>("/admin/plans") });
   const init = () => ({ plan_key: sub.plan_key, status: sub.status, trial_ends_at: day(sub.trial_ends_at),
     current_period_start: day(sub.current_period_start), current_period_end: day(sub.current_period_end),
-    billing_interval: sub.billing_interval ?? "month", currency: sub.currency ?? "DZD", notes: sub.notes });
+    billing_interval: sub.billing_interval ?? "month", currency: sub.currency ?? "DZD", notes: sub.notes, terms: sub.terms,
+    amount: sub.contract_amount_minor === null ? "" : (sub.contract_amount_minor / 100).toFixed(2) });
   const [f, setF] = useState(init);
   useEffect(() => setF(init()), [sub]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { amount, ...rest } = f;
+  const badAmount = amount.trim() !== "" && parseMoney(amount) === null;
   const save = useMutation({
     mutationFn: () => api.patch(`/admin/tenants/${id}/subscription`, {
-      ...f, trial_ends_at: toIso(f.trial_ends_at), current_period_start: toIso(f.current_period_start),
+      ...rest, contract_amount_minor: amount.trim() === "" ? null : parseMoney(amount), trial_ends_at: toIso(f.trial_ends_at), current_period_start: toIso(f.current_period_start),
       current_period_end: toIso(f.current_period_end) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
   });
@@ -77,7 +80,7 @@ function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
     <Card title={t("adm.subscription")}>
       <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         <label className="block"><span className="label">{t("adm.col.plan")}</span>
-          <select className="field" value={f.plan_key} onChange={(e) => setF({ ...f, plan_key: e.target.value })}>
+          <select className="field" value={f.plan_key} onChange={(e) => setF({ ...f, plan_key: e.target.value, amount: "" })}>
             {(plans.data ?? []).map((p) => <option key={p.key} value={p.key}>{p.name}{p.is_active ? "" : ` (${t("adm.inactive")})`}</option>)}
           </select></label>
         <label className="block"><span className="label">{t("adm.col.status")}</span>
@@ -98,10 +101,15 @@ function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
           <input type="date" className="field" value={f.current_period_start} onChange={(e) => setF({ ...f, current_period_start: e.target.value })} /></label>
         <label className="block"><span className="label">{t("adm.periodEnd")}</span>
           <input type="date" className="field" value={f.current_period_end} onChange={(e) => setF({ ...f, current_period_end: e.target.value })} /></label>
-        <label className="block"><span className="label">{t("adm.notes")}</span>
-          <input className="field" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
-        <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-4">
-          <Button type="submit" disabled={save.isPending}>{t("common.save")}</Button>
+        <label className="block"><span className="label">{t("adm.contractAmount")}</span>
+          <input className="field" inputMode="decimal" placeholder={t("adm.contractAmountHelp")} value={f.amount} aria-invalid={badAmount}
+                 onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        <label className="block sm:col-span-2"><span className="label">{t("adm.terms")}</span>
+          <textarea className="field" rows={3} maxLength={4000} value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} /></label>
+        <label className="block sm:col-span-2"><span className="label">{t("adm.notesInternal")}</span>
+          <textarea className="field" rows={3} maxLength={2000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
+          <Button type="submit" disabled={save.isPending || badAmount}>{t("common.save")}</Button>
           {save.isSuccess && <span className="text-sm text-brand">{t("common.saved")}</span>}
           <span className="text-xs text-ink-mute">{t("adm.auditNote")}</span>
         </div>

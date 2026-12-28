@@ -97,6 +97,8 @@ class SubscriptionOut(BaseModel):
     current_period_end: datetime | None
     billing_interval: str | None
     currency: str | None
+    contract_amount_minor: int | None
+    terms: str
     notes: str
 
 
@@ -107,7 +109,8 @@ def _sub_out(db: Session, sub: Subscription) -> SubscriptionOut:
                            current_period_start=sub.current_period_start,
                            current_period_end=sub.current_period_end,
                            billing_interval=sub.billing_interval, currency=sub.currency,
-                           notes=sub.notes)
+                           contract_amount_minor=sub.contract_amount_minor,
+                           terms=sub.terms, notes=sub.notes)
 
 
 def _invoice_out(db: Session, i: Invoice) -> dict[str, Any]:
@@ -171,7 +174,8 @@ def tenant_detail(tenant_id: uuid.UUID, request: Request,
     acct = db.get(BillingAccount, tenant_id)
     out = {
         "id": t.id, "name": t.name, "slug": t.slug, "created_at": t.created_at,
-        "subscription": {**_sub_out(db, sub).model_dump(), **({} if money else {"notes": ""})},
+        "subscription": {**_sub_out(db, sub).model_dump(), **({} if money else {
+                             "notes": "", "terms": "", "contract_amount_minor": None})},
         "billing_account": _account_out(acct) if money else {},
         "missing_billing_fields": inv_svc.missing_buyer_fields(acct) if money else [],
         "usage_month": month_summary(db) if money or technical else {},
@@ -230,7 +234,10 @@ class SubscriptionPatch(BaseModel):
     current_period_end: datetime | None = None
     billing_interval: Literal["month", "year"] | None = None
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
-    notes: str | None = Field(default=None, max_length=2000)
+    # Excluding tax, per billing period; null: the plan's price applies.
+    contract_amount_minor: int | None = Field(default=None, ge=0, le=10**14)
+    terms: str | None = Field(default=None, max_length=4000)      # shown to the client
+    notes: str | None = Field(default=None, max_length=2000)      # internal
 
 
 @router.patch("/tenants/{tenant_id}/subscription", response_model=SubscriptionOut)
@@ -245,10 +252,12 @@ def change_subscription(tenant_id: uuid.UUID, body: SubscriptionPatch, request: 
         plan = db.scalars(select(Plan).where(Plan.key == body.plan_key)).one_or_none()
         if plan is None:
             raise NotFound("Plan not found")
+        if plan.id != sub.plan_id:        # agreed for the former plan
+            sub.contract_amount_minor = None
         sub.plan_id = plan.id
     for k in ("status", "trial_ends_at", "current_period_start", "current_period_end",
-              "billing_interval", "currency", "notes"):
-        if k in changes:
+              "billing_interval", "currency", "contract_amount_minor", "terms", "notes"):
+        if k in changes and not (k in ("terms", "notes") and changes[k] is None):
             setattr(sub, k, changes[k])
     if changes.get("status") == "canceled":
         sub.canceled_at = datetime.now(UTC)
@@ -287,6 +296,7 @@ def handle_request(tenant_id: uuid.UUID, request_id: uuid.UUID, body: RequestDec
         sub = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).one()
         before = _sub_out(db, sub).model_dump(mode="json")
         sub.plan_id = r.plan_id
+        sub.contract_amount_minor = None      # agreed for the former plan and period
         if r.billing_interval:
             sub.billing_interval = r.billing_interval
         if sub.status in ("trialing", "expired", "canceled"):

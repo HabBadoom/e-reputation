@@ -4,6 +4,7 @@ A missing entitlement or a NULL value means "unlimited"."""
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -46,6 +47,19 @@ MONTHLY = {"max_mentions_per_month": "mentions_collected", "max_ai_calls_per_mon
            "max_youtube_results_per_month": "youtube_results",
            "max_instagram_posts_per_month": "instagram_posts",
            "max_instagram_comments_per_month": "instagram_comments"}
+# What a client sees of its plan: the commercial scope. The other keys measure our own costs
+# (AI, browser, provider results) and are shown in the administration console only.
+CLIENT_USAGE = ("max_brands", "max_members", "max_monitoring_projects",
+                "max_mentions_per_month", "max_reports_per_month")
+CLIENT_LIMITS = (*CLIENT_USAGE, "min_frequency_minutes", "max_retention_days")
+_LABELS = {"max_brands": "brands", "max_members": "members",
+           "max_monitoring_projects": "monitoring projects", "max_webhooks": "webhooks",
+           "max_mentions_per_month": "mentions per month",
+           "max_reports_per_month": "reports per month",
+           "max_competitors_per_brand": "competitors per brand",
+           "max_competitors_per_sector": "competitors per sector",
+           "max_keywords_per_brand": "keywords per brand",
+           "max_tracked_names": "followed names"}
 ACTIVE_STATUSES = ("trialing", "active", "past_due")
 
 
@@ -137,6 +151,16 @@ def _limit(db: Session, tenant_id: uuid.UUID, key: str) -> int | None:
     return plan_info(db, tenant_id).limits.get(key)
 
 
+def _message(key: str, limit: int | None) -> str:
+    label = _LABELS.get(key)         # internal counters are not named to the client
+    what = f"Your plan allows {limit} {label}." if label else "A limit of your plan is reached."
+    return f"{what} Choose a higher plan."
+
+
+def for_client(values: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {k: values.get(k) for k in keys}
+
+
 def ensure_capacity(db: Session, tenant_id: uuid.UUID, key: str, *,
                     brand_id: uuid.UUID | None = None,
                     sector_id: uuid.UUID | None = None) -> None:
@@ -159,7 +183,7 @@ def ensure_capacity(db: Session, tenant_id: uuid.UUID, key: str, *,
     else:
         current = usage(db, tenant_id)[key]
     if current >= limit:
-        raise PlanLimitReached(f"Your plan allows {limit} ({key}). Choose a higher plan.")
+        raise PlanLimitReached(_message(key, limit))
 
 
 def ensure_frequency(db: Session, tenant_id: uuid.UUID, minutes: int) -> None:
@@ -187,4 +211,4 @@ def remaining_this_month(db: Session, tenant_id: uuid.UUID, key: str) -> int | N
 def ensure_monthly(db: Session, tenant_id: uuid.UUID, key: str, amount: int = 1) -> None:
     left = remaining_this_month(db, tenant_id, key)
     if left is not None and left < amount:
-        raise PlanLimitReached(f"Monthly limit reached ({key}). Choose a higher plan.")
+        raise PlanLimitReached(_message(key, _limit(db, tenant_id, key)))

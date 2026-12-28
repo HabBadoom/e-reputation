@@ -18,11 +18,11 @@ from app.connectors.browser import BrowserConnector
 from app.connectors.rss import RssConnector
 from app.connectors.serper import SerperConnector
 from app.connectors.web import BlockedByRobots, ChallengeDetected, WebPageConnector
-from app.core.errors import AppError, Conflict, NotFound
+from app.core.errors import AppError, Conflict, Forbidden, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import ConnectorPolicy, Source
 from app.db.session import get_db
-from app.modules.admin.roles import require_platform
+from app.modules.admin.roles import active_capabilities, require_platform
 from app.modules.audit.service import record
 
 router = APIRouter(tags=["sources"])
@@ -104,6 +104,30 @@ def _out(s: Source) -> SourceOut:
                      render_mode=s.render_mode or "auto", challenge_count=s.challenge_count or 0,
                      last_challenge_kind=s.last_challenge_kind,
                      last_challenge_at=s.last_challenge_at, created_at=s.created_at)
+
+
+# Clients read whether a source works, not how we reach it: rendering, anti-bot checks, technical
+# errors and connectors are for the console.
+_REASONS = {"blocked_address": "blocked_address", "blocked_by_robots": "restricted"}
+
+
+def _operator(db: Session, ctx: AuthContext) -> bool:
+    return "collectors:manage" in active_capabilities(db, ctx.user_id)
+
+
+def _client_source(s: SourceOut) -> SourceOut:
+    return s.model_copy(update={"connector": "", "restrictions": "", "last_error": None,
+                                "render_mode": "auto", "challenge_count": 0,
+                                "last_challenge_kind": None, "last_challenge_at": None})
+
+
+def _client_check(c: CheckOut) -> CheckOut:
+    detail = c.detail
+    if not c.ok:
+        detail = "restricted" if detail.startswith(("challenge:", "domain_cooling_down")) \
+            else _REASONS.get(detail, "unavailable")
+    return CheckOut(ok=c.ok, detail=detail, source=_client_source(c.source),
+                    discovered_feeds=[_client_source(f) for f in c.discovered_feeds])
 
 
 # Websites registered automatically when the web search finds a mention on them: the
@@ -199,7 +223,10 @@ def list_sources(ctx: AuthContext = Depends(require("sources:read")),
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(Source.mentions_count.desc(), Source.domain)
                       .limit(limit).offset(offset))
-    return SourcePage(items=[_out(s) for s in rows], total=total, limit=limit, offset=offset)
+    items = [_out(s) for s in rows]
+    if not _operator(db, ctx):
+        items = [_client_source(s) for s in items]
+    return SourcePage(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.post("/sources", response_model=CheckOut, status_code=201)
@@ -233,6 +260,8 @@ def add_source(body: SourceIn, request: Request,
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="source.added",
            target_type="source", target_id=src.id, meta={"url": url, "kind": body.kind},
            request=request)
+    if not _operator(db, ctx):
+        result = _client_check(result)
     db.commit()
     return result
 
@@ -243,12 +272,15 @@ def check_source(source_id: uuid.UUID, ctx: AuthContext = Depends(require("sourc
     src = _get(db, ctx, source_id)
     get_limiter().hit(f"sources:check:{ctx.tenant_id}", 120, 3600)
     result = _check(db, ctx, src)
+    if not _operator(db, ctx):
+        result = _client_check(result)
     db.commit()
     return result
 
 
 @router.post("/sources/{source_id}/browser-check", status_code=202)
 def browser_check_source(source_id: uuid.UUID, request: Request,
+                         _: AuthContext = Depends(require_platform("collectors:manage")),
                          ctx: AuthContext = Depends(require("browser:run")),
                          db: Session = Depends(get_db)) -> dict[str, object]:
     """Render the source's page in the browser fleet (JavaScript sites). Returns the mission;
@@ -275,6 +307,9 @@ def update_source(source_id: uuid.UUID, body: SourcePatch, request: Request,
                   db: Session = Depends(get_db)) -> SourceOut:
     src = _get(db, ctx, source_id)
     changes = body.model_dump(exclude_unset=True)
+    operator = _operator(db, ctx)
+    if "render_mode" in changes and not operator:
+        raise Forbidden("The rendering mode is set by the AynPulse team")
     for k, v in changes.items():
         setattr(src, k, v.strip() if isinstance(v, str) else v)
     src.updated_at = datetime.now(UTC)
@@ -282,7 +317,7 @@ def update_source(source_id: uuid.UUID, body: SourcePatch, request: Request,
            target_type="source", target_id=src.id, meta={"fields": sorted(changes)},
            request=request)
     db.commit()
-    return _out(src)
+    return _out(src) if operator else _client_source(_out(src))
 
 
 @router.delete("/sources/{source_id}", status_code=204)

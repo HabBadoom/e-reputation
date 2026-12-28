@@ -26,7 +26,14 @@ from app.modules.audit.service import record
 from app.modules.auth import service as auth_service
 from app.modules.auth.router import _deliver
 from app.modules.auth.schemas import AcceptInvitationIn, TokenOut
-from app.modules.billing.entitlements import ensure_capacity, plan_info, usage
+from app.modules.billing.entitlements import (
+    CLIENT_LIMITS,
+    CLIENT_USAGE,
+    ensure_capacity,
+    for_client,
+    plan_info,
+    usage,
+)
 from app.modules.notifications.email import queue_email
 from app.modules.notifications.templates import invitation_email
 from app.modules.tenancy import permissions as member_permissions
@@ -422,5 +429,5 @@ def get_plan(ctx: AuthContext = Depends(require("tenant:read")),
              db: Session = Depends(get_db)) -> PlanOut:
     p = plan_info(db, ctx.tenant_id)
     return PlanOut(plan_key=p.key, plan_name=p.name, status=p.status,
-                   trial_ends_at=p.trial_ends_at, limits=p.limits,
-                   usage=usage(db, ctx.tenant_id))
+                   trial_ends_at=p.trial_ends_at, limits=for_client(p.limits, CLIENT_LIMITS),
+                   usage=for_client(usage(db, ctx.tenant_id), CLIENT_USAGE))

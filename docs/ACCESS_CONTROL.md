@@ -32,6 +32,8 @@ Source: `backend/app/modules/admin/roles.py`. Routes ask for a capability; anyth
 
 Permissions of one member (`membership_permissions`, migration 0051) are added to or withdrawn from the role; the delegable list is in `backend/app/modules/tenancy/permissions.py`. Nobody gives what they do not hold, changes themselves, an owner or an equal role. A role change clears them. Changes are audited (`member.permissions_changed`).
 
+`/billing` and `/organization/plan` send clients the commercial scope only (`CLIENT_LIMITS` in `billing/entitlements.py`); `/sources` hides how a site is read.
+
 Not reachable by clients, owner included: `/admin/*` (audit log and queues included), `/browser/*`, `/ai/agents`, AI tasks other than replies to mentions, `/nlp/validation`, `/nlp/expressions`, `/nlp/corpus/*`. Replies are returned without agents, models, plans or checks.
 
 Tests: `backend/tests/test_platform_roles.py` (every console route × every role), `test_rbac.py`, `frontend/src/lib/navigation.test.ts`.

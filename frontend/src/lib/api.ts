@@ -370,12 +370,21 @@ export interface InvoiceSummary {
   id: string; number: string | null; status: InvoiceStatus; currency: string; issue_date: string | null;
   due_date: string | null; total_minor: number; paid_at: string | null;
 }
+export interface ClientInvoice extends Omit<InvoiceSummary, "status"> {
+  status: "paid" | "pending" | "overdue" | "cancelled"; period_start: string | null; period_end: string | null;
+  payment_method: string | null; payment_reference: string;
+}
 export interface BillingOverview {
   plan: { key: string; name: string; status: SubscriptionStatus; active: boolean; trial_ends_at: string | null; limits: Limits };
-  usage: Record<string, number>; usage_month: Record<string, number>; provider: string;
+  subscription: {
+    started_at: string; period_start: string | null; period_end: string | null; renews_at: string | null;
+    billing_interval: "month" | "year" | null; currency: string; amount_minor: number | null;
+    amount_source: "contract" | "plan" | null; terms: string;
+  };
+  usage: Record<string, number>;
   account: BillingAccount; missing_fields: string[]; plans: PublicPlan[];
   pending_request: { plan_key: string; billing_interval: string; created_at: string } | null;
-  invoices: InvoiceSummary[];
+  invoices: ClientInvoice[];
 }
 export interface PlatformStats {
   tenants: number; users: number; pending_requests: number | null;
@@ -414,6 +423,7 @@ export interface AdminSubscription {
   plan_key: string; plan_name: string; status: SubscriptionStatus; trial_ends_at: string | null;
   current_period_start: string | null; current_period_end: string | null;
   billing_interval: "month" | "year" | null; currency: string | null; notes: string;
+  contract_amount_minor: number | null; terms: string;
 }
 export interface AdminTenantDetail {
   id: string; name: string; slug: string; created_at: string; subscription: AdminSubscription;

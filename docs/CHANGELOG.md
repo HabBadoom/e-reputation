@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Client / administration separation, sprint 5: subscription and invoices
+
+Migration 0052: **back up the database before deploying**.
+
+### Added
+- **Mon abonnement**: plan, status, customer since, current period, renewal date, contract amount, billing frequency, included services, amount to be paid, invoices (paid, pending, overdue, cancelled, with PDF), payment history, conditions. Information the team has not entered reads "Non renseigné".
+- Console, client sheet: contract amount excluding tax and conditions shown to the client; internal notes are labelled as such. An invoice prepared from the subscription uses the contract amount, otherwise the plan's price. Changing plan clears the contract amount.
+
+### Changed
+- Clients no longer receive AI calls, tokens, searches, browser visits, webhooks or per-network counters, from `/billing`, `/organization/plan` or limit messages: only brands, members, projects, mentions, reports, monitoring frequency and retention. The console still shows everything.
+- Sources: rendering mode, browser test, anti-bot checks, connector and technical errors are for the AynPulse team; clients get a plain reason.
+
 ## Unreleased — Client / administration separation, sprint 4: roles and security
 
 Migrations 0050 and 0051: **back up the database before deploying**.

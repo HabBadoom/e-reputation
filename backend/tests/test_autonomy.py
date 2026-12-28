@@ -23,7 +23,7 @@ from app.social.auto import (
     tiktok_candidate,
     youtube_candidate,
 )
-from tests.conftest import audit_rows, drain
+from tests.conftest import audit_rows, drain, month_usage
 from tests.test_social import OLD, S, apify, make_user, no_automation, youtube  # noqa: F401
 
 FB_GROUP_RESULTS = [
@@ -387,7 +387,7 @@ def test_instagram_account_posts_and_comments(make_user, apify):  # noqa: F811
     assert ig["réseau lent à Oran"]["parent_mention_id"] == post["id"]
     assert ig["pareil"]["parent_mention_id"] == ig["réseau lent à Oran"]["id"]
     assert ig["pareil"]["author_url"] == "https://www.instagram.com/sara/"
-    usage = api.get("/api/v1/billing").json()["usage_month"]
+    usage = month_usage(api)
     assert usage["instagram_posts"] == 3 and usage["instagram_comments"] == 1
 
 
@@ -516,7 +516,7 @@ def test_variants_from_ai_are_validated(make_user, monkeypatch):
     assert [(v["alias"], v["origin"]) for v in out["variants"]] == [("جيزي", "ai"),
                                                                     ("djezi", "ai")]
     assert "<data>" in calls[0]["messages"][1]["content"]
-    usage = api.get("/api/v1/billing").json()["usage_month"]
+    usage = month_usage(api)
     assert usage["ai_calls"] == 1 and usage["ai_tokens"] == 50
 
 

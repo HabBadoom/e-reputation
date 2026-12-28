@@ -6,7 +6,8 @@ import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field, fieldErrors, Spinner } from "@/components/ui";
 import { api, type BillingAccount, type BillingOverview, type PublicPlan, type SubscriptionStatus } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
-import { fmtDay, fmtMoney, invoiceTone, USAGE_ROWS } from "@/lib/billing";
+import { amountDue, clientInvoiceTone, fmtDay, fmtMoney, USAGE_ROWS } from "@/lib/billing";
+import { frequencyLabel } from "@/lib/format";
 import { useCan } from "@/lib/session";
 
 const ACCOUNT_FIELDS: (keyof BillingAccount)[] = [
@@ -37,25 +38,54 @@ function UsageBar({ label, used, limit }: { label: string; used: number; limit: 
   );
 }
 
-function PlanUsageCard({ b }: { b: BillingOverview }) {
+function ContractCard({ b }: { b: BillingOverview }) {
   const { t, locale } = useI18n();
+  const s = b.subscription;
+  const trial = b.plan.status === "trialing";
+  const period = s.period_start || s.period_end
+    ? `${fmtDay(s.period_start, locale)} – ${fmtDay(s.period_end, locale)}` : t("sub.notSet");
+  const facts: [string, string, string?][] = [
+    [t("sub.start"), fmtDay(s.started_at, locale)],
+    ...(trial ? [[t("sub.trialEnd"), fmtDay(b.plan.trial_ends_at, locale)] as [string, string]] : [
+      [t("sub.period"), period] as [string, string],
+      [t("sub.renewal"), s.renews_at ? fmtDay(s.renews_at, locale) : t("sub.notSet")] as [string, string]]),
+    [t("sub.amount"), s.amount_minor === null ? t("sub.notSet") : `${fmtMoney(s.amount_minor, s.currency, locale)} ${t("bill.exVat")}`,
+      s.amount_source === "plan" ? t("sub.planPrice") : undefined],
+    [t("sub.frequency"), s.billing_interval ? t(s.billing_interval === "year" ? "bill.yearly" : "bill.monthly") : t("sub.notSet")],
+  ];
+  const freq = b.plan.limits.min_frequency_minutes;
+  const keep = b.plan.limits.max_retention_days;
   return (
-    <Card title={t("bill.current")}>
-      <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-base font-semibold">{b.plan.name}</span>
+    <Card title={t("sub.title")}>
+      <p className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="font-display text-xl font-semibold">{b.plan.name}</span>
         <Badge tone={statusTone(b.plan.status)}>{t(`bill.st.${b.plan.status}` as MessageKey)}</Badge>
-        {b.plan.trial_ends_at && b.plan.status === "trialing" && (
-          <span className="text-ink-mute">{t("plan.trialEnds", { date: fmtDay(b.plan.trial_ends_at, locale) })}</span>
-        )}
       </p>
+      <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        {facts.map(([k, v, note]) => (
+          <div key={k}><dt className="text-xs text-ink-mute">{k}</dt><dd className="mt-0.5 font-medium">{v}</dd>
+            {note && <dd className="text-xs text-ink-mute">{note}</dd>}</div>
+        ))}
+      </dl>
+      <h3 className="mb-3 mt-6 text-sm font-semibold">{t("sub.included")}</h3>
       <ul className="grid gap-x-8 gap-y-3 md:grid-cols-2">
         {USAGE_ROWS.map((k) => (
           <UsageBar key={k} label={t(`plan.${k}` as MessageKey)} used={b.usage[k] ?? 0} limit={b.plan.limits[k]} />
         ))}
+        {freq && <li className="flex justify-between gap-3 text-sm"><span>{t("plan.min_frequency_minutes")}</span><span className="text-ink-soft">{frequencyLabel(freq, t)}</span></li>}
+        {keep && <li className="flex justify-between gap-3 text-sm"><span>{t("plan.max_retention_days")}</span><span className="tabular-nums text-ink-soft">{keep}</span></li>}
       </ul>
-      <p className="mt-4 text-xs text-ink-mute">
-        {t("bill.monthNote", { calls: (b.usage_month.ai_calls ?? 0).toLocaleString(), tokens: (b.usage_month.ai_tokens ?? 0).toLocaleString(), queries: (b.usage_month.search_queries ?? 0).toLocaleString() })}
-      </p>
+      <p className="mt-4 text-xs text-ink-mute">{t("sub.monthly")}</p>
+    </Card>
+  );
+}
+
+function TermsCard({ b }: { b: BillingOverview }) {
+  const { t } = useI18n();
+  return (
+    <Card title={t("sub.terms")}>
+      {b.subscription.terms && <p className="mb-3 whitespace-pre-line text-sm" dir="auto">{b.subscription.terms}</p>}
+      <p className="text-sm text-ink-soft">{t("sub.termsHelp")}</p>
     </Card>
   );
 }
@@ -66,7 +96,7 @@ function PlanCard({ p, current, pending, canManage, onRequest }: {
 }) {
   const { t, locale } = useI18n();
   const [interval, setInterval] = useState<"month" | "year">("month");
-  const highlights = ["max_brands", "max_mentions_per_month", "max_ai_calls_per_month", "max_members"] as const;
+  const highlights = ["max_brands", "max_mentions_per_month", "max_reports_per_month", "max_members"] as const;
   return (
     <div className={`flex flex-col rounded border p-4 ${current ? "border-brand bg-brand-tint/40" : "border-line"}`}>
       <div className="flex items-center justify-between gap-2">
@@ -185,10 +215,26 @@ function AccountCard({ b, canManage }: { b: BillingOverview; canManage: boolean 
 
 function InvoicesCard({ b }: { b: BillingOverview }) {
   const { t, locale } = useI18n();
+  const due = amountDue(b.invoices);
   return (
     <Card title={t("bill.invoices")}>
+      {due.length > 0 && (
+        <p role="status" className="mb-4 text-sm">{t("sub.due")} <span className="font-semibold tabular-nums">{due.map((d) => fmtMoney(d.minor, d.currency, locale)).join(" + ")}</span></p>
+      )}
       {b.invoices.length === 0 ? <p className="text-sm text-ink-mute">{t("bill.noInvoices")}</p> : (
-        <div className="-mx-5 overflow-x-auto">
+        <>
+        {/* Phone: one block per invoice, so that amount, status and PDF stay on screen. */}
+        <ul className="-my-2 divide-y divide-line text-sm sm:hidden">
+          {b.invoices.map((i) => (
+            <li key={i.id} className="space-y-1 py-3">
+              <p className="flex items-center justify-between gap-3"><span className="font-mono text-xs"><bdi dir="ltr">{i.number}</bdi></span><Badge tone={clientInvoiceTone(i.status)}>{t(`sub.inv.${i.status}`)}</Badge></p>
+              <p className="flex items-center justify-between gap-3"><span className="font-medium tabular-nums">{fmtMoney(i.total_minor, i.currency, locale)}</span>
+                <a className="px-2 py-1 text-brand hover:underline" href={`/api/v1/billing/invoices/${i.id}/pdf`} aria-label={`PDF ${i.number}`}>PDF</a></p>
+              <p className="text-xs text-ink-mute">{fmtDay(i.issue_date, locale)} · {t("bill.col.due")} : {fmtDay(i.due_date, locale)}</p>
+            </li>
+          ))}
+        </ul>
+        <div className="-mx-5 hidden overflow-x-auto sm:block">
           <table className="w-full text-sm">
             <thead className="text-start text-xs text-ink-mute">
               <tr className="border-b border-line">
@@ -199,20 +245,39 @@ function InvoicesCard({ b }: { b: BillingOverview }) {
             <tbody>
               {b.invoices.map((i) => (
                 <tr key={i.id} className="border-b border-line last:border-0">
-                  <td className="px-5 py-2 font-mono text-xs" dir="ltr">{i.number}</td>
-                  <td className="px-5 py-2">{fmtDay(i.issue_date, locale)}</td>
-                  <td className="px-5 py-2">{fmtDay(i.due_date, locale)}</td>
-                  <td className="px-5 py-2 tabular-nums">{fmtMoney(i.total_minor, i.currency, locale)}</td>
-                  <td className="px-5 py-2"><Badge tone={invoiceTone(i.status)}>{t(`bill.inv.${i.status}` as MessageKey)}</Badge></td>
+                  <td className="whitespace-nowrap px-5 py-2 font-mono text-xs" dir="ltr">{i.number}</td>
+                  <td className="whitespace-nowrap px-5 py-2">{fmtDay(i.issue_date, locale)}</td>
+                  <td className="whitespace-nowrap px-5 py-2">{fmtDay(i.due_date, locale)}</td>
+                  <td className="whitespace-nowrap px-5 py-2 tabular-nums">{fmtMoney(i.total_minor, i.currency, locale)}</td>
+                  <td className="whitespace-nowrap px-5 py-2"><Badge tone={clientInvoiceTone(i.status)}>{t(`sub.inv.${i.status}`)}</Badge></td>
                   <td className="px-5 py-2 text-end">
-                    <a className="text-brand hover:underline" href={`/api/v1/billing/invoices/${i.id}/pdf`}>PDF</a>
+                    <a className="text-brand hover:underline" href={`/api/v1/billing/invoices/${i.id}/pdf`} aria-label={`PDF ${i.number}`}>PDF</a>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        </>
       )}
+    </Card>
+  );
+}
+
+function PaymentsCard({ b }: { b: BillingOverview }) {
+  const { t, locale } = useI18n();
+  const paid = b.invoices.filter((i) => i.paid_at).sort((x, y) => y.paid_at!.localeCompare(x.paid_at!));
+  if (paid.length === 0) return null;                    // no payment recorded: nothing to show
+  return (
+    <Card title={t("sub.payments")}>
+      <ul className="-my-2 divide-y divide-line text-sm">
+        {paid.map((i) => (
+          <li key={i.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+            <span className="flex flex-wrap gap-x-3"><bdi>{fmtDay(i.paid_at, locale)}</bdi><bdi>{t(`adm.pm.${i.payment_method ?? "other"}` as MessageKey)}</bdi>{i.payment_reference && <bdi className="text-ink-mute">{i.payment_reference}</bdi>}</span>
+            <span className="tabular-nums"><span className="font-mono text-xs text-ink-mute" dir="ltr">{i.number}</span> <span className="ms-2 font-medium">{fmtMoney(i.total_minor, i.currency, locale)}</span></span>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -235,9 +300,11 @@ export default function BillingPage() {
           {t("bill.inactive")}
         </div>
       )}
-      <PlanUsageCard b={b} />
-      <div id="plans" className="scroll-mt-6"><PlansCard b={b} canManage={canManage} /></div>
+      <ContractCard b={b} />
       <InvoicesCard b={b} />
+      <PaymentsCard b={b} />
+      <TermsCard b={b} />
+      <div id="plans" className="scroll-mt-6"><PlansCard b={b} canManage={canManage} /></div>
       <AccountCard b={b} canManage={canManage} />
     </div>
   );

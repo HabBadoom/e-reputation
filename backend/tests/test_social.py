@@ -19,7 +19,7 @@ from app.connectors import apify as apify_mod
 from app.connectors import youtube as youtube_mod
 from app.connectors.apify import build_input, parse
 from app.core.config import get_settings
-from tests.conftest import drain, join
+from tests.conftest import drain, join, month_usage
 
 OLD = (datetime.now(UTC) - timedelta(days=2)).isoformat().replace("+00:00", "Z")
 GROUP = "https://www.facebook.com/groups/algerie.telecom.users/"
@@ -273,7 +273,7 @@ def test_facebook_group_sync_posts_comments_and_threads(make_user, apify, owner_
     assert c9["parent_mention_id"] == post["id"]
     assert c10["content_type"] == "reply" and c10["parent_mention_id"] == c9["id"]
 
-    billing = api.get("/api/v1/billing").json()["usage_month"]
+    billing = month_usage(api)
     assert billing["facebook_posts"] == 4 and billing["facebook_comments"] == 2
     with owner_engine.begin() as c:
         jobs = c.execute(text("SELECT count(*) FROM jobs WHERE kind = 'nlp.analyze'")).scalar_one()
@@ -548,7 +548,7 @@ def test_youtube_search_videos_comments_and_units(make_user, youtube):
     r = next(m for m in ms if m["original_text"] == "pareil")
     assert c["parent_mention_id"] == video["id"] and r["parent_mention_id"] == c["id"]
     assert c["author_url"] == "http://www.youtube.com/@yacine"
-    usage = api.get("/api/v1/billing").json()["usage_month"]
+    usage = month_usage(api)
     assert usage["youtube_units"] == 102 and usage["youtube_results"] == 4   # 2 videos + 2
 
 

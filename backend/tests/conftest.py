@@ -234,6 +234,18 @@ def audit_rows(owner_engine, tenant_id) -> list[dict]:
             "ORDER BY a.created_at DESC"), {"t": tenant_id})]
 
 
+def month_usage(api: Api) -> dict[str, int]:
+    """Metered usage of the month (clients have no route to the internal counters)."""
+    import uuid
+
+    from app.billing.usage import month_summary
+    from app.db.session import session_scope, set_context
+    me = api.get("/api/v1/auth/me").json()
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=uuid.UUID(me["user_id"]))
+        return month_summary(db)
+
+
 @pytest.fixture
 def staff(owner_engine, monkeypatch):
     """`staff(api, "support")` gives the user an internal role (an operator action)."""

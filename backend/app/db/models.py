@@ -268,6 +268,9 @@ class Subscription(Base):
     currency: Mapped[str | None] = mapped_column(String(3))
     canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notes: Mapped[str] = mapped_column(Text, default="")
+    # 0052: agreed with this client, excluding tax, per billing period (NULL: the plan's price).
+    contract_amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    terms: Mapped[str] = mapped_column(Text, default="")      # shown to the client; notes is not
     # 0034: the operator's per-client limits ({key: n or None}); absent keys follow the plan.
     limit_overrides: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = _created()

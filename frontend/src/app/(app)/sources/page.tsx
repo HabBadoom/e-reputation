@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import { api, type Coverage, type Page, type Source, type SourceCheck } from "@/lib/api";
-import type { MessageKey } from "@/lib/i18n";
+import { hasMessage, type MessageKey } from "@/lib/i18n";
 import { useCan, useStaffCan } from "@/lib/session";
 
 const COVERAGE_TONE: Record<Coverage, "brand" | "neutral" | "warn" | "neg"> = {
@@ -49,8 +49,7 @@ function SourceRow({ s, canWrite, onChecked }: { s: Source; canWrite: boolean; o
   const check = useMutation({ mutationFn: () => api.post<SourceCheck>(`/sources/${s.id}/check`), onSuccess: (r) => { onChecked(r); refresh(); } });
   const toggle = useMutation({ mutationFn: () => api.patch(`/sources/${s.id}`, { enabled: !s.enabled }), onSuccess: refresh });
   const del = useMutation({ mutationFn: () => api.del(`/sources/${s.id}`), onSuccess: refresh });
-  const canBrowse = useCan("browser:run");
-  const isAdmin = useStaffCan("connectors:manage");
+  const isAdmin = useStaffCan("collectors:manage");      // how we reach the site: AynPulse team only
   const mode = useMutation({ mutationFn: (render_mode: Source["render_mode"]) => api.patch(`/sources/${s.id}`, { render_mode }), onSuccess: refresh });
   const render = useMutation({ mutationFn: () => api.post<{ mission_id: string; status: string; error: string | null }>(`/sources/${s.id}/browser-check`) });
   return (
@@ -84,14 +83,14 @@ function SourceRow({ s, canWrite, onChecked }: { s: Source; canWrite: boolean; o
       </div>
       {canWrite && (
         <div className="flex flex-wrap gap-2">
-          {s.kind === "website" && (
+          {s.kind === "website" && isAdmin && (
             <select className="field w-40" value={s.render_mode} aria-label={t("sources.renderMode")}
                     title={t("sources.renderModeHelp")} onChange={(e) => mode.mutate(e.target.value as Source["render_mode"])}>
               {(["auto", "static", "browser"] as const).map((m) => <option key={m} value={m}>{t(`sources.render.${m}`)}</option>)}
             </select>
           )}
           <Button variant="ghost" onClick={() => check.mutate()} disabled={check.isPending}>{t("sources.check")}</Button>
-          {s.kind === "website" && canBrowse && (
+          {s.kind === "website" && isAdmin && (
             <Button variant="ghost" onClick={() => render.mutate()} disabled={render.isPending}>{t("sources.renderCheck")}</Button>
           )}
           <Button variant="ghost" onClick={() => toggle.mutate()} disabled={toggle.isPending}>
@@ -124,7 +123,7 @@ export default function SourcesPage() {
       {canWrite && <AddSource onChecked={setResult} />}
       {result && (
         <div role="status" className={`rounded border p-3 text-sm ${result.ok ? "border-brand/30 bg-brand-tint text-brand-strong" : "border-signal-warn/30 bg-signal-warn/5 text-signal-warn"}`}>
-          <p>{result.source.domain}: {result.ok ? t("sources.checkOk") : t("sources.checkFailed", { reason: result.detail })}</p>
+          <p>{result.source.domain}: {result.ok ? t("sources.checkOk") : t("sources.checkFailed", { reason: hasMessage(`sources.reason.${result.detail}`) ? t(`sources.reason.${result.detail}` as MessageKey) : result.detail })}</p>
           {result.discovered_feeds.length > 0 && (
             <div className="mt-2">
               <p>{t("sources.discovered")}</p>
