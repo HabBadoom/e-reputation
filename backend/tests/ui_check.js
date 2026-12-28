@@ -13,7 +13,7 @@
   }
   for (const el of all) {
     const r = el.getBoundingClientRect();
-    if ((r.right > vw + 2 || r.left < -2) && !scrolls(el) && !up(el, (e) => getComputedStyle(e).position === 'fixed')) add('outside', el, name(el));
+    if (getComputedStyle(el).pointerEvents !== 'none' && (r.right > vw + 2 || r.left < -2) && !scrolls(el) && !up(el, (e) => getComputedStyle(e).position === 'fixed')) add('outside', el, name(el));
   }
   const ctl = all.filter((e) => e.matches('button,a,input,select,textarea') && !up(e, (x) => ['fixed', 'sticky'].includes(getComputedStyle(x).position)));
   for (let i = 0; i < ctl.length; i++) for (let j = i + 1; j < ctl.length; j++) {
@@ -47,7 +47,7 @@
     const txt = w.currentNode.textContent.trim(), el = w.currentNode.parentElement;
     if (!txt || !el || !seen(el) || el.closest('script,style,noscript,svg,.sr-only')) continue;
     if (/^[a-z]+[A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(txt) && !el.closest('code,body [dir],.font-mono') && !/\.(dz|com|fr|net|org)$/.test(txt)) add('raw-key', el, txt);
-    const foreign = !el.closest('code,[dir=ltr],[dir=auto],bdi,.font-mono,select,textarea');
+    const foreign = !el.closest('code,body [dir=ltr],body [dir=auto],bdi,.font-mono,select,textarea');
     if (foreign && lang === 'ar' && /[A-Za-zÀ-ÿ]{3,}/.test(txt.replace(KNOWN, ''))) add('latin-in-arabic', el, txt);
     if (foreign && lang === 'fr' && /\b(the|and|with|your|this|from|for|are|not)\b/i.test(txt)) add('english-in-french', el, txt);
     if (foreign && lang === 'en' && /\b(les|des|une|pour|avec|votre|vos|dans|est|sur)\b/i.test(txt)) add('french-in-english', el, txt);

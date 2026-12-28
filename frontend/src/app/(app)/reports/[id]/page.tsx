@@ -20,6 +20,7 @@ export default function OnePageReport({ params }: { params: Promise<{ id: string
   const file = report.data?.status === "ready";       // ready but without a page: another kind of report
   const data = useQuery({
     queryKey: ["one-page", id], queryFn: () => api.get<OnePageData>(`/reports/${id}/one-page`),
+    enabled: report.data?.kind === "analytics",      // the other kinds are files only
     retry: false,
     refetchInterval: (q) => (q.state.error && !file ? 5000 : false),     // not ready yet: try again
   });
@@ -37,7 +38,7 @@ export default function OnePageReport({ params }: { params: Promise<{ id: string
         )}
       </div>
       {data.isLoading && <Spinner />}
-      {data.error && !data.data && <p className="text-sm text-ink-mute">{t(file ? "op.openFile" : "op.notReady")}</p>}
+      {(data.error || (report.data && report.data.kind !== "analytics")) && !data.data && <p className="text-sm text-ink-mute">{t(file ? "op.openFile" : "op.notReady")}</p>}
       <ErrorBanner error={report.error} />
       {data.data && <OnePage data={data.data} onDrill={(d, title) => setDrill({ d, title })} />}
       {drill && filters && (

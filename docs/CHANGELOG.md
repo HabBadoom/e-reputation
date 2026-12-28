@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — Client / administration separation, sprint 6: finishing
+
+No migration.
+
+### Changed
+- Times on 24 hours, numbers in the interface language ("56,6", "17 500"), singular and plural ("1 anomalie détectée") in French and English.
+- Charts follow the width of the screen on phones; chart axis names and hour labels no longer overlap.
+- Mentions filters: the date no longer sits under the zone, lists are wide enough to read; the zone button has the height of the other fields.
+- Light theme: darker greens, reds, oranges and greys, readable on every background (contrast 4.5:1).
+- Fields that only had a placeholder have a name for screen readers; spelling types and monitoring languages are translated.
+- A report that is a file only says so instead of "being prepared"; closed sector groups have no empty strip.
+
+### Tests
+- CI job **interface** (`backend/tests/test_ui.py`): the real application in Chromium, sign-in per role, then every page in three languages, two themes and three widths. It fails on: page wider than the screen, controls on top of each other, unreadable contrast, unnamed controls, untranslated client text, browser crash, server error. Screenshots are kept 14 days as an artifact.
+
 ## Unreleased — Client / administration separation, sprint 5: subscription and invoices
 
 Migration 0052: **back up the database before deploying**.

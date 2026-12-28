@@ -261,7 +261,9 @@ def test_interface(make_user, owner_engine, monkeypatch, seller, browser):  # no
     for (kind, el, note), where in sorted(grouped.items()):
         print(f"UI| {kind} | {note} | {el} | {len(where)}x {', '.join(where[:3])}")
     hard = [f for f in found if f["kind"] in ("crash", "page-too-wide", "outside", "overlap",
-                                              "raw-key")
+                                              "raw-key", "contrast", "no-name")
+            or f["kind"] in ("english-in-french", "french-in-english")
+            and not f["page"].startswith("/admin")
             or f["kind"] == "request" and f["note"].startswith("5")]
     if os.environ.get("UI_STRICT") == "1":
         assert not hard, f"{len(hard)} blocking findings, see the UI| lines"

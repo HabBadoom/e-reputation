@@ -185,6 +185,7 @@ jobs:
       REPINTEL_MIGRATION_DATABASE_URL: postgresql+psycopg://repintel_owner:repintel_owner@localhost:5432/repintel
       UI_BASE_URL: http://localhost:3000
       UI_OUT: /tmp/ui
+      UI_STRICT: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4

@@ -111,7 +111,7 @@ export function DailyChart({ series }: { series: DayPoint[] }) {
 
 /** Reputation index with an honest empty state below the minimum sample. */
 export function ReputationValue({ r, previous }: { r: Reputation; previous?: Reputation }) {
-  const { t } = useI18n();
+  const { t, fmtNum } = useI18n();
   if (r.value === null) {
     return (
       <div>
@@ -123,7 +123,7 @@ export function ReputationValue({ r, previous }: { r: Reputation; previous?: Rep
   const tone = r.value >= 60 ? "text-signal-pos" : r.value < 40 ? "text-signal-neg" : "text-ink";
   return (
     <div>
-      <p className={`mt-2 ${tone === "text-ink" ? "kpi-num" : `kpi-num-plain ${tone}`}`}>{r.value}<span className="font-sans text-base font-medium text-ink-mute"> /100</span></p>
+      <p className={`mt-2 ${tone === "text-ink" ? "kpi-num" : `kpi-num-plain ${tone}`}`}>{fmtNum(r.value)}<span className="font-sans text-base font-medium text-ink-mute"> /100</span></p>
       <p className="mt-1 text-xs text-ink-soft">
         {t("intel.sample", { n: r.sample })}
         {previous && previous.value !== null && <> · {t("intel.previous", { v: previous.value })}</>}
