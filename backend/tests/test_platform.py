@@ -185,7 +185,7 @@ def test_plan_limits_are_enforced(make_user, owner_engine):
     usage = api.get("/api/v1/organization/plan").json()["usage"]
     # The commercial scope only: no AI, browser or provider counter.
     assert usage == {"max_brands": 2, "max_monitoring_projects": 1, "max_members": 3,
-                     "max_reports_per_month": 0}
+                     "max_reports_per_month": 0, "max_tracked_names": 1}
 
 
 def test_new_organizations_get_a_subscription(client, owner_engine):
