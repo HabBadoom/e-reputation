@@ -249,7 +249,9 @@ jobs:
         run: |
           uv sync --no-dev
           uv pip freeze | grep -v "^-e\|file://" > /tmp/req.txt
-          uvx pip-audit -r /tmp/req.txt --no-deps --disable-pip
+          # CVE-2026-137940 (Pillow, ImageMath division): ImageMath is not used here. Remove once
+          # `uv sync` installs Pillow 13.1.0 or later.
+          uvx pip-audit -r /tmp/req.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
       - name: Client space and console
         if: always()
         working-directory: frontend

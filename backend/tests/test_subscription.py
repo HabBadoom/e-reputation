@@ -28,7 +28,7 @@ def test_client_never_receives_internal_counters(make_user, platform_admin, cust
         assert "marge faible" not in raw
     b = customer.get("/api/v1/billing").json()
     assert set(b["usage"]) == {"max_brands", "max_members", "max_monitoring_projects",
-                               "max_reports_per_month"}
+                               "max_reports_per_month", "max_tracked_names"}
     assert "max_mentions_per_month" not in b["plan"]["limits"]
     assert "min_frequency_minutes" not in b["plan"]["limits"]
     customer.post("/api/v1/brands", json={"name": "Une"})

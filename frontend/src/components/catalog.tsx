@@ -68,7 +68,7 @@ export function SectorPicker({ groups, hide, value, onChange, labelledBy }: {
   return (
     <div className="relative">
       <input className="field" role="combobox" aria-expanded={open} aria-controls={listId}
-             aria-labelledby={labelledBy} aria-autocomplete="list" dir="auto" autoComplete="off"
+             aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : t("catalog.sectorSearch")} aria-autocomplete="list" dir="auto" autoComplete="off"
              placeholder={t("catalog.sectorSearch")}
              value={open || !chosen ? query : sectorLabel(chosen, locale)}
              onFocus={() => { setOpen(true); setActive(0); }}

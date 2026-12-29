@@ -89,8 +89,11 @@ def test_tracked_names_and_competitors_per_sector_limits(make_user, custom_plan)
     assert r.status_code == 402
     # Another group (no sector) still has room.
     assert api.post(f"/api/v1/brands/{b}/competitors", json={"name": "Lesieur"}).status_code == 201
-    # The counter is enforced, but it is not part of what clients are sent.
-    assert "max_tracked_names" not in api.get("/api/v1/billing").json()["usage"]
+    # The client sees the counter next to the products, and in the brand assistant.
+    seen = api.get("/api/v1/billing").json()
+    assert seen["usage"]["max_tracked_names"] == 2
+    assert seen["plan"]["limits"]["max_tracked_names"] == 2
+    assert seen["plan"]["limits"]["max_competitors_per_sector"] == 1
 
 
 def test_operator_manages_the_reference_list(make_user, platform_admin):

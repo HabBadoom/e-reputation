@@ -36,4 +36,4 @@ Permissions of one member (`membership_permissions`, migration 0051) are added t
 
 Not reachable by clients, owner included: `/admin/*` (audit log and queues included), `/browser/*`, `/ai/agents`, AI tasks other than replies to mentions, `/nlp/validation`, `/nlp/expressions`, `/nlp/corpus/*`. Replies are returned without agents, models, plans or checks.
 
-Tests: `backend/tests/test_platform_roles.py` (every console route × every role), `test_rbac.py`, `frontend/src/lib/navigation.test.ts`.
+Tests: `backend/tests/test_separation.py` (every route: without an account, by client role, with the ids of another client), `test_platform_roles.py` (every console route × every role), `test_rbac.py`, `frontend/src/lib/navigation.test.ts`.

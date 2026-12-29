@@ -103,7 +103,9 @@ Roles `owner (100) > admin (80) > analyst (50) > viewer (10)`; permissions are r
 ## Other controls
 
 - Structured error envelope; unhandled exceptions are logged with traceback and returned as a generic 500 with `request_id`.
-- Security headers on API and frontend (`nosniff`, `DENY` framing, referrer policy, HSTS in production).
+- Security headers on API and frontend (`nosniff`, `DENY` framing, referrer policy, HSTS in production). Web pages also send a partial Content-Security-Policy (no framing, plug-ins, foreign `<base>` or form target); scripts are not restricted.
+- Chart tooltips are HTML: every formatter goes through `safeTooltips` (`frontend/src/lib/analytics/tooltip.ts`), because names come from the internet.
+- CI job `audit`: known vulnerabilities of the installed npm and Python packages, reported without blocking.
 - OpenAPI docs disabled in production.
 - Secrets only via environment; startup fails if `REPINTEL_JWT_SECRET` is shorter than 32 chars.
 - Containers run as non-root.

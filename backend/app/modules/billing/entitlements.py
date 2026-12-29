@@ -50,8 +50,9 @@ MONTHLY = {"max_mentions_per_month": "mentions_collected", "max_ai_calls_per_mon
 # What a client sees of its plan: the commercial scope. The other keys measure our own costs
 # (AI, browser, provider results) and are shown in the administration console only.
 CLIENT_USAGE = ("max_brands", "max_members", "max_monitoring_projects",
-                "max_reports_per_month")
-CLIENT_LIMITS = (*CLIENT_USAGE, "max_retention_days")
+                "max_reports_per_month", "max_tracked_names")
+# The last two are shown where the names are typed (brand sheet, brand assistant).
+CLIENT_LIMITS = (*CLIENT_USAGE, "max_retention_days", "max_competitors_per_sector")
 _LABELS = {"max_brands": "brands", "max_members": "members",
            "max_monitoring_projects": "monitoring projects", "max_webhooks": "webhooks",
            "max_reports_per_month": "reports per month",

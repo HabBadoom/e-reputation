@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Client / administration separation, sprint 7: final tests and hardening
+
+No migration.
+
+### Security
+- Chart tooltips wrote names read on the internet (authors, hashtags, topics) as HTML: a crafted name could have run a script in the browser of a person hovering the chart. Every tooltip is now escaped.
+- Partial Content-Security-Policy on the client space, the console and the Scanner; patched `postcss` inside Next.js.
+
+### Fixed
+- "Noms suivis" on the brand sheet and in the brand assistant always read 0 since sprint 5.
+- Alerts on phones: the buttons no longer squeeze the text; alert counter readable in dark theme.
+- Word cloud and Scanner colours readable in both themes; sector field named for screen readers; printable analytics no longer redraws because of the server's clock.
+
+### Tests
+- `test_separation.py`: every API route without an account, by client role, and by the owner of another organisation using real ids; lists and analytics searched for the other client's data.
+- Interface check extended to "Influence & thèmes", the printable reports, the brand assistant, alerts, e-mail links and the Scanner. CI job `audit`.
+
 ## Unreleased — Client space: change or stop the subscription
 
 Migration 0053: **back up the database before deploying**.
