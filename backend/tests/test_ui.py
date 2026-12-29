@@ -71,7 +71,9 @@ def _world(make_user, owner_engine, monkeypatch) -> dict:
         "name": "Veille nationale", "brand_id": b, "languages": ["fr", "ar"],
         "status": "paused"})
     owner.post("/api/v1/sources", json={"kind": "website", "url": "http://10.0.0.1/actualites"})
-    owner.get("/api/v1/alert-rules")
+    r = owner.post("/api/v1/alert-rules", json={"name": "Mentions négatives",
+                                                "kind": "negative_mention"})
+    assert r.status_code == 201, r.text
     now = datetime.now(UTC)
     ids = []
     for day in range(14):
