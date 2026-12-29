@@ -28,7 +28,7 @@ function AlertBell() {
         <path d="M10 20a2 2 0 0 0 4 0" strokeLinecap="round" />
       </svg>
       {n > 0 && (
-        <span className={`absolute -end-1 -top-1 min-w-[18px] rounded-full px-1 text-center text-[11px] font-semibold leading-[18px] text-white ${urgent ? "bg-signal-neg" : "bg-signal-warn"}`}>
+        <span className={`absolute -end-1 -top-1 min-w-[18px] rounded-full px-1 text-center text-[11px] font-semibold leading-[18px] text-paper-raised ${urgent ? "bg-signal-neg" : "bg-signal-warn"}`}>
           {n > 99 ? "99+" : n}
         </span>
       )}

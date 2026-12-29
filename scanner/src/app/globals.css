@@ -12,7 +12,7 @@
   --c-brand: 3 120 68; --c-brand-strong: 3 92 53; --c-brand-tint: 229 250 238;
   --c-on-brand: 255 255 255;
   --c-nav: 11 18 32; --c-nav-line: 30 41 59; --c-nav-text: 168 179 196; --c-nav-hover: 22 32 50;
-  --c-pos: 14 112 64; --c-neg: 185 34 34; --c-warn: 140 80 4; --c-info: 37 99 235;
+  --c-pos: 14 112 64; --c-neg: 185 34 34; --c-warn: 140 80 4; --c-info: 29 78 216;
 }
 html.dark {
   color-scheme: dark;

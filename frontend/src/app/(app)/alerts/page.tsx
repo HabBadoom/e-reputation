@@ -69,7 +69,8 @@ function Feed() {
             return (
               <li key={a.id} className={`card p-4 ${a.status === "open" ? "" : "opacity-75"}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1 space-y-1">
+                  {/* Phone: the buttons go below the text instead of squeezing it. */}
+                  <div className="min-w-0 flex-1 basis-64 space-y-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                       <SeverityBadge s={a.severity} /> {title}
                     </p>

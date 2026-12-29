@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
-from app.db.models import AiAction, AiTask, ApprovalRequest, Mention
+from app.db.models import AiAction, AiTask, ApprovalRequest, CatalogDraft, Mention
 from app.db.session import session_scope, set_context
 from app.reports import analytics_pdf
 from tests.conftest import PASSWORD, drain, join
@@ -36,6 +36,7 @@ pytestmark = pytest.mark.skipif(not BASE, reason="UI_BASE_URL not set")
 SIZES = {"desktop": (1280, 860), "laptop": (1040, 760), "phone": (390, 844)}
 TABS = ("executive", "sentiment", "competition", "crisis", "audience", "press", "insights")
 CLIENT = ["/start", "/dashboard", "/brands", "/brands/{brand}", "/brands/assistant",
+          "/brands/assistant/{draft}",
           "/monitoring", "/coverage", "/mentions", "/mentions?view=replies", "/alerts",
           *[f"/analytics?tab={t}&period=7d" for t in TABS],
           "/reports", "/reports/{report}", "/sources", "/team", "/settings", "/subscription",
@@ -49,6 +50,15 @@ PUBLIC = ["/login", "/register", "/forgot-password", "/reset-password?token=x",
           "/verify-email?token=x", "/invite?token=x", "/bot"]
 SCANNER_PAGES = ["/collect", "/collect/{collection}", "/history"]
 SCANNER_PUBLIC = ["/login", "/register"]
+
+DRAFT = {
+    "parent": {"name": "Djezzy", "aliases": [
+        {"alias": "جازي", "script": "arabic", "kind": "transliteration"},
+        {"alias": "djezy", "script": "latin", "kind": "misspelling"}]},
+    "products": [{"name": "Djezzy Max", "confidence": "high", "aliases": [
+        {"alias": "djezzi max", "script": "latin", "kind": "misspelling"}]}],
+    "competitors": [{"name": "Ooredoo", "confidence": "low", "verify": True}],
+    "context": [{"word": "forfait"}], "exclude": [{"word": "jazz"}]}
 
 CHECK = (Path(__file__).parent / "ui_check.js").read_text()
 
@@ -108,6 +118,10 @@ def _world(make_user, owner_engine, monkeypatch) -> dict:
         db.flush()
         db.add(ApprovalRequest(id=uuid.uuid4(), tenant_id=tenant, action_id=action.id,
                                expires_at=now + timedelta(days=2)))
+        draft = CatalogDraft(id=uuid.uuid4(), tenant_id=tenant, name="Djezzy", status="ready",
+                             proposal=DRAFT)
+        db.add(draft)
+        draft_id = str(draft.id)
         db.commit()
     _evaluate(owner)
     r = owner.post("/api/v1/reports", json={"kind": "weekly", "format": "html", "brand_id": b})
@@ -150,7 +164,7 @@ def _world(make_user, owner_engine, monkeypatch) -> dict:
     boss.post(f"{base}/{inv[0]}/paid", json={"method": "ccp", "reference": "V-2026-118"})
     boss.post(f"{base}/{inv[1]}/void", json={"reason": "Erreur"})
     return {"people": people, "codes": codes, "brand": b, "report": r.json()["id"],
-            "onepage": one.json()["id"],
+            "onepage": one.json()["id"], "draft": draft_id,
             "client": owner.tenant_id}
 
 

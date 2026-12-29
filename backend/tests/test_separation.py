@@ -99,12 +99,13 @@ TABLES = {
     "hook_id": "webhooks", "tag_id": "mention_tags", "event_id": "analytics_events",
     "view_id": "analytics_views", "membership_id": "memberships",
     "invitation_id": "invitations", "task_id": "ai_tasks", "action_id": "ai_actions",
-    "invoice_id": "invoices",
+    "invoice_id": "invoices", "draft_id": "catalog_drafts",
 }
 # Valid bodies, so that a refusal comes from the owner of the data and not from a missing field.
 BODIES = {
     "aliases": {"alias": "x"}, "sectors": {"catalog_id": str(uuid.uuid4())},
     "products": {"name": "Intrus"}, "competitors": {"name": "Intrus"},
+    "drafts": {"parent": {"name": "Intrus"}},
     "keywords": {"expression": "intrus"}, "views": {"name": "Intrus"},
     "members": {"role": "viewer"}, "permissions": {"permissions": {"reports:create": False}},
 }
