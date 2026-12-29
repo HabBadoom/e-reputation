@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from tests.conftest import drain, join
 from tests.test_billing import seller  # noqa: F401
+from tests.test_intelligence import hooks  # noqa: F401
 from tests.test_ui import _world
 
 V = "/api/v1"
@@ -65,8 +66,8 @@ def test_what_each_role_is_refused(make_user):
 
     # Internal tools stay closed, even to the owner; nothing else is.
     internal = {x for x in every if re.search(
-        r" /(browser/|ai/agents|nlp/(validation|expressions|corpus|benchmark))|/browser-check$",
-        x)}
+        r" /(browser/|ai/agents|nlp/(validation|expressions|corpus|benchmark)|connectors$)"
+        r"|/browser-check$", x)}
     assert refused["owner"] == internal, sorted(refused["owner"] ^ internal)
     # A reader changes nothing.
     assert allowed["viewer"] & unsafe == own, sorted((allowed["viewer"] & unsafe) ^ own)
@@ -116,7 +117,7 @@ def _body(path: str) -> dict:
 
 
 @pytest.fixture
-def two_clients(make_user, owner_engine, monkeypatch, seller):  # noqa: F811
+def two_clients(make_user, owner_engine, monkeypatch, seller, hooks):  # noqa: F811
     """Client A with at least one row of everything, client B, and the ids of A."""
     from app.reports import analytics_pdf
     monkeypatch.setattr(analytics_pdf, "render", lambda report: b"%PDF-1.7")
@@ -128,7 +129,7 @@ def two_clients(make_user, owner_engine, monkeypatch, seller):  # noqa: F811
     for url, body in (
             (f"{brand}/aliases", {"alias": "djezi"}),
             (f"{brand}/keywords", {"expression": "forfait"}),
-            (f"{V}/webhooks", {"name": "Suivi", "url": "https://hooks.example.com/a"}),
+            (f"{V}/webhooks", {"name": "Suivi", "url": "https://hooks.example.dz/in"}),
             (f"{V}/tags", {"name": "Prioritaire"}),
             (f"{V}/analytics/events", {"label": "Lancement",
                                        "occurred_at": datetime.now(UTC).isoformat()}),

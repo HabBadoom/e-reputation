@@ -4,6 +4,7 @@
 // accessible (aria description + role=img), reduced motion respected, PNG export.
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { safeTooltips } from "@/lib/analytics/tooltip";
 import { useThemeMode } from "@/lib/theme";
 
 export interface ChartClick {
@@ -80,5 +81,5 @@ export function EChart({ option, height = 280, label, onClick, ref }: {
 
 function withDefaults(option: EChartsCoreOption, fontFamily: string): EChartsCoreOption {
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  return { aria: { enabled: true }, animation: !reduced, textStyle: { fontFamily }, ...option };
+  return { aria: { enabled: true }, animation: !reduced, textStyle: { fontFamily }, ...safeTooltips(option) };
 }

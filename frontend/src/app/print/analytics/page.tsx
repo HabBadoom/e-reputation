@@ -68,7 +68,8 @@ function Report() {
           <h1 className="text-2xl font-semibold">{t("an.reportTitle")}</h1>
           <p className="text-sm text-ink-soft">{t("an.period")} : {period}</p>
         </div>
-        <p className="text-xs text-ink-mute">{t("an.generated", { date: fmtDate(new Date().toISOString()) })}</p>
+        {/* Not on the server: its clock and time zone are not the reader's. */}
+        {me.data && <p className="text-xs text-ink-mute">{t("an.generated", { date: fmtDate(new Date().toISOString()) })}</p>}
       </header>
       {!server && <p className="no-print text-sm text-ink-mute">{t("an.printHint")}</p>}
       {sections.map((k) => (

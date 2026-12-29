@@ -106,7 +106,7 @@ export function CollectionView({ sessionId }: { sessionId: string }) {
       {s && (
         <Card
           title={
-            <span className="flex items-center gap-2">
+            <span className="flex flex-wrap items-center gap-2">
               {t("collect.current")}
               <Badge tone="brand">{t(`status.${s.status}` as MessageKey)}</Badge>
             </span>

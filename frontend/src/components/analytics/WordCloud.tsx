@@ -7,12 +7,11 @@
 // library, the same picture on screen and in the PDF reports.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { layoutCloud, type CloudItem, type Placed, type Tone } from "@/lib/analytics/cloud";
-import { COLORS } from "@/lib/echarts";
 
 export type { CloudItem };
 
-const NEUTRAL = "#8a9692";
-const colorOf = (tone: Tone) => tone === "positive" ? COLORS.positive : tone === "negative" ? COLORS.negative : NEUTRAL;
+// Colours of the interface: readable on the background of each theme.
+const colorOf = (tone: Tone) => `rgb(var(--c-${tone === "positive" ? "pos" : tone === "negative" ? "neg" : "ink-mute"}))`;
 
 export function WordCloud({ items, total, height = 360, label, onPick, fmt, words }: {
   items: CloudItem[];
