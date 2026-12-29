@@ -9,6 +9,7 @@ requests and browser errors. Findings go to UI_OUT/report.json with one screensh
 import contextlib
 import json
 import os
+import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -19,6 +20,7 @@ from sqlalchemy import text
 
 from app.db.models import AiAction, AiTask, ApprovalRequest, Mention
 from app.db.session import session_scope, set_context
+from app.reports import analytics_pdf
 from tests.conftest import PASSWORD, drain, join
 from tests.test_account_security import _enable_mfa
 from tests.test_analytics_filters import _seed as seed_channels
@@ -27,21 +29,26 @@ from tests.test_intelligence import _evaluate
 from tests.test_intelligence import _seed as seed_mentions
 
 BASE = os.environ.get("UI_BASE_URL", "")
+SCANNER = os.environ.get("UI_SCANNER_URL", "")
 OUT = Path(os.environ.get("UI_OUT", "/tmp/ui"))  # noqa: S108
 pytestmark = pytest.mark.skipif(not BASE, reason="UI_BASE_URL not set")
 
 SIZES = {"desktop": (1280, 860), "laptop": (1040, 760), "phone": (390, 844)}
-TABS = ("executive", "sentiment", "competition", "crisis", "press", "insights")
+TABS = ("executive", "sentiment", "competition", "crisis", "audience", "press", "insights")
 CLIENT = ["/start", "/dashboard", "/brands", "/brands/{brand}", "/brands/assistant",
           "/monitoring", "/coverage", "/mentions", "/mentions?view=replies", "/alerts",
           *[f"/analytics?tab={t}&period=7d" for t in TABS],
           "/reports", "/reports/{report}", "/sources", "/team", "/settings", "/subscription",
-          "/account"]
+          "/account", "/print/analytics?brand={brand}&period=7d",
+          "/print/one-page?report={onepage}"]
 CONSOLE = ["/admin", "/admin/organizations", "/admin/organizations/{client}",
            "/admin/subscriptions", "/admin/connectors", "/admin/social", "/admin/collectors",
            "/admin/scanner", "/admin/agents", "/admin/queues", "/admin/nlp", "/admin/plans",
            "/admin/sectors", "/admin/team", "/admin/audit"]
-PUBLIC = ["/login", "/register", "/forgot-password"]
+PUBLIC = ["/login", "/register", "/forgot-password", "/reset-password?token=x",
+          "/verify-email?token=x", "/invite?token=x", "/bot"]
+SCANNER_PAGES = ["/collect", "/collect/{collection}", "/history"]
+SCANNER_PUBLIC = ["/login", "/register"]
 
 CHECK = (Path(__file__).parent / "ui_check.js").read_text()
 
@@ -102,6 +109,11 @@ def _world(make_user, owner_engine, monkeypatch) -> dict:
         db.commit()
     _evaluate(owner)
     r = owner.post("/api/v1/reports", json={"kind": "weekly", "format": "html", "brand_id": b})
+    monkeypatch.setattr(analytics_pdf, "render", lambda report: b"%PDF-1.7")
+    one = owner.post("/api/v1/reports", json={
+        "kind": "analytics", "format": "pdf", "template": "marketing",
+        "query": f"period=30d&brand={b}"})
+    assert one.status_code == 202, one.text
     drain()
 
     people = {"owner": owner, "analyst": join(owner, make_user(), "analyst"),
@@ -136,6 +148,7 @@ def _world(make_user, owner_engine, monkeypatch) -> dict:
     boss.post(f"{base}/{inv[0]}/paid", json={"method": "ccp", "reference": "V-2026-118"})
     boss.post(f"{base}/{inv[1]}/void", json={"reason": "Erreur"})
     return {"people": people, "codes": codes, "brand": b, "report": r.json()["id"],
+            "onepage": one.json()["id"],
             "client": owner.tenant_id}
 
 
@@ -154,6 +167,23 @@ def _sign_in(browser, email: str, code: str | None = None, start: str = "/login"
     p.wait_for_url(lambda u: "/login" not in u, timeout=30_000)
     p.wait_for_selector("main h1", timeout=30_000)
     return p
+
+
+def _scanner_agent(browser):
+    """A collection agent who signs up on the Scanner and opens a collection."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 860}, locale="fr-FR",
+                              timezone_id="Africa/Algiers")
+    ctx.add_cookies([{"name": "sc_locale", "value": "fr", "url": SCANNER}])
+    p = ctx.new_page()
+    p.goto(SCANNER + "/register")
+    p.fill("input[autocomplete=name]", "Agent de collecte")
+    p.fill("input[type=email]", f"agent{uuid.uuid4().hex[:8]}@example.dz")
+    p.fill("input[type=password]", PASSWORD)
+    p.click("button[type=submit]")
+    p.wait_for_url("**/collect", timeout=30_000)
+    p.click("main button")
+    p.wait_for_url("**/collect/*", timeout=30_000)
+    return p, p.url.rstrip("/").rsplit("/", 1)[1]
 
 
 def _path(p) -> str:
@@ -214,9 +244,15 @@ def test_interface(make_user, owner_engine, monkeypatch, seller, browser):  # no
 
     # ---- every page
     visitor = browser.new_context(viewport={"width": 1280, "height": 860}).new_page()
+    spaces = [("client", owner, CLIENT, BASE), ("console", boss, CONSOLE, BASE),
+              ("public", visitor, PUBLIC, BASE)]
+    if SCANNER:
+        agent, w["collection"] = _scanner_agent(browser)
+        guest = browser.new_context(viewport={"width": 1280, "height": 860}).new_page()
+        spaces += [("scanner", agent, SCANNER_PAGES, SCANNER),
+                   ("scanner-public", guest, SCANNER_PUBLIC, SCANNER)]
     found, cases = [], 0
-    for who, page, paths in (("client", owner, CLIENT), ("console", boss, CONSOLE),
-                             ("public", visitor, PUBLIC)):
+    for who, page, paths, base in spaces:
         now: list[dict] = []
         page.on("console", lambda m, now=now: now.append({"kind": "console", "note": m.text[:200]})
                 if m.type == "error" else None)
@@ -224,32 +260,40 @@ def test_interface(make_user, owner_engine, monkeypatch, seller, browser):  # no
         page.on("response", lambda r, now=now: now.append(
             {"kind": "request", "note": f"{r.status} {r.url.removeprefix(BASE)}"[:200]})
             if r.status >= 400 else None)
-        page.goto(BASE + "/login")
+        page.goto(base + "/login")
         for lang in ("fr", "ar", "en"):
-            page.context.add_cookies([{"name": "ri_locale", "value": lang, "url": BASE}])
+            page.context.add_cookies([
+                {"name": "ri_locale" if base == BASE else "sc_locale", "value": lang,
+                 "url": base}])
             for theme in ("light", "dark"):
                 page.evaluate("(t) => localStorage.setItem('ap_theme', t)", theme)
                 for path in paths:
-                    url = path.format(**{k: w[k] for k in ("brand", "report", "client")})
+                    # The one-page report is written in its own language, not the reader's.
+                    if path.startswith("/print/one-page") and lang != "fr":
+                        continue
+                    url = path.format(**{k: v for k, v in w.items() if isinstance(v, str)})
                     now.clear()
                     page.set_viewport_size(dict(zip(("width", "height"), SIZES["desktop"],
                                                     strict=True)))
-                    page.goto(BASE + url)
+                    page.goto(base + url)
                     with contextlib.suppress(PlaywrightTimeout):     # a page that polls
                         page.wait_for_load_state("networkidle", timeout=8_000)
-                    for size in SIZES:
+                    if path.startswith("/print"):
+                        with contextlib.suppress(PlaywrightTimeout):
+                            page.wait_for_selector("[data-report-ready='1']", timeout=20_000)
+                    for size in SIZES if not path.startswith("/print") else ("desktop",):
                         page.set_viewport_size(dict(zip(("width", "height"), SIZES[size],
                                                         strict=True)))
                         page.wait_for_timeout(250)
                         cases += 1
                         for f in [*page.evaluate(CHECK, lang), *now]:
-                            found.append({"page": path, "lang": lang, "theme": theme,
+                            found.append({"page": f"{who}:{path}", "lang": lang, "theme": theme,
                                           "size": size, **f})
                         now.clear()
                         if size == "laptop":              # checked, not photographed
                             continue
-                        slug = path.strip("/").replace("/", "_").replace("?", "-").replace(
-                            "{", "").replace("}", "").replace("&period=7d", "") or "home"
+                        slug = re.sub(r"[^\w-]+", "-", path.replace("period=7d", "")
+                                      .replace("/", "_")).strip("-_") or "home"
                         page.screenshot(path=OUT / f"{who}-{slug}-{lang}-{theme}-{size}.jpg",
                                         type="jpeg", quality=55, full_page=True)
     (OUT / "report.json").write_text(json.dumps(found, ensure_ascii=False, indent=1))
@@ -263,7 +307,7 @@ def test_interface(make_user, owner_engine, monkeypatch, seller, browser):  # no
     hard = [f for f in found if f["kind"] in ("crash", "page-too-wide", "outside", "overlap",
                                               "raw-key", "contrast", "no-name")
             or f["kind"] in ("english-in-french", "french-in-english")
-            and not f["page"].startswith("/admin")
+            and not f["page"].startswith("console:")
             or f["kind"] == "request" and f["note"].startswith("5")]
     if os.environ.get("UI_STRICT") == "1":
         assert not hard, f"{len(hard)} blocking findings, see the UI| lines"

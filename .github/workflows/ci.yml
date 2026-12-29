@@ -184,6 +184,7 @@ jobs:
       REPINTEL_DATABASE_URL: postgresql+psycopg://repintel_app:repintel_app@localhost:5432/repintel
       REPINTEL_MIGRATION_DATABASE_URL: postgresql+psycopg://repintel_owner:repintel_owner@localhost:5432/repintel
       UI_BASE_URL: http://localhost:3000
+      UI_SCANNER_URL: http://localhost:3001
       UI_OUT: /tmp/ui
       UI_STRICT: "1"
     steps:
@@ -208,6 +209,13 @@ jobs:
           npm run build
           nohup npx next start -p 3000 > /tmp/web.log 2>&1 &
           for i in $(seq 1 40); do curl -sf -o /dev/null http://localhost:3000/login && break; sleep 1; done
+      - name: Scanner front end
+        working-directory: scanner
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run build
+          nohup npx next start -p 3001 > /tmp/scanner.log 2>&1 &
+          for i in $(seq 1 40); do curl -sf -o /dev/null http://localhost:3001/login && break; sleep 1; done
       - name: Every page, every role
         working-directory: backend
         run: uv run pytest -s -q tests/test_ui.py
@@ -219,10 +227,37 @@ jobs:
           case "$m" in *"[screens]"*) uv run --no-project --with pillow python scripts/ui-sheets.py /tmp/ui ;; esac
       - name: Server logs
         if: failure()
-        run: for f in /tmp/api.log /tmp/web.log; do echo "== $f"; tail -n 60 $f; done
+        run: for f in /tmp/api.log /tmp/web.log /tmp/scanner.log; do echo "== $f"; tail -n 60 $f; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: interface, path: /tmp/ui, retention-days: 14 }
+
+  audit:
+    # Known vulnerabilities in what is installed today (advisory databases of npm and PyPI).
+    # Reported, not blocking: an advisory published overnight must not stop a fix.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Python packages
+        if: always()
+        working-directory: backend
+        run: |
+          uv sync --no-dev
+          uv pip freeze | grep -v "^-e\|file://" > /tmp/req.txt
+          uvx pip-audit -r /tmp/req.txt --no-deps --disable-pip
+      - name: Client space and console
+        if: always()
+        working-directory: frontend
+        run: npm install --package-lock-only && npm audit --omit=dev --audit-level=high
+      - name: Scanner
+        if: always()
+        working-directory: scanner
+        run: npm install --package-lock-only && npm audit --omit=dev --audit-level=high
 
   images:
     # The production images build on every push (not pushed anywhere), so a broken
