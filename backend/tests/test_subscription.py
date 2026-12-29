@@ -28,7 +28,9 @@ def test_client_never_receives_internal_counters(make_user, platform_admin, cust
         assert "marge faible" not in raw
     b = customer.get("/api/v1/billing").json()
     assert set(b["usage"]) == {"max_brands", "max_members", "max_monitoring_projects",
-                               "max_mentions_per_month", "max_reports_per_month"}
+                               "max_reports_per_month"}
+    assert "max_mentions_per_month" not in b["plan"]["limits"]
+    assert "min_frequency_minutes" not in b["plan"]["limits"]
     customer.post("/api/v1/brands", json={"name": "Une"})
     r = customer.post("/api/v1/brands", json={"name": "Deux"})
     assert r.json()["error"]["message"] == "Your plan allows 1 brands. Choose a higher plan."
@@ -120,3 +122,88 @@ def test_sources_hide_how_we_collect(make_user, staff, owner_engine):
     assert owner.patch(f"/api/v1/sources/{sid}", json={"name": "Site"}).json()["name"] == "Site"
     staff(owner, "technical_admin")
     assert owner.get("/api/v1/sources").json()["items"][0]["last_error"] == "HTTP 503 at edge"
+
+
+def _pending_id(admin, customer) -> str:
+    d = admin.get(f"/api/v1/admin/tenants/{customer.tenant_id}").json()
+    return next(r["id"] for r in d["requests"] if r["status"] == "pending")
+
+
+def test_stop_the_subscription(make_user, platform_admin, custom_plan, monkeypatch,
+                               owner_engine):
+    from sqlalchemy import text
+
+    from app.core.config import get_settings
+    from tests.conftest import outbox, sent_emails
+    monkeypatch.setattr(get_settings(), "platform_notify_emails", ["ops@repintel.example"])
+    admin, customer = _admin_and_customer(make_user, platform_admin)
+    custom_plan(customer, status="active", max_brands=5)
+    target = custom_plan(make_user(org="Placeholder"))
+    admin.patch(f"/api/v1/admin/plans/{target}", json={"is_public": True})
+    base = f"/api/v1/admin/tenants/{customer.tenant_id}"
+    end = (datetime.now(UTC) + timedelta(days=12)).replace(microsecond=0)
+    admin.patch(f"{base}/subscription", json={"current_period_end": end.isoformat()})
+    url, body = "/api/v1/billing/cancel-request", {"reason": "too_expensive", "message": "Budget"}
+
+    # Only those who manage the billing; a reason is required.
+    for role in ("admin", "analyst", "viewer"):
+        assert join(customer, make_user(), role).post(url, json=body).status_code == 403, role
+    assert customer.post(url, json={}).status_code == 422
+    assert customer.post(url, json={"reason": "bof"}).status_code == 422
+
+    customer.post("/api/v1/billing/plan-request", json={"plan_key": target})
+    outbox().clear()
+    assert customer.post(url, json=body).status_code == 201           # replaces the change
+    assert customer.post(url, json=body).status_code == 409
+    assert any("arrêt" in m.subject for m in sent_emails() if m.to_email == "ops@repintel.example")
+    b = customer.get("/api/v1/billing").json()
+    assert b["pending_request"]["kind"] == "cancel" and b["plan"]["active"] is True
+    # Editing something else on the sheet does not close the request.
+    admin.patch(f"{base}/subscription", json={"notes": "à rappeler"})
+    r = next(x for x in admin.get(base).json()["requests"] if x["status"] == "pending")
+    assert (r["kind"], r["reason"], r["message"]) == ("cancel", "too_expensive", "Budget")
+    # The client may change its mind.
+    assert customer.delete("/api/v1/billing/plan-request").status_code == 204
+    customer.post(url, json=body)
+
+    assert admin.post(f"{base}/requests/{_pending_id(admin, customer)}",
+                      json={"status": "done"}).status_code == 200
+    b = customer.get("/api/v1/billing").json()
+    s = b["subscription"]
+    assert datetime.fromisoformat(s["ends_at"]) == end and s["renews_at"] is None
+    assert b["plan"]["status"] == "active" and b["pending_request"] is None
+    assert customer.post("/api/v1/brands", json={"name": "Encore"}).status_code == 201
+    assert customer.post(url, json=body).json()["error"]["code"] == "already_ending"
+
+    # On the date: inactive at once, then marked by the daily job. Data stays readable.
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE subscriptions SET ends_at = now() - interval '1 minute' "
+                       "WHERE tenant_id = :t"), {"t": customer.tenant_id})
+    assert customer.get("/api/v1/billing").json()["plan"]["status"] == "canceled"
+    assert customer.post("/api/v1/brands", json={"name": "Non"}).status_code == 402
+    with owner_engine.begin() as c:
+        c.execute(text("SELECT * FROM expire_trials()"))
+        assert c.execute(text("SELECT status FROM subscriptions WHERE tenant_id = :t"),
+                         {"t": customer.tenant_id}).scalar_one() == "canceled"
+    assert len(customer.get("/api/v1/brands").json()["items"]) == 1
+
+    # Coming back: a change of plan restarts it.
+    customer.post("/api/v1/billing/plan-request", json={"plan_key": target})
+    admin.post(f"{base}/requests/{_pending_id(admin, customer)}", json={"status": "done"})
+    b = customer.get("/api/v1/billing").json()
+    assert b["plan"]["status"] == "active" and b["subscription"]["ends_at"] is None
+
+
+def test_stop_without_a_paid_period_applies_at_once(make_user, platform_admin, custom_plan):
+    admin, customer = _admin_and_customer(make_user, platform_admin)
+    custom_plan(customer, status="active")
+    customer.post("/api/v1/billing/cancel-request", json={"reason": "other"})
+    admin.post(f"/api/v1/admin/tenants/{customer.tenant_id}/requests/"
+               f"{_pending_id(admin, customer)}", json={"status": "done"})
+    assert customer.get("/api/v1/billing").json()["plan"]["status"] == "canceled"
+
+
+def test_existing_offers_are_shown(make_user):
+    plans = {p["key"]: p for p in make_user().get("/api/v1/billing").json()["plans"]}
+    assert {"starter", "professional", "business", "agency", "enterprise"} <= set(plans)
+    assert plans["starter"]["prices"] == [] and plans["starter"]["limits"] is None

@@ -50,11 +50,10 @@ MONTHLY = {"max_mentions_per_month": "mentions_collected", "max_ai_calls_per_mon
 # What a client sees of its plan: the commercial scope. The other keys measure our own costs
 # (AI, browser, provider results) and are shown in the administration console only.
 CLIENT_USAGE = ("max_brands", "max_members", "max_monitoring_projects",
-                "max_mentions_per_month", "max_reports_per_month")
-CLIENT_LIMITS = (*CLIENT_USAGE, "min_frequency_minutes", "max_retention_days")
+                "max_reports_per_month")
+CLIENT_LIMITS = (*CLIENT_USAGE, "max_retention_days")
 _LABELS = {"max_brands": "brands", "max_members": "members",
            "max_monitoring_projects": "monitoring projects", "max_webhooks": "webhooks",
-           "max_mentions_per_month": "mentions per month",
            "max_reports_per_month": "reports per month",
            "max_competitors_per_brand": "competitors per brand",
            "max_competitors_per_sector": "competitors per sector",
@@ -116,7 +115,10 @@ def plan_info(db: Session, tenant_id: uuid.UUID) -> PlanInfo:
         select(PlanEntitlement).where(PlanEntitlement.plan_id == plan.id))}
     # The operator's per-client limits win over the plan's (None there = no limit).
     ents.update({k: v for k, v in (sub.limit_overrides or {}).items() if k in KEYS})
-    return PlanInfo(plan.key, plan.name, sub.status, sub.trial_ends_at,
+    # A planned end applies on its date, even before the daily job marks it.
+    ended = sub.ends_at is not None and sub.ends_at <= datetime.now(UTC)
+    status = "canceled" if ended and sub.status in ACTIVE_STATUSES else sub.status
+    return PlanInfo(plan.key, plan.name, status, sub.trial_ends_at,
                     {k: ents.get(k) for k in KEYS})
 
 

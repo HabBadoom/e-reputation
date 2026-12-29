@@ -143,7 +143,7 @@ Daily sentiment and reputation figures are computed on demand from `mentions` + 
 | `invoices` | tenant | draft → issued → paid / void; number `PREFIX-YEAR-00001` assigned at issue (gapless, `invoice_counters`); seller and buyer snapshots; subtotal, VAT, stamp duty, total, amount in words; immutable once issued |
 | `invoice_lines` | tenant | composite FK to the invoice; immutable once issued |
 | `usage_events` | tenant | metric (`mentions_collected`, `search_queries`, `ai_calls`, `ai_tokens`, `browser_missions`, `reports_generated`, `agent_tasks`, `emails_sent`), quantity, reference; recorded in the same transaction as the work; monthly sums in Algiers time (`usage_this_month`) |
-| `plan_change_requests` | tenant | one pending at a time; done / declined / cancelled |
+| `plan_change_requests` | tenant | `kind` change or cancel (with `reason`); one pending at a time; done / declined / cancelled |
 | `connector_policies` + | global | `review_notes`; review recorded by platform admins |
 
 ## Scanner tables (migration 0010)

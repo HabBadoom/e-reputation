@@ -95,6 +95,7 @@ class SubscriptionOut(BaseModel):
     trial_ends_at: datetime | None
     current_period_start: datetime | None
     current_period_end: datetime | None
+    ends_at: datetime | None
     billing_interval: str | None
     currency: str | None
     contract_amount_minor: int | None
@@ -107,7 +108,7 @@ def _sub_out(db: Session, sub: Subscription) -> SubscriptionOut:
     return SubscriptionOut(plan_key=p.key, plan_name=p.name, status=sub.status,
                            trial_ends_at=sub.trial_ends_at,
                            current_period_start=sub.current_period_start,
-                           current_period_end=sub.current_period_end,
+                           current_period_end=sub.current_period_end, ends_at=sub.ends_at,
                            billing_interval=sub.billing_interval, currency=sub.currency,
                            contract_amount_minor=sub.contract_amount_minor,
                            terms=sub.terms, notes=sub.notes)
@@ -198,7 +199,8 @@ def tenant_detail(tenant_id: uuid.UUID, request: Request,
                                              .where(Competitor.brand_id == b.id)) or 0}
                    for b in db.scalars(select(Brand).where(Brand.tenant_id == tenant_id)
                                        .order_by(Brand.name))],
-        "requests": [{"id": r.id, "plan_key": db.get(Plan, r.plan_id).key,
+        "requests": [{"id": r.id, "kind": r.kind, "reason": r.reason,
+                      "plan_key": db.get(Plan, r.plan_id).key,
                       "billing_interval": r.billing_interval, "message": r.message,
                       "status": r.status, "created_at": r.created_at}
                      for r in db.scalars(select(PlanChangeRequest).where(
@@ -232,6 +234,7 @@ class SubscriptionPatch(BaseModel):
     trial_ends_at: datetime | None = None
     current_period_start: datetime | None = None
     current_period_end: datetime | None = None
+    ends_at: datetime | None = None              # planned stop; null: keeps running
     billing_interval: Literal["month", "year"] | None = None
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     # Excluding tax, per billing period; null: the plan's price applies.
@@ -255,7 +258,7 @@ def change_subscription(tenant_id: uuid.UUID, body: SubscriptionPatch, request: 
         if plan.id != sub.plan_id:        # agreed for the former plan
             sub.contract_amount_minor = None
         sub.plan_id = plan.id
-    for k in ("status", "trial_ends_at", "current_period_start", "current_period_end",
+    for k in ("status", "trial_ends_at", "current_period_start", "current_period_end", "ends_at",
               "billing_interval", "currency", "contract_amount_minor", "terms", "notes"):
         if k in changes and not (k in ("terms", "notes") and changes[k] is None):
             setattr(sub, k, changes[k])
@@ -267,10 +270,12 @@ def change_subscription(tenant_id: uuid.UUID, body: SubscriptionPatch, request: 
            action="platform.subscription_changed", target_type="subscription",
            target_id=sub.id, meta={"before": before, "after": after.model_dump(mode="json")},
            request=request)
-    # Requests for the plan now in place are done.
+    # Requests for what is now in place are done.
+    stopped = sub.ends_at is not None or sub.status == "canceled"
     for r in db.scalars(select(PlanChangeRequest).where(
-            PlanChangeRequest.tenant_id == tenant_id, PlanChangeRequest.status == "pending",
-            PlanChangeRequest.plan_id == sub.plan_id)):
+            PlanChangeRequest.tenant_id == tenant_id, PlanChangeRequest.status == "pending")):
+        if not (stopped if r.kind == "cancel" else r.plan_id == sub.plan_id):
+            continue
         r.status, r.handled_by, r.handled_at = "done", ctx.user_id, datetime.now(UTC)
     db.commit()
     return after
@@ -292,20 +297,30 @@ def handle_request(tenant_id: uuid.UUID, request_id: uuid.UUID, body: RequestDec
     r.status, r.handled_by, r.handled_at = body.status, ctx.user_id, datetime.now(UTC)
     meta: dict[str, Any] = {}
     if body.status == "done":
-        # Approving applies the plan asked for; the client keeps working meanwhile.
+        # Approving applies what was asked for; the client keeps working meanwhile.
         sub = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).one()
         before = _sub_out(db, sub).model_dump(mode="json")
-        sub.plan_id = r.plan_id
-        sub.contract_amount_minor = None      # agreed for the former plan and period
-        if r.billing_interval:
+        now = datetime.now(UTC)
+        if r.kind == "cancel":
+            # The period already paid stays open; without one, it stops now.
+            end = sub.trial_ends_at if sub.status == "trialing" else sub.current_period_end
+            if end is not None and end > now:
+                sub.ends_at = end
+            else:
+                sub.status, sub.canceled_at, sub.ends_at = "canceled", now, now
+        else:
+            sub.plan_id = r.plan_id
+            sub.contract_amount_minor = None      # agreed for the former plan and period
+            sub.ends_at = None
             sub.billing_interval = r.billing_interval
-        if sub.status in ("trialing", "expired", "canceled"):
-            sub.status = "active"
+            if sub.status in ("trialing", "expired", "canceled"):
+                sub.status = "active"
         sub.updated_at = datetime.now(UTC)
         db.flush()
         meta = {"before": before, "after": _sub_out(db, sub).model_dump(mode="json")}
     record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
-           action=f"platform.plan_request_{body.status}", target_type="plan_change_request",
+           action=f"platform.{'cancellation' if r.kind == 'cancel' else 'plan_request'}"
+                  f"_{body.status}", target_type="plan_change_request",
            target_id=r.id, meta=meta, request=request)
     db.commit()
     return {"status": r.status}

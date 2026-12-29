@@ -267,6 +267,7 @@ class Subscription(Base):
     billing_interval: Mapped[str | None] = mapped_column(String(10))
     currency: Mapped[str | None] = mapped_column(String(3))
     canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # planned stop
     notes: Mapped[str] = mapped_column(Text, default="")
     # 0052: agreed with this client, excluding tax, per billing period (NULL: the plan's price).
     contract_amount_minor: Mapped[int | None] = mapped_column(BigInteger)
@@ -1108,6 +1109,8 @@ class PlanChangeRequest(Base):
     plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id"))
     billing_interval: Mapped[str] = mapped_column(String(10))
     message: Mapped[str] = mapped_column(String(1000), default="")
+    kind: Mapped[str] = mapped_column(String(10), default="change")      # change | cancel
+    reason: Mapped[str | None] = mapped_column(String(30))               # cancel only
     status: Mapped[str] = mapped_column(String(10), default="pending")
     requested_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     handled_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())

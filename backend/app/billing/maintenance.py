@@ -23,6 +23,7 @@ from app.db.models import (
     Mention,
     Report,
     Role,
+    Subscription,
     Tenant,
     UsageEvent,
     User,
@@ -39,6 +40,9 @@ def _notify_expired(db: Session, tenant_id: uuid.UUID) -> int:
     from app.modules.notifications.templates import trial_expired_email
     t = db.get(Tenant, tenant_id)
     n = 0
+    if db.scalar(select(Subscription.status).where(
+            Subscription.tenant_id == tenant_id)) != "expired":
+        return 0                     # stopped at the client's request: not an expired trial
     for u in db.scalars(select(User).join(Membership, Membership.user_id == User.id)
                         .join(Role, Role.id == Membership.role_id)
                         .where(Membership.tenant_id == tenant_id, Membership.status == "active",

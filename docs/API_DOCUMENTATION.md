@@ -109,6 +109,7 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | GET | `/billing` | `billing:read` | Plan, status, limits, usage (counters + this month), public plans with prices, pending request, issued invoices, billing details and what is missing |
 | PUT | `/billing/account` | `billing:manage` | Billing details (RC, NIF, NIS, article d'imposition…) |
 | POST / DELETE | `/billing/plan-request` | `billing:manage` | `{plan_key, billing_interval: month\|year, message?}`; 409 if one is pending; notifies `REPINTEL_PLATFORM_NOTIFY_EMAILS` |
+| POST | `/billing/cancel-request` | `billing:manage` | `{reason, message?}`; replaces a pending change; 409 if a stop is already pending or planned; access stays until the period ends once approved |
 | GET | `/billing/invoices/{id}/pdf` | `billing:read` | Issued / paid / void invoices only |
 | GET | `/admin/stats`, `/admin/tenants`, `/admin/tenants/{id}` | platform admin + MFA | Platform figures; organisations with plan, usage, open invoices; one organisation's subscription, billing details, usage, invoices, requests |
 | PATCH | `/admin/tenants/{id}/subscription` | 〃 | `{plan_key?, status?, trial_ends_at?, current_period_start?, current_period_end?, billing_interval?, currency?, notes?}`; audited in the organisation; closes matching requests |

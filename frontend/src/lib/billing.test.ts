@@ -15,7 +15,7 @@ describe("client billing", () => {
     expect(clientInvoiceTone("paid")).toBe("brand");
   });
   it("shows no internal counter", () => {
-    expect(USAGE_ROWS.filter((k) => /ai_|browser|facebook|youtube|token/.test(k))).toEqual([]);
+    expect(USAGE_ROWS.filter((k) => /ai_|mentions|frequency|browser|facebook|youtube|token/.test(k))).toEqual([]);
   });
   it("reads an amount typed by hand", () => {
     expect(parseMoney("15 000,50")).toBe(1500050);

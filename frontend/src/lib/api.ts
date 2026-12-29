@@ -364,7 +364,7 @@ export interface BillingAccount {
   vat_number: string; currency: string;
 }
 export interface PlanPriceOut { id?: string; currency: string; billing_interval: "month" | "year"; amount_minor: number }
-export interface PublicPlan { key: string; name: string; description: string; limits: Limits; prices: PlanPriceOut[] }
+export interface PublicPlan { key: string; name: string; description: string; /** null: not defined yet */ limits: Limits | null; prices: PlanPriceOut[] }
 export type InvoiceStatus = "draft" | "issued" | "paid" | "void";
 export interface InvoiceSummary {
   id: string; number: string | null; status: InvoiceStatus; currency: string; issue_date: string | null;
@@ -379,11 +379,11 @@ export interface BillingOverview {
   subscription: {
     started_at: string; period_start: string | null; period_end: string | null; renews_at: string | null;
     billing_interval: "month" | "year" | null; currency: string; amount_minor: number | null;
-    amount_source: "contract" | "plan" | null; terms: string;
+    amount_source: "contract" | "plan" | null; terms: string; ends_at: string | null;
   };
   usage: Record<string, number>;
   account: BillingAccount; missing_fields: string[]; plans: PublicPlan[];
-  pending_request: { plan_key: string; billing_interval: string; created_at: string } | null;
+  pending_request: { kind: "change" | "cancel"; plan_key: string; billing_interval: string; created_at: string } | null;
   invoices: ClientInvoice[];
 }
 export interface PlatformStats {
@@ -423,7 +423,7 @@ export interface AdminSubscription {
   plan_key: string; plan_name: string; status: SubscriptionStatus; trial_ends_at: string | null;
   current_period_start: string | null; current_period_end: string | null;
   billing_interval: "month" | "year" | null; currency: string | null; notes: string;
-  contract_amount_minor: number | null; terms: string;
+  contract_amount_minor: number | null; terms: string; ends_at: string | null;
 }
 export interface AdminTenantDetail {
   id: string; name: string; slug: string; created_at: string; subscription: AdminSubscription;
@@ -431,7 +431,7 @@ export interface AdminTenantDetail {
   usage_month: Record<string, number>; invoices: AdminInvoice[];
   /** null for the roles that do not see it */
   ai_budget: { used: number; limit: number | null; blocked: number; cost_per_mention: number; share: number | null } | null;
-  requests: { id: string; plan_key: string; billing_interval: string; message: string; status: string; created_at: string }[];
+  requests: { id: string; kind: "change" | "cancel"; reason: string | null; plan_key: string; billing_interval: string; message: string; status: string; created_at: string }[];
   status: "active" | "suspended" | "deleted"; default_locale: "fr" | "ar" | "en";
   limits: { key: string; plan: number | null; override: number | null | "inherit"; effective: number | null; used: number | null }[];
   members: { id: string; email: string; name: string; role: string; status: string; last_login_at: string | null }[];

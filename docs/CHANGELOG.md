@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — Client space: change or stop the subscription
+
+Migration 0053: **back up the database before deploying**.
+
+### Added
+- **Conditions de l'abonnement**: buttons "Modifier mon abonnement" (opens the plans) and "Arrêter mon abonnement" (form: reason, optional comment, then the request). Owner and billing manager only. The request can be withdrawn while the team has not answered.
+- Console, client sheet: stop requests with their reason. Approving keeps the access until the end of the current period or trial (at once if there is none); "Arrêt prévu" can also be set or cleared by hand. On that date collection stops and data stays readable.
+- The five plans created by migration 0009 are now active, so clients see them. Until prices and limits are set in the console they read "price on request" and "details on request".
+
+### Changed
+- Mentions per month and monitoring frequency are no longer sent to or shown to clients (subscription, plans, settings). The console keeps them and the limits still apply.
+- The plans are folded behind a "Voir les offres" button; the texts on manual invoicing are gone.
+
 ## Unreleased — Client / administration separation, sprint 6: finishing
 
 No migration.

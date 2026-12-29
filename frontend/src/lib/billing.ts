@@ -24,7 +24,12 @@ export function parseMoney(s: string): number | null {
 
 /** What a client sees of the plan. The API sends nothing else. */
 export const USAGE_ROWS = [
-  "max_brands", "max_members", "max_monitoring_projects", "max_mentions_per_month", "max_reports_per_month",
+  "max_brands", "max_members", "max_monitoring_projects", "max_reports_per_month",
+] as const;
+
+/** Why a client stops; same list as the API. */
+export const CANCEL_REASONS = [
+  "too_expensive", "not_used", "missing_feature", "results", "other_solution", "activity_ends", "other",
 ] as const;
 
 /** Status of an invoice as a client reads it (computed by the API). */

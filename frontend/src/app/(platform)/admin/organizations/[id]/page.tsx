@@ -63,7 +63,7 @@ function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
   const qc = useQueryClient();
   const plans = useQuery({ queryKey: ["admin", "plans"], queryFn: () => api.get<AdminPlan[]>("/admin/plans") });
   const init = () => ({ plan_key: sub.plan_key, status: sub.status, trial_ends_at: day(sub.trial_ends_at),
-    current_period_start: day(sub.current_period_start), current_period_end: day(sub.current_period_end),
+    current_period_start: day(sub.current_period_start), current_period_end: day(sub.current_period_end), ends_at: day(sub.ends_at),
     billing_interval: sub.billing_interval ?? "month", currency: sub.currency ?? "DZD", notes: sub.notes, terms: sub.terms,
     amount: sub.contract_amount_minor === null ? "" : (sub.contract_amount_minor / 100).toFixed(2) });
   const [f, setF] = useState(init);
@@ -73,7 +73,7 @@ function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
   const save = useMutation({
     mutationFn: () => api.patch(`/admin/tenants/${id}/subscription`, {
       ...rest, contract_amount_minor: amount.trim() === "" ? null : parseMoney(amount), trial_ends_at: toIso(f.trial_ends_at), current_period_start: toIso(f.current_period_start),
-      current_period_end: toIso(f.current_period_end) }),
+      current_period_end: toIso(f.current_period_end), ends_at: toIso(f.ends_at) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
   });
   return (
@@ -101,6 +101,8 @@ function SubscriptionCard({ id, sub }: { id: string; sub: AdminSubscription }) {
           <input type="date" className="field" value={f.current_period_start} onChange={(e) => setF({ ...f, current_period_start: e.target.value })} /></label>
         <label className="block"><span className="label">{t("adm.periodEnd")}</span>
           <input type="date" className="field" value={f.current_period_end} onChange={(e) => setF({ ...f, current_period_end: e.target.value })} /></label>
+        <label className="block"><span className="label">{t("adm.endsAt")}</span>
+          <input type="date" className="field" value={f.ends_at} onChange={(e) => setF({ ...f, ends_at: e.target.value })} /></label>
         <label className="block"><span className="label">{t("adm.contractAmount")}</span>
           <input className="field" inputMode="decimal" placeholder={t("adm.contractAmountHelp")} aria-label={t("adm.contractAmountHelp")} value={f.amount} aria-invalid={badAmount}
                  onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
@@ -287,14 +289,19 @@ function RequestsCard({ d }: { d: AdminTenantDetail }) {
       <ul className="divide-y divide-line text-sm">
         {d.requests.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-3 py-2">
-            <span className="font-medium">{r.plan_key}</span>
-            <span className="text-ink-soft">{t(r.billing_interval === "year" ? "bill.yearly" : "bill.monthly")}</span>
+            {r.kind === "cancel" ? <>
+              <span className="font-medium text-signal-neg">{t("adm.stopRequest")}</span>
+              <span className="text-ink-soft">{t(`sub.why.${r.reason ?? "other"}` as MessageKey)}</span>
+            </> : <>
+              <span className="font-medium">{r.plan_key}</span>
+              <span className="text-ink-soft">{t(r.billing_interval === "year" ? "bill.yearly" : "bill.monthly")}</span>
+            </>}
             <Badge tone={r.status === "pending" ? "warn" : "neutral"}>{t(`adm.req.${r.status}` as MessageKey)}</Badge>
             <span className="text-xs text-ink-mute">{fmtDate(r.created_at)}</span>
             {r.message && <span className="w-full text-ink-soft">“{r.message}”</span>}
             {r.status === "pending" && (
               <span className="ms-auto flex gap-3">
-                <button className="text-brand hover:underline" onClick={() => decide.mutate({ rid: r.id, status: "done" })}>{t("adm.approvePlan")}</button>
+                <button className="text-brand hover:underline" onClick={() => decide.mutate({ rid: r.id, status: "done" })}>{t(r.kind === "cancel" ? "adm.approveStop" : "adm.approvePlan")}</button>
                 <button className="text-signal-neg hover:underline" onClick={() => decide.mutate({ rid: r.id, status: "declined" })}>{t("adm.decline")}</button>
               </span>
             )}
