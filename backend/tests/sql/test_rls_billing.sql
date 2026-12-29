@@ -34,8 +34,8 @@ DO $$ DECLARE n int; BEGIN
     UPDATE subscriptions SET status = 'active';
     RAISE EXCEPTION 'member activated its subscription';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-  UPDATE plans SET is_active = true WHERE key = 'starter';
-  ASSERT NOT (SELECT is_active FROM plans WHERE key = 'starter'), 'member activated a plan';
+  UPDATE plans SET is_active = NOT is_active WHERE key = 'starter';
+  ASSERT (SELECT is_active FROM plans WHERE key = 'starter'), 'member changed a plan';
   BEGIN
     INSERT INTO plan_prices (id, plan_id, currency, billing_interval, amount_minor)
       SELECT gen_random_uuid(), id, 'DZD', 'month', 1 FROM plans WHERE key = 'starter';
