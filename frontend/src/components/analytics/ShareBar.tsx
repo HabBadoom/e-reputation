@@ -1,7 +1,7 @@
 "use client";
 
 // Saved views (named filters shared in the organization, optionally e-mailed weekly or monthly
-// to oneself), CSV export of the current tab, print / PDF in white label.
+// to oneself), CSV export of the current tab, print / PDF.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/providers";

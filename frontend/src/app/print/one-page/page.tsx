@@ -1,7 +1,7 @@
 "use client";
 
 // Printable one-page report (the server prints it to a 1080 × 1920 PDF, Reports): the report's
-// frozen data, no buttons, no AynPulse chrome. `server=1`: the server waits for
+// frozen data, no buttons. `server=1`: the server waits for
 // `data-report-ready`; otherwise the print dialog opens once the page fits.
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";

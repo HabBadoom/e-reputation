@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — PDF reports with the AynPulse identity
+
+No migration.
+
+### Changed
+- The three families of PDF reports (Analytics, One-Page Marketing and Sales, daily to custom reports) share one design: navy band with the AynPulse logo, volt line, Space Grotesk and IBM Plex, colours of the interface. Analytics and the daily to custom reports carry the logo and the page number at the foot of every page. The Analytics report is no longer white label; the client's name stays in the header.
+- `backend/app/reports/identity.py` holds the logo (outlines), the embedded fonts and the footer; nothing is fetched when printing.
+
+### Fixed
+- Crisis severity is translated in the reports, which no longer mention an internal documentation file.
+
 ## Unreleased — Client / administration separation, sprint 7: final tests and hardening
 
 No migration.

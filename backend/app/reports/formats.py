@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.db.models import Report
 from app.reports.data import build
 from app.reports.i18n import tr
+from app.reports.identity import footer
 from app.reports.render import render_html
 
 log = logging.getLogger("repintel.reports")
@@ -29,7 +30,7 @@ class ReportRenderError(Exception):
     pass
 
 
-def html_to_pdf(html: str) -> bytes:
+def html_to_pdf(html: str, footer_html: str | None = None) -> bytes:
     """Headless Chromium with JavaScript disabled and every network request refused: the page
     is self-contained, so nothing can be fetched even if content were somehow injected."""
     try:
@@ -45,7 +46,9 @@ def html_to_pdf(html: str) -> bytes:
             page = ctx.new_page()
             page.set_default_timeout(timeout)
             page.set_content(html, wait_until="load")
-            return page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
+            return page.pdf(format="A4", print_background=True, prefer_css_page_size=True,
+                            **({"display_header_footer": True, "header_template": "<span></span>",
+                                "footer_template": footer_html} if footer_html else {}))
         finally:
             browser.close()
 
@@ -174,7 +177,7 @@ def generate(db: Session, report: Report) -> None:
     if report.format == "html":
         content = render_html(d).encode("utf-8")
     elif report.format == "pdf":
-        content = html_to_pdf(render_html(d))
+        content = html_to_pdf(render_html(d, embed_fonts=True), footer(d["organization"]))
     elif report.format == "xlsx":
         content = to_xlsx(d)
     else:

@@ -9,6 +9,7 @@ import type { EChartsCoreOption } from "echarts/core";
 import { EChart } from "@/components/analytics/EChart";
 import { useOptionLabel } from "@/components/analytics/labels";
 import { useI18n } from "@/components/providers";
+import { ReportHeader } from "@/components/reports/ReportHeader";
 import type { Drilldown } from "@/lib/analytics/drilldown";
 import { fmtChange, fmtNumber, trendOf } from "@/lib/analytics/format";
 import { COLORS } from "@/lib/echarts";
@@ -103,7 +104,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     tooltip: { trigger: "axis" },
     animation: !print,
     series: [{ type: "line", data: (data.visuals.timeline ?? []).map((b) => b.v), smooth: true, symbol: "none",
-               lineStyle: { width: 2, color: COLORS.brand }, areaStyle: { color: "rgba(13,107,92,0.10)" } }],
+               lineStyle: { width: 2, color: COLORS.brand }, areaStyle: { color: "rgba(22,163,74,0.12)" } }],
   }), [data.visuals.timeline, print]);
 
   const drill = (d: Drilldown | null, title: string) =>
@@ -125,13 +126,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     <div ref={box} dir="auto"
          className={print ? "one-page-print flex flex-col gap-5 bg-paper p-12 text-[15px]"
                           : "mx-auto flex max-w-[1080px] flex-col gap-5 text-[15px]"}>
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b-4 border-brand pb-3">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-brand">{t(tp("title"))}</p>
-          <h1 className="text-3xl font-semibold">{data.brand}</h1>
-        </div>
-        <p className="text-sm text-ink-soft tabular-nums">{period}</p>
-      </header>
+      <ReportHeader kind={t(tp("title"))} title={data.brand}><p className="tabular-nums" dir="ltr">{period}</p></ReportHeader>
 
       {data.insufficient && (
         <p className="rounded border border-signal-warn/50 p-3 text-sm">
@@ -157,7 +152,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
           const body = (
             <>
               <p className="text-sm text-ink-soft">{t(`op.kpi.${k.label}` as MessageKey)}</p>
-              <p className="text-2xl font-semibold tabular-nums">{kpiValue(k)}</p>
+              <p className="font-display text-3xl font-bold tabular-nums">{kpiValue(k)}</p>
               <p className="text-sm text-ink-soft">
                 {!k.available ? t(`op.reason.${k.reason ?? "na"}` as MessageKey)
                   : !data.comparison_available ? t("op.noHistory")
@@ -324,7 +319,9 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="card space-y-2 p-4">
-      <h2 className="text-base font-semibold">{title}</h2>
+      <h2 className="flex items-center gap-2 text-base font-bold">
+        <span aria-hidden className="h-4 w-1 shrink-0 rounded-full bg-volt [print-color-adjust:exact]" />{title}
+      </h2>
       {children}
     </section>
   );

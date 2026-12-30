@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.db.models import RefreshToken, Report
 from app.db.session import session_scope, set_context
+from app.reports.identity import footer
 
 SESSION_MINUTES = 10
 
@@ -91,10 +92,7 @@ def render(report: Report) -> bytes:
                                 margin={"top": "12mm", "bottom": "14mm", "left": "10mm",
                                         "right": "10mm"},
                                 display_header_footer=True, header_template="<span></span>",
-                                footer_template=(
-                                    "<div style='font-size:8px;width:100%;text-align:center;"
-                                    "color:#888'><span class='pageNumber'></span> / "
-                                    "<span class='totalPages'></span></div>"))
+                                footer_template=footer())
             finally:
                 browser.close()
     finally:

@@ -4,6 +4,7 @@ from typing import Any
 
 L: dict[str, dict[str, str]] = {
     "fr": {
+        "sev.low": "Faible", "sev.medium": "Moyenne", "sev.high": "Élevée", "sev.critical": "Critique",
         "title.daily": "Rapport quotidien de réputation", "title.weekly": "Rapport hebdomadaire de réputation",
         "title.monthly": "Rapport mensuel de réputation", "title.crisis": "Rapport de crise",
         "title.competitor": "Rapport concurrentiel", "title.custom": "Rapport de réputation",
@@ -30,7 +31,7 @@ L: dict[str, dict[str, str]] = {
         "lim.unanalysed": "{n} mention(s) non analysées et {u} au sentiment incertain : exclues de l'indice.",
         "lim.sources": "{n} source(s) active(s), dont {f} en erreur répétée ; {r} collecte(s) échouée(s) sur la période.",
         "lim.ai": "Le sentiment est attribué par un ensemble de modèles d'IA (vote majoritaire) et peut être corrigé par vos analystes ; les corrections humaines priment.",
-        "meth.body": "Indice de réputation = 50 + 50 × (positives − négatives) / mentions analysées (positives, négatives, neutres, mixtes), affiché à partir de {min} mentions analysées. Les republications d'un même contenu comptent une fois ; les mentions jugées hors sujet (homonymes) sont exclues. Pics et sujets émergents : écart z = (observé − moyenne) / √moyenne sur les {days} jours précédents. Détails : docs/REPUTATION_METHODOLOGY.md.",
+        "meth.body": "Indice de réputation = 50 + 50 × (positives − négatives) / mentions analysées (positives, négatives, neutres, mixtes), affiché à partir de {min} mentions analysées. Les republications d'un même contenu comptent une fois ; les mentions jugées hors sujet (homonymes) sont exclues. Pics et sujets émergents : écart z = (observé − moyenne) / √moyenne sur les {days} jours précédents.",
         "rec.crisis_active": "Une crise est en cours : désignez un responsable, préparez une réponse factuelle et suivez l'évolution des mentions négatives plusieurs fois par jour.",
         "rec.escalation": "{n} mention(s) négative(s) principale(s) contiennent un appel au boycott ou une menace d'escalade : traitez-les en priorité.",
         "rec.negative_rising": "La part négative passe de {before} % à {now} % : identifiez les sujets en cause dans la liste des mentions négatives.",
@@ -44,6 +45,7 @@ L: dict[str, dict[str, str]] = {
         "status.active": "Active", "status.resolved": "Résolue",
     },
     "ar": {
+        "sev.low": "منخفضة", "sev.medium": "متوسطة", "sev.high": "مرتفعة", "sev.critical": "حرجة",
         "title.daily": "التقرير اليومي للسمعة", "title.weekly": "التقرير الأسبوعي للسمعة",
         "title.monthly": "التقرير الشهري للسمعة", "title.crisis": "تقرير الأزمة",
         "title.competitor": "تقرير المنافسة", "title.custom": "تقرير السمعة",
@@ -70,7 +72,7 @@ L: dict[str, dict[str, str]] = {
         "lim.unanalysed": "{n} إشارة غير محللة و{u} بمشاعر غير مؤكدة: مستبعدة من المؤشر.",
         "lim.sources": "{n} مصدر نشط، منها {f} بأخطاء متكررة؛ {r} عملية جمع فاشلة خلال الفترة.",
         "lim.ai": "تُحدَّد المشاعر بمجموعة من نماذج الذكاء الاصطناعي (تصويت الأغلبية) ويمكن لمحلليكم تصحيحها؛ التصحيحات البشرية لها الأولوية.",
-        "meth.body": "مؤشر السمعة = 50 + 50 × (الإيجابية − السلبية) / الإشارات المحللة (إيجابية، سلبية، محايدة، مختلطة)، ويُعرض ابتداءً من {min} إشارة محللة. تُحتسب إعادة نشر المحتوى نفسه مرة واحدة؛ وتُستبعد الإشارات غير المتعلقة (تشابه الأسماء). الذروات والمواضيع الناشئة: الانحراف z = (الملاحظ − المتوسط) / √المتوسط على مدى الأيام الـ{days} السابقة. التفاصيل: docs/REPUTATION_METHODOLOGY.md.",
+        "meth.body": "مؤشر السمعة = 50 + 50 × (الإيجابية − السلبية) / الإشارات المحللة (إيجابية، سلبية، محايدة، مختلطة)، ويُعرض ابتداءً من {min} إشارة محللة. تُحتسب إعادة نشر المحتوى نفسه مرة واحدة؛ وتُستبعد الإشارات غير المتعلقة (تشابه الأسماء). الذروات والمواضيع الناشئة: الانحراف z = (الملاحظ − المتوسط) / √المتوسط على مدى الأيام الـ{days} السابقة.",
         "rec.crisis_active": "توجد أزمة جارية: عيّنوا مسؤولًا، وأعدّوا ردًا مبنيًا على الوقائع، وتابعوا تطور الإشارات السلبية عدة مرات يوميًا.",
         "rec.escalation": "{n} من أبرز الإشارات السلبية تتضمن دعوة للمقاطعة أو تهديدًا بالتصعيد: عالجوها أولًا.",
         "rec.negative_rising": "ارتفعت نسبة السلبية من {before}٪ إلى {now}٪: حدّدوا المواضيع المسببة في قائمة الإشارات السلبية.",
@@ -84,6 +86,7 @@ L: dict[str, dict[str, str]] = {
         "status.active": "نشطة", "status.resolved": "محلولة",
     },
     "en": {
+        "sev.low": "Low", "sev.medium": "Medium", "sev.high": "High", "sev.critical": "Critical",
         "title.daily": "Daily reputation report", "title.weekly": "Weekly reputation report",
         "title.monthly": "Monthly reputation report", "title.crisis": "Crisis report",
         "title.competitor": "Competitor report", "title.custom": "Reputation report",
@@ -110,7 +113,7 @@ L: dict[str, dict[str, str]] = {
         "lim.unanalysed": "{n} mention(s) not analysed and {u} with uncertain sentiment: excluded from the index.",
         "lim.sources": "{n} active source(s), {f} of them repeatedly failing; {r} failed collection(s) in the period.",
         "lim.ai": "Sentiment is assigned by an ensemble of AI models (majority vote) and can be corrected by your analysts; human corrections take precedence.",
-        "meth.body": "Reputation index = 50 + 50 × (positive − negative) / analysed mentions (positive, negative, neutral, mixed), shown from {min} analysed mentions. Reposts of the same content count once; mentions judged off-topic (homonyms) are excluded. Spikes and emerging topics: z = (observed − average) / √average over the previous {days} days. Details: docs/REPUTATION_METHODOLOGY.md.",
+        "meth.body": "Reputation index = 50 + 50 × (positive − negative) / analysed mentions (positive, negative, neutral, mixed), shown from {min} analysed mentions. Reposts of the same content count once; mentions judged off-topic (homonyms) are excluded. Spikes and emerging topics: z = (observed − average) / √average over the previous {days} days.",
         "rec.crisis_active": "A crisis is ongoing: name an owner, prepare a factual response and follow negative mentions several times a day.",
         "rec.escalation": "{n} top negative mention(s) call for a boycott or threaten escalation: handle them first.",
         "rec.negative_rising": "The negative share went from {before}% to {now}%: identify the issues in the negative mentions list.",

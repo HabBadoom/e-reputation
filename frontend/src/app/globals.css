@@ -53,7 +53,7 @@ h1 { letter-spacing: -0.025em; font-weight: 700; }
   .card  { @apply rounded-xl border border-line bg-paper-raised shadow-card dark:shadow-none; }
 }
 
-/* Analytics printable report (/print/analytics): white label, one tab per page. */
+/* Analytics printable report (/print/analytics): AynPulse identity, one tab per page. */
 @media print {
   @page { margin: 12mm; }
   .kpi-num { color: rgb(11 18 32); background: none; }

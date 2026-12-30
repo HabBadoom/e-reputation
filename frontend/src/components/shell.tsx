@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useI18n } from "@/components/providers";
+import { Logo } from "@/components/logo";
 import { NavIcon } from "@/components/nav-icons";
 import { LangSwitcher, ThemeSwitcher } from "@/components/ui";
 import { api, ApiError, type Me } from "@/lib/api";
@@ -15,15 +16,10 @@ import { useMe } from "@/lib/session";
 // Frame shared by the two spaces: the client workspace ((app)/layout) and the administration
 // console ((platform)/layout). Each one gives its own menu and header.
 
-/** Wordmark: "Ayn" + a pulsing volt dot + "Pulse". */
-function Logo({ admin }: { admin: boolean }) {
+function SpaceLogo({ admin }: { admin: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1.5 font-display text-lg font-bold tracking-tight text-white">
-      <span className="relative inline-flex h-2.5 w-2.5" aria-hidden>
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-volt opacity-60 motion-reduce:hidden" />
-        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-volt shadow-[0_0_10px_#b6ff3b]" />
-      </span>
-      <span>Ayn<span className="text-volt">Pulse</span></span>
+    <span className="inline-flex items-center gap-1.5">
+      <Logo />
       {admin && <span className="rounded-full bg-volt px-2 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-wide text-volt-ink">Admin</span>}
     </span>
   );
@@ -136,7 +132,7 @@ export function Shell({ sections, home, email, header, bell, banner, other, admi
       {/* Navigation: dark in both themes (Talkwalker-like), volt (fluo green) as the signature. */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-nav-line bg-nav text-nav-text md:flex">
         <div className="flex items-center justify-between border-b border-nav-line px-5 py-3.5">
-          <Logo admin={admin} />
+          <SpaceLogo admin={admin} />
           {bell}
         </div>
         {menu}
@@ -147,7 +143,7 @@ export function Shell({ sections, home, email, header, bell, banner, other, admi
           <div className="absolute inset-y-0 start-0 flex h-dvh w-[85%] max-w-xs flex-col border-e border-nav-line bg-nav text-nav-text shadow-2xl"
                onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
             <div className="flex items-center justify-between border-b border-nav-line px-5 py-3">
-              <Logo admin={admin} />
+              <SpaceLogo admin={admin} />
               <button type="button" autoFocus onClick={() => setOpen(false)} aria-label={t("common.close")}
                       className="inline-flex h-10 w-10 items-center justify-center rounded text-white hover:bg-nav-hover">
                 <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
@@ -170,7 +166,7 @@ export function Shell({ sections, home, email, header, bell, banner, other, admi
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
           </button>
-          <Link href={home}><Logo admin={admin} /></Link>
+          <Link href={home}><SpaceLogo admin={admin} /></Link>
           <span className="inline-flex h-10 w-10 items-center justify-center">
             {bell}
           </span>
