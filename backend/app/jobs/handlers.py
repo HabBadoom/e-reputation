@@ -62,6 +62,10 @@ def nlp_analyze(db: Session, job: Job) -> None:
     if job.tenant_id is None:
         raise PermanentJobError("nlp.analyze needs a tenant")
     stats = analyze_mentions(db, job.tenant_id, ids)
+    if stats.get("stopped") == "rate_limited":
+        from app.nlp.budget import retry_soon
+        stats["retried_later"] = retry_soon(db, job.tenant_id, ids,
+                                            int(job.payload.get("tries") or 0))
     log.info("nlp_analyzed", extra=stats)
     # New labels can change trends, spikes and crises: evaluate soon (once while pending).
     from sqlalchemy import text

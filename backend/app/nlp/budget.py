@@ -22,6 +22,9 @@ from app.db.models import MentionAnalysis, Tenant
 
 log = logging.getLogger("repintel.nlp.budget")
 QUOTA = "ai_quota_reached"
+# Analysis stopped for a reason that passes: our budget, or the provider refusing calls (too
+# many this minute, or no credit left). These mentions are analysed later, never dropped.
+PAUSED = (QUOTA, "rate_limited", "quota_exceeded")
 REQUEUE_MAX = 2000                      # per organization and run
 THRESHOLDS = (0.8, 1.0)
 
@@ -60,8 +63,8 @@ def summary(db: Session, tenant_id: uuid.UUID, now: datetime | None = None) -> d
     limit = _limit(db, tenant_id, "max_ai_calls_per_month")
     used = _used(db, tenant_id, now)
     blocked = db.scalar(select(func.count()).select_from(MentionAnalysis).where(
-        MentionAnalysis.tenant_id == tenant_id, MentionAnalysis.status == "pending",
-        MentionAnalysis.error == QUOTA)) or 0
+        MentionAnalysis.tenant_id == tenant_id,
+        MentionAnalysis.status.in_(("pending", "failed")), MentionAnalysis.error.in_(PAUSED))) or 0
     return {"used": used, "limit": limit, "blocked": int(blocked),
             "cost_per_mention": cost_per_mention(),
             "share": round(used / limit, 4) if limit else None}
@@ -69,7 +72,7 @@ def summary(db: Session, tenant_id: uuid.UUID, now: datetime | None = None) -> d
 
 def requeue(db: Session, tenant_id: uuid.UUID) -> int:
     """Queue as many budget-blocked mentions as the remaining budget allows (newest first).
-    They keep their `ai_quota_reached` reason until analysed."""
+    They keep their reason until analysed."""
     from app.jobs.queue import enqueue
     from app.modules.billing.entitlements import _limit, remaining_this_month
     left = remaining_this_month(db, tenant_id, "max_ai_calls_per_month")
@@ -80,8 +83,9 @@ def requeue(db: Session, tenant_id: uuid.UUID) -> int:
         return 0
     ids = [str(i) for i in db.scalars(
         select(MentionAnalysis.mention_id).where(
-            MentionAnalysis.tenant_id == tenant_id, MentionAnalysis.status == "pending",
-            MentionAnalysis.error == QUOTA)
+            MentionAnalysis.tenant_id == tenant_id,
+            MentionAnalysis.status.in_(("pending", "failed")),
+            MentionAnalysis.error.in_(PAUSED))
         .order_by(MentionAnalysis.mention_id).limit(room))]
     size = get_settings().nlp_batch_size
     for i in range(0, len(ids), size):
@@ -137,3 +141,20 @@ def daily(db: Session, tenant_id: uuid.UUID, now: datetime) -> dict[str, int]:
         limit = _limit(db, tenant_id, "max_ai_calls_per_month") or 0
         out["notified"] = notify(db, tenant_id, hits, _used(db, tenant_id, now), limit)
     return out
+
+
+def retry_soon(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.UUID],
+               tries: int) -> int:
+    """After "too many calls this minute": the mentions of the batch left aside are tried again
+    a few minutes later, five times at most; the nightly run takes over afterwards."""
+    from app.jobs.queue import enqueue
+    if tries >= 5:
+        return 0
+    left = [str(i) for i in db.scalars(select(MentionAnalysis.mention_id).where(
+        MentionAnalysis.tenant_id == tenant_id, MentionAnalysis.mention_id.in_(mention_ids),
+        MentionAnalysis.status == "pending", MentionAnalysis.error == "rate_limited"))]
+    if left:
+        enqueue(db, "nlp.analyze", {"mention_ids": left, "tries": tries + 1},
+                tenant_id=tenant_id, max_attempts=3,
+                run_after=datetime.now(UTC) + timedelta(minutes=5 * (tries + 1)))
+    return len(left)

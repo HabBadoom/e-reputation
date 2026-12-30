@@ -218,6 +218,28 @@ def test_marketing_report_with_ai_checked(setup, monkeypatch):
     assert FakeLLM.calls == 1                       # same data: the checked answer is cached
 
 
+def test_report_waits_when_too_many_calls_were_made(setup, monkeypatch):
+    from app.modules.analytics import insights
+    from app.nlp.llm import LLMError
+    api, pauses, answers = setup, [], []
+
+    class Busy(FakeLLM):
+        def complete_json(self, **kw):
+            answers.append(1)
+            if len(answers) == 1:
+                raise LLMError("rate_limited", fatal=True, retry_after=12)
+            return super().complete_json(**kw)
+
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("sk-test"))
+    monkeypatch.setattr(get_settings(), "nlp_models", ["test-model"])
+    monkeypatch.setattr("app.nlp.llm.get_provider", lambda: Busy())
+    monkeypatch.setattr(insights.time, "sleep", pauses.append)
+    rep = _post(api, locale="fr").json()
+    drain()
+    assert api.get(f"/api/v1/reports/{rep['id']}/one-page").json()["mode"] == "ai"
+    assert 12 in pauses and len(answers) == 2
+
+
 def test_fit_cuts_at_a_sentence_or_between_words():
     assert one_page.fit("Une phrase. Une autre phrase bien plus longue que la limite.", 20) \
         == "Une phrase."

@@ -19,6 +19,7 @@ from app.db.models import (
     MentionAnalysis,
 )
 from app.nlp import metrics
+from app.nlp.budget import PAUSED, reserve
 from app.nlp.detect import detect
 from app.nlp.ensemble import ANALYSIS_VERSION, Ensemble, build_ensemble
 from app.nlp.llm import LLMError, get_provider
@@ -73,7 +74,6 @@ def analyze_mentions(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.U
     from app.billing import usage
     from app.billing.usage import CountingProvider
     from app.modules.billing.entitlements import _limit, remaining_this_month
-    from app.nlp.budget import reserve
 
     kept = reserve(_limit(db, tenant_id, "max_ai_calls_per_month"))   # for the reports
     blocked, note = _gate(db)
@@ -117,7 +117,8 @@ def analyze_mentions(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.U
                 usage.record(db, tenant_id, "ai_calls", meter.calls - before[0], mention=m.id)
                 usage.record(db, tenant_id, "ai_tokens", meter.tokens - before[1], mention=m.id)
         except LLMError as e:
-            a.status, a.error = "failed", e.reason
+            # Refused for now (rate, credit): waits for its turn instead of being given up.
+            a.status, a.error = ("pending" if e.reason in PAUSED else "failed"), e.reason
             stats["failed"] += 1
             if e.fatal:
                 stop = e.reason       # auth/quota: don't hammer the provider
@@ -170,7 +171,7 @@ def effective(a: MentionAnalysis | None) -> dict[str, Any]:
         "arbitration_used": a.arbitration_used, "corrected": a.corrected_at is not None,
         "analysed_at": a.analysed_at,
         # the AI budget is the operator's business: clients only see "pending"
-        "error": None if a.error == "ai_quota_reached" else a.error,
+        "error": None if a.error in PAUSED else a.error,
     }
 
 

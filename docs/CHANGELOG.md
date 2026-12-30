@@ -7,6 +7,9 @@ No migration.
 ### Removed
 - "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
 
+### Fixed
+- When the AI provider refuses calls (too many in a minute, or no credit left), mentions wait and are analysed later instead of being left aside for good, and one-page reports wait up to 2.5 minutes before going without AI. The two causes are told apart in the logs and by `scripts/ai-status.sh`, which makes one tiny test call. Clients no longer see the provider's error on a mention.
+
 ### Added
 - One-page reports without AI: a "Recommandations" block, one fixed recommendation per signal, the risks first. The signals are titled "Insights".
 - The analysis of mentions leaves 2 % of the monthly AI calls (50 at most) for the reports and insights, so that a month of heavy collection no longer leaves the reports without AI. `scripts/ai-status.sh` and the log line `ai_text_skipped` tell operators why an AI text is missing.

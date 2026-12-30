@@ -12,9 +12,11 @@ from app.core.config import get_settings
 
 
 class LLMError(Exception):
-    def __init__(self, reason: str, detail: str = "", *, fatal: bool = False) -> None:
+    def __init__(self, reason: str, detail: str = "", *, fatal: bool = False,
+                 retry_after: float | None = None) -> None:
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
+        self.retry_after = retry_after     # seconds, when the provider says it
         self.fatal = fatal     # stop calling the provider for the rest of the job
 
 
@@ -36,6 +38,13 @@ class LLMProvider(Protocol):
 @lru_cache
 def openai_client() -> httpx.Client:
     return httpx.Client(timeout=60.0)
+
+
+def _seconds(v: str | None) -> float | None:
+    try:
+        return max(0.0, float(v)) if v else None
+    except ValueError:
+        return None
 
 
 class OpenAIProvider:
@@ -63,7 +72,13 @@ class OpenAIProvider:
         if r.status_code in (401, 403):
             raise LLMError("auth_failed", "OpenAI rejected the API key", fatal=True)
         if r.status_code == 429:
-            raise LLMError("rate_limited", "OpenAI rate limit or quota reached", fatal=True)
+            # No credit left (waiting is useless), or too many tokens this minute (it is not).
+            if "insufficient_quota" in r.text:
+                raise LLMError("quota_exceeded", "OpenAI credit used up", fatal=True)
+            if "Request too large" in r.text:
+                raise LLMError("request_too_large", "over the tokens-per-minute limit")
+            raise LLMError("rate_limited", "OpenAI rate limit reached", fatal=True,
+                           retry_after=_seconds(r.headers.get("retry-after")))
         if r.status_code == 404:
             raise LLMError("model_not_found", model, fatal=True)
         if r.status_code >= 400:

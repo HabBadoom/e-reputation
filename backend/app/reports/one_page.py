@@ -630,7 +630,8 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         raw = ins.ask_ai(db, tenant_id, system=f"{SYSTEM_BASE}\n\n{SYSTEMS[template]}",
                          payload=payload, schema=SCHEMAS[template],
                          schema_name=f"onepage_{template}", prompt=prompt,
-                         daily_key=f"reports:onepage:{tenant_id}", per_day=20)
+                         daily_key=f"reports:onepage:{tenant_id}", per_day=20,
+                         patience=150)
         if raw is None:
             return data
         names = [name] + [e.entity for e in comp.entities]

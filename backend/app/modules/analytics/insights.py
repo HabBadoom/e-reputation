@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import math
+import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -395,9 +396,10 @@ def write_cache(db: Session, tenant_id: uuid.UUID, key: str, body: Any) -> None:
 
 def ask_ai(db: Session, tenant_id: uuid.UUID, *, system: str, payload: str,
            schema: dict, schema_name: str, prompt: str, daily_key: str,
-           per_day: int) -> dict | None:
+           per_day: int, patience: float = 0) -> dict | None:
     """One AI call on `payload` (escaped inside <data>), within the plan's monthly AI calls
-    and `per_day`; None without AI (not configured, not authorised, budget, cap, error)."""
+    and `per_day`; None without AI (not configured, not authorised, budget, cap, error).
+    `patience`: seconds a background job may wait when too many calls were made this minute."""
     from app.billing import usage
     from app.core.errors import RateLimited
     from app.core.rate_limit import get_limiter
@@ -422,12 +424,19 @@ def ask_ai(db: Session, tenant_id: uuid.UUID, *, system: str, payload: str,
         return without("daily_cap")
     s = get_settings()
     safe = payload.replace("<", "\\u003c").replace(">", "\\u003e")
-    try:
-        res = get_provider().complete_json(
-            model=s.insights_model or s.agent_model or s.nlp_models[0], system=system,
-            user=f"<data>\n{safe}\n</data>", schema=schema, schema_name=schema_name)
-    except LLMError as e:
-        return without(f"provider_error:{e.reason}")
+    waited = 0.0
+    while True:
+        try:
+            res = get_provider().complete_json(
+                model=s.insights_model or s.agent_model or s.nlp_models[0], system=system,
+                user=f"<data>\n{safe}\n</data>", schema=schema, schema_name=schema_name)
+            break
+        except LLMError as e:
+            pause = min(max(e.retry_after or 20.0, 5.0), 60.0)
+            if e.reason != "rate_limited" or waited + pause > patience:
+                return without(f"provider_error:{e.reason}")
+            waited += pause
+            time.sleep(pause)
     usage.record(db, tenant_id, "ai_calls", 1, prompt=prompt)
     usage.record(db, tenant_id, "ai_tokens", res.input_tokens + res.output_tokens,
                  prompt=prompt)

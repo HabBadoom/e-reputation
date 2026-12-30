@@ -33,7 +33,7 @@ def openai(monkeypatch):
         body = json.loads(req.content)
         state["calls"].append({"body": body, "auth": req.headers.get("authorization")})
         if state["status"] != 200:
-            return httpx.Response(state["status"], json={"error": {"message": "nope"}})
+            return httpx.Response(state["status"], json={"error": state.get("error") or {"message": "nope"}})
         name = body["response_format"]["json_schema"]["name"]
         if name == "arbitration":
             out = {"sentiment": state["arbiter"], "about_target": "yes", "sarcasm": "no",
@@ -146,6 +146,35 @@ def test_auth_failure_stops_the_batch(make_user, openai):
     statuses = sorted(ms[i]["analysis"]["status"] for i in ids)
     assert statuses == ["failed", "pending", "pending"]   # one call, then stop
     assert len(openai["calls"]) == 1
+
+
+@pytest.mark.parametrize(("body", "retried"), [
+    ({"code": "rate_limit_exceeded"}, True), ({"code": "insufficient_quota"}, False)])
+def test_refused_calls_are_taken_up_again(make_user, openai, owner_engine, body, retried):
+    """Too many calls this minute, or no credit left: the mentions wait, none is given up."""
+    from sqlalchemy import text
+
+    from app.nlp import budget
+    api = make_user()
+    b = _brand(api)
+    ids = [_mention(api, b, "", f"Djezzy khayeb {i}") for i in range(3)]
+    openai["status"], openai["error"] = 429, body
+    ms = _analyze(api)
+    # Nothing about the provider in what the client receives.
+    assert {(ms[i]["analysis"]["status"], ms[i]["analysis"]["error"]) for i in ids} == {
+        ("pending", None)}
+    assert len(openai["calls"]) == 1
+    with owner_engine.begin() as c:
+        later = c.scalar(text("SELECT count(*) FROM jobs WHERE kind = 'nlp.analyze' AND "
+                              "tenant_id = :t AND run_after > now()"), {"t": api.tenant_id})
+    assert later == (1 if retried else 0)
+    openai["status"] = 200
+    with session_scope() as db:                                 # the nightly run
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        assert budget.requeue(db, uuid.UUID(api.tenant_id)) == 3
+    drain()
+    done = {m["id"]: m for m in api.get("/api/v1/mentions").json()["items"]}
+    assert all(done[i]["analysis"]["status"] == "done" for i in ids)
 
 
 def test_corrections_filters_and_permissions(make_user, openai):
