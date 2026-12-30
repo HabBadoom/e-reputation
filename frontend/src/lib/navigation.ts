@@ -14,7 +14,6 @@ export const CLIENT_NAV: NavSection[] = [
   ] },
   { id: "monitoring", title: "nav.sec.monitoring", items: [
     { href: "/monitoring", key: "nav.monitoring", perm: "monitoring:read" },
-    { href: "/coverage", key: "nav.coverage", perm: "monitoring:read" },
     { href: "/mentions", key: "nav.mentions", perm: "mentions:read" },
     { href: "/alerts", key: "nav.alerts", perm: "alerts:read" },
   ] },

@@ -26,7 +26,6 @@ from app.modules.analytics.router import router as analytics_router
 from app.modules.analytics.share import router as share_router
 from app.modules.auth.router import router as auth_router
 from app.modules.autonomy.router import admin_router as autonomy_admin_router
-from app.modules.autonomy.router import router as autonomy_router
 from app.modules.billing.router import router as billing_router
 from app.modules.brands.router import router as brands_router
 from app.modules.browser.router import router as browser_router
@@ -157,7 +156,7 @@ def create_app() -> FastAPI:
               alerts_router,
               reports_router,
               browser_router,
-              ai_router, billing_router, admin_router, social_router, autonomy_router,
+              ai_router, billing_router, admin_router, social_router,
               autonomy_admin_router, onboarding_router, sector_catalog_router,
               brand_assistant_router):
         v1.include_router(r)

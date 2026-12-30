@@ -121,8 +121,8 @@ syncs after configuration should be watched (Social sources → History).
 ## Autonomous monitoring (0.12)
 
 The client only enters names; the platform decides where to look in Algeria and its agents
-manage the sources (product-owner decisions 2026-12-02 and 2026-12-03). Clients see the
-coverage of their projects, never sources, candidates or providers.
+manage the sources (product-owner decisions 2026-12-02 and 2026-12-03). Clients see
+neither sources, candidates, providers nor coverage (the page was removed on 2026-12-30).
 
 - **Automatic searches** (`app/social/auto.py::reconcile`): the first
   `REPINTEL_AUTO_SOCIAL_BRAND_TERMS` (3) terms of the brand and, when the project includes
@@ -157,9 +157,9 @@ coverage of their projects, never sources, candidates or providers.
   address looks like a personal profile's, and personal profiles are never followed. They wait
   in the agents' queue (console → Sources sociales). Google only indexes part of these networks:
   discovery finds what is indexed, not everything.
-- **Coverage**: the client sees, per network, whether AynPulse covers it and how many mentions
-  arrived in 30 days, whatever collected them (Apify, YouTube API, Scanner, web search); agents
-  see providers, automatic sources, candidates and the Scanner share.
+- **Coverage** (console only): per network, mentions of the last 30 days whatever collected them
+  (Apify, YouTube API, Scanner, web search), providers, automatic sources, candidates and the
+  Scanner share.
 - **One search**: Scanner deliveries are shown to clients as posts of their network
   (`app/modules/mentions/present.py`): no Scanner wording, agent or collection ids, or internal
   links.
@@ -191,7 +191,7 @@ coverage of their projects, never sources, candidates or providers.
 See API_DOCUMENTATION: `/admin/tenants/{tid}/social-sources…` (platform agents),
 `/admin/social/suggestions`, `/admin/tenants/{tid}/suggestions/{sid}/accept|dismiss`,
 `/admin/tenants/{tid}/monitoring-projects/{pid}/automation|coverage|discover`; for clients
-`/monitoring-projects/{id}/coverage` and `/onboarding/variants`.
+`/onboarding/variants`.
 
 
 ## Websites found by the web search (0.27.1)

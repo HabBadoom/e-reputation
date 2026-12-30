@@ -174,7 +174,6 @@ function ProjectRow({ p, canWrite }: { p: MonitoringProject; canWrite: boolean }
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={`/coverage?project=${p.id}`}><Button variant="ghost">{t("nav.coverage")}</Button></Link>
           <Button variant="ghost" onClick={() => setOpen(!open)}>{t(open ? "monitoring.hide" : "monitoring.details")}</Button>
           {canWrite && <>
             <Button onClick={() => run.mutate()} disabled={run.isPending}>{t("monitoring.runNow")}</Button>

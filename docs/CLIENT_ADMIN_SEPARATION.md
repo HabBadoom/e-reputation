@@ -10,12 +10,12 @@ One Next.js application with a single layout and menu for everyone; 246 API rout
 
 - One domain. `/dashboard`, `/mentions`, `/subscription`… for clients; `/admin/…` for the AynPulse team, with its own layout and compulsory two-step verification. The Scanner keeps its address and accounts.
 - After signing in: `/admin` for the team, `/dashboard` for clients, `/subscription` for a billing manager.
-- Former addresses redirect: `/billing` → `/subscription`, `/browser` → `/admin/collectors`, `/ai-agents` → `/admin/agents`, `/nlp` → `/admin/nlp`, `/audit` → `/admin/audit`, `/admin/tenants/:id` → `/admin/organizations/:id`.
+- Former addresses redirect: `/billing` → `/subscription`, `/coverage` → `/monitoring`, `/browser` → `/admin/collectors`, `/ai-agents` → `/admin/agents`, `/nlp` → `/admin/nlp`, `/audit` → `/admin/audit`, `/admin/tenants/:id` → `/admin/organizations/:id`.
 
 | Client menu | |
 |---|---|
 | Pilotage | Tableau de bord, Marques |
-| Monitoring | Surveillance, Couverture, Mentions, Alertes |
+| Monitoring | Surveillance, Mentions, Alertes |
 | Intelligence | Analyses, Rapports |
 | Mon organisation | Sources, Équipe, Paramètres, Mon abonnement |
 | Compte personnel | Mon compte |

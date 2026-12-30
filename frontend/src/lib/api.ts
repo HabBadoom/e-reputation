@@ -478,8 +478,8 @@ export type ChannelKey = "web" | "rss" | "facebook" | "instagram" | "youtube" | 
 export type ChannelStatus = "active" | "no_source" | "not_configured" | "blocked";
 export type NotReachable = "facebook_search" | "private_groups" | "personal_profiles" | "stories" | "x" | "tiktok_linkedin_comments" | "private_messages";
 export interface CoverageChannel { key: ChannelKey; status: ChannelStatus; sources: number; mentions_30d: number; last_success_at: string | null }
-export interface CoverageInfo { project_id: string; languages: string[]; not_reachable: NotReachable[]; channels: CoverageChannel[] }
-export interface AdminCoverage extends Omit<CoverageInfo, "channels"> {
+export interface AdminCoverage {
+  project_id: string; languages: string[]; not_reachable: NotReachable[];
   auto_social: boolean; facebook_discovery: FacebookDiscovery; discovery_at: string | null;
   channels: (CoverageChannel & { provider: string; auto_sources: number; pending_suggestions: number; scanner_30d: number; note: string })[];
 }

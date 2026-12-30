@@ -424,6 +424,10 @@ def test_scanner_deliveries_are_shown_as_their_network(make_user, owner_engine):
     sid = _scanner_mention(owner_engine, api, b["id"],
                            url="https://scanner.aynpulse/collection/123", domain="scanner.aynpulse",
                            platform="instagram")
+    # Coverage, for the agents: the delivered mention counts for Instagram
+    cov = api.get(f"{S(api)}/monitoring-projects/{p['id']}/coverage").json()
+    ch = {c["key"]: c for c in cov["channels"]}
+    assert ch["instagram"]["mentions_30d"] == 1 and ch["instagram"]["scanner_30d"] == 1
     _client(api, owner_engine)
     m = next(x for x in api.get("/api/v1/mentions").json()["items"] if x["id"] == sid)
     assert m["collection_method"] == "social" and m["verification_status"] == "social_record"
@@ -442,14 +446,6 @@ def test_scanner_deliveries_are_shown_as_their_network(make_user, owner_engine):
     assert {x["key"] for x in dash["by_method"]} == {"social"}
     assert all(x["key"] != "scanner.aynpulse" for x in dash["top_domains"])
 
-    # Coverage: Instagram counts as covered through the delivered mention
-    cov = api.get(f"/api/v1/monitoring-projects/{p['id']}/coverage").json()
-    ch = {c["key"]: c for c in cov["channels"]}
-    assert ch["instagram"]["mentions_30d"] == 1 and ch["instagram"]["status"] == "active"
-    assert set(ch["instagram"]) == {"key", "status", "sources", "mentions_30d",
-                                    "last_success_at"}
-    assert "scanner" not in ch and "scanner" not in json.dumps(cov).lower()
-
 
 def test_coverage_for_the_agents(make_user, apify, youtube, google):  # noqa: F811
     api = make_user()
@@ -466,10 +462,8 @@ def test_coverage_for_the_agents(make_user, apify, youtube, google):  # noqa: F8
     assert ch["instagram"]["pending_suggestions"] == 2
     assert ch["linkedin"]["status"] == "no_source"
     assert "facebook_search" in cov["not_reachable"]
-    client = api.get(f"/api/v1/monitoring-projects/{p['id']}/coverage").json()
-    assert {c["key"] for c in client["channels"]} == set(ch)
-    assert make_user().get(f"/api/v1/monitoring-projects/{p['id']}/coverage"
-                           ).status_code == 404
+    # Not part of the client space.
+    assert api.get(f"/api/v1/monitoring-projects/{p['id']}/coverage").status_code == 404
 
 
 

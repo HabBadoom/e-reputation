@@ -24,6 +24,7 @@ export default {
   async redirects() {
     return [
       ["/billing", "/subscription"],
+      ["/coverage", "/monitoring"],
       ["/browser", "/admin/collectors"],
       ["/ai-agents", "/admin/agents"],
       ["/nlp", "/admin/nlp"],

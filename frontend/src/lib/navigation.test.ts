@@ -14,7 +14,7 @@ describe("client menu", () => {
   it("follows the agreed sections and order for an owner", () => {
     expect(clientMenu(OWNER).map((s) => [s.id, s.items.map((i) => i.href)])).toEqual([
       ["steering", ["/dashboard", "/brands"]],
-      ["monitoring", ["/monitoring", "/coverage", "/mentions", "/alerts"]],
+      ["monitoring", ["/monitoring", "/mentions", "/alerts"]],
       ["intelligence", ["/analytics", "/reports"]],
       ["organization", ["/sources", "/team", "/settings", "/subscription"]],
       ["personal", ["/account"]],

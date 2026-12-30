@@ -4,6 +4,9 @@
 
 No migration.
 
+### Removed
+- "Couverture" in the client space: menu, page, button on the projects and its API route. `/coverage` leads to `/monitoring`; the console keeps the coverage of each client. The set-up assistant now ends on "Surveillance".
+
 ### Security
 - Chart tooltips wrote names read on the internet (authors, hashtags, topics) as HTML: a crafted name could have run a script in the browser of a person hovering the chart. Every tooltip is now escaped.
 - Partial Content-Security-Policy on the client space, the console and the Scanner; patched `postcss` inside Next.js.

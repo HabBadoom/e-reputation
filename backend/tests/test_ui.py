@@ -37,7 +37,7 @@ SIZES = {"desktop": (1280, 860), "laptop": (1040, 760), "phone": (390, 844)}
 TABS = ("executive", "sentiment", "competition", "crisis", "audience", "press", "insights")
 CLIENT = ["/start", "/dashboard", "/brands", "/brands/{brand}", "/brands/assistant",
           "/brands/assistant/{draft}",
-          "/monitoring", "/coverage", "/mentions", "/mentions?view=replies", "/alerts",
+          "/monitoring", "/mentions", "/mentions?view=replies", "/alerts",
           *[f"/analytics?tab={t}&period=7d" for t in TABS],
           "/reports", "/reports/{report}", "/sources", "/team", "/settings", "/subscription",
           "/account", "/print/analytics?brand={brand}&period=7d",
