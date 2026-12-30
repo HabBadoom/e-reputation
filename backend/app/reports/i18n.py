@@ -4,7 +4,7 @@ from typing import Any
 
 L: dict[str, dict[str, str]] = {
     "fr": {
-        "sev.low": "Faible", "sev.medium": "Moyenne", "sev.high": "Élevée", "sev.critical": "Critique",
+        "sev.info": "Info", "sev.low": "Faible", "sev.medium": "Moyenne", "sev.high": "Élevée", "sev.critical": "Critique",
         "title.daily": "Rapport quotidien de réputation", "title.weekly": "Rapport hebdomadaire de réputation",
         "title.monthly": "Rapport mensuel de réputation", "title.crisis": "Rapport de crise",
         "title.competitor": "Rapport concurrentiel", "title.custom": "Rapport de réputation",
@@ -45,7 +45,7 @@ L: dict[str, dict[str, str]] = {
         "status.active": "Active", "status.resolved": "Résolue",
     },
     "ar": {
-        "sev.low": "منخفضة", "sev.medium": "متوسطة", "sev.high": "مرتفعة", "sev.critical": "حرجة",
+        "sev.info": "معلومة", "sev.low": "منخفضة", "sev.medium": "متوسطة", "sev.high": "مرتفعة", "sev.critical": "حرجة",
         "title.daily": "التقرير اليومي للسمعة", "title.weekly": "التقرير الأسبوعي للسمعة",
         "title.monthly": "التقرير الشهري للسمعة", "title.crisis": "تقرير الأزمة",
         "title.competitor": "تقرير المنافسة", "title.custom": "تقرير السمعة",
@@ -86,7 +86,7 @@ L: dict[str, dict[str, str]] = {
         "status.active": "نشطة", "status.resolved": "محلولة",
     },
     "en": {
-        "sev.low": "Low", "sev.medium": "Medium", "sev.high": "High", "sev.critical": "Critical",
+        "sev.info": "Info", "sev.low": "Low", "sev.medium": "Medium", "sev.high": "High", "sev.critical": "Critical",
         "title.daily": "Daily reputation report", "title.weekly": "Weekly reputation report",
         "title.monthly": "Monthly reputation report", "title.crisis": "Crisis report",
         "title.competitor": "Competitor report", "title.custom": "Reputation report",
