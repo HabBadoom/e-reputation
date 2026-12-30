@@ -177,12 +177,6 @@ def render_html(d: dict[str, Any], embed_fonts: bool = False) -> str:
     crisis_rows = [[c["brand"], tr(loc, "sev." + c["severity"].lower()), tr(loc, "status." + c["status"]),
                     _d(c["started_at"], True), _d(c["resolved_at"], True) or "—",
                     str(c["peak_negative"])] for c in d["crises"]]
-    h = d["health"]
-    limits = [tr(loc, "lim.coverage"),
-              tr(loc, "lim.undated", n=t["undated"]),
-              tr(loc, "lim.unanalysed", n=t["unanalysed"], u=t["uncertain"]),
-              tr(loc, "lim.sources", n=h["sources"], f=h["failing_sources"], r=h["failed_runs"]),
-              tr(loc, "lim.ai")]
     recs = [tr(loc, "rec." + code, **vals) for code, vals in d["recommendations"]]
 
     sections = [
@@ -213,13 +207,6 @@ def render_html(d: dict[str, Any], embed_fonts: bool = False) -> str:
         sections += [comp, mentions, topics]
     else:
         sections += [mentions, topics, comp]
-    sections += [
-        f'<h2>{escape(tr(loc, "limitations"))}</h2><ul>'
-        + "".join(f"<li>{escape(x)}</li>" for x in limits) + "</ul>",
-        f'<h2>{escape(tr(loc, "methodology"))}</h2><p>'
-        + escape(tr(loc, "meth.body", min=s.reputation_min_sample, days=s.trend_baseline_days))
-        + "</p>",
-    ]
     title = tr(loc, "title." + d["kind"])
     subject = d["brand"] or tr(loc, "all_brands")
     c = " : " if loc == "fr" else ": "

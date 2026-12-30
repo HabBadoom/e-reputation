@@ -126,6 +126,22 @@ def test_marketing_report_without_ai(setup):
     assert kpis["share_of_voice"]["value"] == round(100 * 22 / 23, 1)
 
 
+def test_short_history_gives_levels_not_changes():
+    def c(kind, tone="info", n=30, **p):
+        return {"kind": kind, "tone": tone, "mentions": n, "params": p, "drill": None,
+                "url": None, "group": kind, "score": 1.0}
+
+    got = one_page.absolute([
+        c("volume_up", pct=1065, n=233, prev=20), c("sov_up", "opportunity", points=62, pct=79),
+        c("nss_up", "opportunity", points=31.7, nss=-6.8, prev=-38.5),
+        c("topic_rising", topic="prix", n=18, prev=1, neg_pct=11),
+        c("complaints", "risk", n=6, prev=1, pct=3), c("threats", "risk", n=2)])
+    assert [(x["kind"], x["tone"], x["params"]) for x in got] == [
+        ("sov_level", "opportunity", {"pct": 79}), ("nss_level", "info", {"nss": -6.8}),
+        ("topic_main", "info", {"topic": "prix", "n": 18, "neg_pct": 11}),
+        ("complaints_level", "risk", {"n": 6}), ("threats", "risk", {"n": 2})]
+
+
 def test_insufficient_sample_no_score_no_ai(make_user, monkeypatch):
     api = make_user()
     b = api.post("/api/v1/brands", json={"name": "Djezzy"}).json()["id"]

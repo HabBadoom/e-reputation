@@ -122,11 +122,6 @@ def recommendations(d: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
             out.append(("competitor_ahead", {"competitor": lead["entity_name"]}))
     if t["uncertain"] + t["unanalysed"] >= max(5, 0.2 * max(t["total"], 1)):
         out.append(("review_uncertain", {"n": t["uncertain"] + t["unanalysed"]}))
-    if d["health"]["failing_sources"] or d["health"]["failed_runs"]:
-        out.append(("fix_collection", {"sources": d["health"]["failing_sources"],
-                                       "runs": d["health"]["failed_runs"]}))
-    if t["total"] and t["undated"] / t["total"] > 0.3:
-        out.append(("undated", {"pct": round(100 * t["undated"] / t["total"])}))
     if d["reputation"]["value"] is None:
         out.append(("small_sample", {"n": d["reputation"]["sample"],
                                      "min": get_settings().reputation_min_sample}))

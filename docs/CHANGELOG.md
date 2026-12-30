@@ -4,6 +4,14 @@
 
 No migration.
 
+### Removed
+- "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
+
+### Added
+- One-page reports without AI: a "Recommandations" block, one fixed recommendation per signal, the risks first. The signals are titled "Insights".
+- The analysis of mentions leaves 2 % of the monthly AI calls (50 at most) for the reports and insights, so that a month of heavy collection no longer leaves the reports without AI. `scripts/ai-status.sh` and the log line `ai_text_skipped` tell operators why an AI text is missing.
+- With a history too short to compare, one-page reports state levels ("79 % of the conversation") instead of changes against an incomplete period.
+
 ### Changed
 - The three families of PDF reports (Analytics, One-Page Marketing and Sales, daily to custom reports) share one design: navy band with the AynPulse logo, volt line, Space Grotesk and IBM Plex, colours of the interface. Analytics and the daily to custom reports carry the logo and the page number at the foot of every page. The Analytics report is no longer white label; the client's name stays in the header.
 - `backend/app/reports/identity.py` holds the logo (outlines), the embedded fonts and the footer; nothing is fetched when printing.

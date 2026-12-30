@@ -31,6 +31,12 @@ def cost_per_mention() -> int:
     return get_settings().nlp_annotators + 1
 
 
+def reserve(limit: int | None) -> int:
+    """Calls the analysis of mentions leaves for the reports and the insights (2 % of the
+    budget, 50 at most): a month of heavy collection must not leave the reports without AI."""
+    return min(50, limit // 50) if limit else 0
+
+
 # Same month as usage_this_month() and the plan limit: calendar month in Algiers time.
 USED_SQL = text("""
     SELECT coalesce(sum(quantity), 0) FROM usage_events
@@ -65,8 +71,10 @@ def requeue(db: Session, tenant_id: uuid.UUID) -> int:
     """Queue as many budget-blocked mentions as the remaining budget allows (newest first).
     They keep their `ai_quota_reached` reason until analysed."""
     from app.jobs.queue import enqueue
-    from app.modules.billing.entitlements import remaining_this_month
+    from app.modules.billing.entitlements import _limit, remaining_this_month
     left = remaining_this_month(db, tenant_id, "max_ai_calls_per_month")
+    if left is not None:
+        left -= reserve(_limit(db, tenant_id, "max_ai_calls_per_month"))
     room = REQUEUE_MAX if left is None else min(REQUEUE_MAX, left // cost_per_mention())
     if room <= 0:
         return 0
@@ -91,7 +99,9 @@ def crossed(db: Session, tenant_id: uuid.UUID, now: datetime) -> list[float]:
         return []
     before = _used(db, tenant_id, now, until=now - timedelta(days=1))
     after = _used(db, tenant_id, now)
-    return [t for t in THRESHOLDS if before < t * limit <= after]
+    # 100 %: no room left for one more mention, the reports' reserve set aside.
+    full = max(1, limit - reserve(limit) - cost_per_mention() + 1)
+    return [t for t in THRESHOLDS if before < min(t * limit, full) <= after]
 
 
 def notify(db: Session, tenant_id: uuid.UUID, thresholds: list[float], used: int,

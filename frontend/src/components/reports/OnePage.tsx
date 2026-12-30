@@ -59,6 +59,8 @@ const SENTIMENTS = ["positive", "neutral", "negative", "mixed"] as const;
 const SENT_COLOR: Record<string, string> = {
   positive: "bg-signal-pos", neutral: "bg-ink-mute", negative: "bg-signal-neg", mixed: "bg-signal-warn",
 };
+const ruleKey = (kind: string) => `op.rule.${kind.replace(/_level$/, "")}`;
+const NOW_KINDS = ["threats", "topic_negative", "channel_negative", "viral", "complaints", "complaints_level"];
 // Lists trimmed, one item at a time and in this order, while the printed page overflows.
 const TRIM: ("weak_signals" | "opportunities" | "risks" | "insights" | "recommendations" | "summary" | "objections")[] =
   ["weak_signals", "opportunities", "risks", "objections", "insights", "recommendations", "weak_signals", "insights",
@@ -115,6 +117,16 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     if (k.label === "share_of_voice") return `${n(k.value)} %`;
     return fmtNumber(k.value, locale, true);
   };
+  const signalParams = (x: OnePageData["signals"][number]) => {
+    const p: Record<string, string | number> = { ...x.params };
+    if (typeof p.channel === "string") p.channel = label("channel", p.channel);
+    if (typeof p.sentiment === "string") p.sentiment = label("sentiment", p.sentiment);
+    if (typeof p.topic === "string") p.topic = p.topic.replace(/_/g, " ");
+    return p;
+  };
+  // Without AI: one fixed recommendation per signal, the risks first.
+  const rules = data.signals.filter((x) => hasMessage(ruleKey(x.kind)))
+    .sort((a, b) => Number(b.tone === "risk") - Number(a.tone === "risk"));
   const quote = (ids: string[]) => ids.map((i) => data.verbatims[i]).find((v) => v && v.text);
   const s = data.visuals.sentiment ?? {};
   const sTotal = SENTIMENTS.reduce((a, k) => a + (s[k] ?? 0), 0);
@@ -287,15 +299,13 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
           )}
         </>
       ) : !data.insufficient && (
-        <Panel title={t("op.signals")}>
+        <>
+        <Panel title={t("op.insights")}>
           {data.signals.length ? (
             <ol className="space-y-2">
               {data.signals.map((x, k) => {
                 const key = `an.insight.${x.kind}`;
-                const p: Record<string, string | number> = { ...x.params };
-                if (typeof p.channel === "string") p.channel = label("channel", p.channel);
-                if (typeof p.sentiment === "string") p.sentiment = label("sentiment", p.sentiment);
-                if (typeof p.topic === "string") p.topic = p.topic.replace(/_/g, " ");
+                const p = signalParams(x);
                 return (
                   <li key={k} className="flex gap-2">
                     <span aria-hidden className={TONE[x.tone].cls}>{TONE[x.tone].mark}</span>
@@ -306,6 +316,22 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
             </ol>
           ) : <p className="text-ink-mute">{t("op.none")}</p>}
         </Panel>
+        {rules.length > 0 && (
+          <Panel title={t("op.recommendations")}>
+            <ol className="space-y-2">
+              {rules.map((x, k) => (
+                <li key={k} className="flex gap-3">
+                  <span className="font-semibold tabular-nums text-brand">{k + 1}</span>
+                  <p className="flex-1 font-semibold">{t(ruleKey(x.kind) as MessageKey, signalParams(x))}</p>
+                  <span className="shrink-0 text-sm text-ink-soft">
+                    {t(x.tone === "risk" ? "op.priority.high" : "op.priority.medium")} · {t(NOW_KINDS.includes(x.kind) ? "op.horizon.now" : "op.horizon.month")}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        )}
+        </>
       )}
 
       <footer className="mt-auto border-t border-line pt-3 text-sm text-ink-soft">

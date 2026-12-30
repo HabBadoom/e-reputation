@@ -72,8 +72,10 @@ def analyze_mentions(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.U
                       .where(Mention.tenant_id == tenant_id, Mention.id.in_(mention_ids))).all()
     from app.billing import usage
     from app.billing.usage import CountingProvider
-    from app.modules.billing.entitlements import remaining_this_month
+    from app.modules.billing.entitlements import _limit, remaining_this_month
+    from app.nlp.budget import reserve
 
+    kept = reserve(_limit(db, tenant_id, "max_ai_calls_per_month"))   # for the reports
     blocked, note = _gate(db)
     ensemble = None if blocked else make_ensemble()
     meter = None
@@ -87,7 +89,7 @@ def analyze_mentions(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.U
         if not blocked and not stop:
             left = remaining_this_month(db, tenant_id, "max_ai_calls_per_month")
             assert ensemble is not None
-            if left is not None and left < len(ensemble.annotators) + 1:
+            if left is not None and left < len(ensemble.annotators) + 1 + kept:
                 stop = "ai_quota_reached"      # plan's monthly AI budget used up
         a = db.get(MentionAnalysis, m.id) or MentionAnalysis(mention_id=m.id, tenant_id=tenant_id)
         db.add(a)

@@ -18,6 +18,7 @@ Clients never see a provider, the AI budget or why.
 
 import hashlib
 import json
+import logging
 import math
 import uuid
 from datetime import datetime, timedelta
@@ -35,6 +36,7 @@ from app.core.config import get_settings
 from app.db.session import get_db
 from app.modules.analytics import explore as ex
 
+log = logging.getLogger("repintel.insights")
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
 TOP = 5
@@ -402,23 +404,30 @@ def ask_ai(db: Session, tenant_id: uuid.UUID, *, system: str, payload: str,
     from app.modules.billing.entitlements import remaining_this_month
     from app.nlp.llm import LLMError, get_provider
     from app.nlp.service import OpenAIPolicy, ai_configured
-    if not ai_configured() or not OpenAIPolicy().check_permissions(db).allowed:
-        return None
+
+    def without(reason: str) -> None:
+        # For the operators (worker and API logs); the client only sees the page without AI.
+        log.warning("ai_text_skipped reason=%s prompt=%s tenant=%s", reason, prompt, tenant_id)
+
+    if not ai_configured():
+        return without("not_configured")
+    if not OpenAIPolicy().check_permissions(db).allowed:
+        return without("not_authorized")
     left = remaining_this_month(db, tenant_id, "max_ai_calls_per_month")
     if left is not None and left < 1:
-        return None
+        return without("monthly_budget_reached")
     try:
         get_limiter().hit(daily_key, per_day, 86400)
     except RateLimited:
-        return None
+        return without("daily_cap")
     s = get_settings()
     safe = payload.replace("<", "\\u003c").replace(">", "\\u003e")
     try:
         res = get_provider().complete_json(
             model=s.insights_model or s.agent_model or s.nlp_models[0], system=system,
             user=f"<data>\n{safe}\n</data>", schema=schema, schema_name=schema_name)
-    except LLMError:
-        return None
+    except LLMError as e:
+        return without(f"provider_error:{e.reason}")
     usage.record(db, tenant_id, "ai_calls", 1, prompt=prompt)
     usage.record(db, tenant_id, "ai_tokens", res.input_tokens + res.output_tokens,
                  prompt=prompt)

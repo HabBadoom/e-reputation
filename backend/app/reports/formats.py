@@ -63,7 +63,6 @@ def _cell(v: Any) -> Any:
 
 
 def to_csv(d: dict[str, Any]) -> bytes:
-    loc = d["locale"]
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["day", "total", "positive", "negative", "neutral", "mixed", "uncertain",
@@ -71,9 +70,6 @@ def to_csv(d: dict[str, Any]) -> bytes:
     for r in d["series"]:
         w.writerow([r["day"], r["total"], r["positive"], r["negative"], r["neutral"], r["mixed"],
                     r["uncertain"], r["unanalysed"]])
-    w.writerow([])
-    w.writerow([tr(loc, "limitations")])
-    w.writerow([_cell(tr(loc, "lim.coverage"))])
     return ("﻿" + buf.getvalue()).encode("utf-8")   # BOM: Excel opens UTF-8 correctly
 
 
@@ -111,8 +107,8 @@ def to_xlsx(d: dict[str, Any]) -> bytes:
         [tr(loc, "kpi.reputation"), rep["value"]],
         [tr(loc, "kpi.negative_share"), d["negative_share"]],
         [tr(loc, "kpi.sources"), t["domains"]],
-    ] + [[tr(loc, "recommendations"), tr(loc, "rec." + c, **v)] for c, v in d["recommendations"]]
-      + [[tr(loc, "limitations"), tr(loc, "lim.coverage")]], first=True)
+    ] + [[tr(loc, "recommendations"), tr(loc, "rec." + c, **v)] for c, v in d["recommendations"]],
+        first=True)
     sheet(tr(loc, "evolution"), ["day", "total", "positive", "negative", "neutral", "mixed",
                                  "uncertain", "unanalysed"],
           [[r["day"], r["total"], r["positive"], r["negative"], r["neutral"], r["mixed"],

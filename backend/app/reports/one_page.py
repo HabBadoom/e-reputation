@@ -463,6 +463,30 @@ def _sales(db: Session, ctx: Any, p: ex.Params, f: af.AnalyticsFilters, prev_sta
     return kpis, {"panels": panels}, facts
 
 
+def absolute(candidates: list[dict]) -> list[dict]:
+    """The signals said without the previous period, when the history is too short to compare:
+    levels instead of changes, and nothing that is only a change."""
+    out = []
+    for c in candidates:
+        k, p = c["kind"], c["params"]
+        if k in ("volume_up", "volume_down", "competitor_rising"):
+            continue
+        if k in ("nss_up", "nss_down"):
+            v = p["nss"]
+            tone = "opportunity" if v >= 10 else "risk" if v <= -10 else "info"
+            c = {**c, "kind": "nss_level", "tone": tone, "params": {"nss": v}, "drill": None}
+        elif k in ("sov_up", "sov_down"):
+            c = {**c, "kind": "sov_level", "params": {"pct": p["pct"]},
+                 "tone": "opportunity" if p["pct"] >= 50 else "info"}
+        elif k == "topic_rising":
+            c = {**c, "kind": "topic_main", "score": ins._impact(c["mentions"], 1.0, c["tone"]),  # noqa: SLF001
+                 "params": {x: p[x] for x in ("topic", "n", "neg_pct")}}
+        elif k in ("complaints", "purchase", "recommendations"):
+            c = {**c, "kind": f"{k}_level", "params": {"n": p["n"]}}
+        out.append(c)
+    return out
+
+
 def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str, query: str,
           lang: str) -> dict[str, Any]:
     """The report's data (RLS context of the tenant set by the caller; may commit)."""
@@ -519,7 +543,8 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         kpis, visuals, extra_facts = _sales(db, ctx, p, f, start - span, start, comparable,
                                             kpis[2], comp, lang)
     total = x.kpis["volume"].value or 0
-    ranked = ins.rank(int(total), ins.signals(db, f, name)[1])
+    found = ins.signals(db, f, name)[1]
+    ranked = ins.rank(int(total), found if comparable else absolute(found))
     themes, crises = watch.scan(db, f, ex._excluded_words(db, f), ex._merged_topics)  # noqa: SLF001
 
     facts: list[dict] = [{"id": k["id"], "label": k["label"], "value": k["value"],
@@ -542,9 +567,7 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
     for c in ranked:
         facts.append({"id": f"F{len(facts) + 1}", "label": f"signal:{c['kind']}",
                       "value": c["mentions"], "previous": None, "change": None,
-                      "details": c["params"] if comparable or c["kind"] in (
-                          "topic_negative", "topic_positive", "threats", "viral",
-                          "channel_negative", "competitor_better") else {}})
+                      "details": c["params"]})
     for t in themes[:8]:
         facts.append({"id": f"F{len(facts) + 1}", "label": f"theme:{t.status}:{t.label}",
                       "value": t.count, "previous": t.previous if comparable else None,
