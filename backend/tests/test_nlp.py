@@ -33,7 +33,8 @@ def openai(monkeypatch):
         body = json.loads(req.content)
         state["calls"].append({"body": body, "auth": req.headers.get("authorization")})
         if state["status"] != 200:
-            return httpx.Response(state["status"], json={"error": state.get("error") or {"message": "nope"}})
+            return httpx.Response(state["status"], json={
+                "error": state.get("error") or {"message": "nope"}})
         name = body["response_format"]["json_schema"]["name"]
         if name == "arbitration":
             out = {"sentiment": state["arbiter"], "about_target": "yes", "sarcasm": "no",
