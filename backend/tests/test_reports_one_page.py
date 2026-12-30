@@ -128,7 +128,7 @@ def test_marketing_report_without_ai(setup):
 
 def test_short_history_gives_levels_not_changes():
     def c(kind, tone="info", n=30, **p):
-        return {"kind": kind, "tone": tone, "mentions": n, "params": p, "drill": None,
+        return {"kind": kind, "tone": tone, "mentions": n, "params": {**p, "n": n}, "drill": None,
                 "url": None, "group": kind, "score": 1.0}
 
     got = one_page.absolute([

@@ -68,8 +68,8 @@ human decides whether it is a crisis.
 
 Sections: summary KPIs with the previous period, rule-based recommendations, daily chart, crises,
 top negative and positive mentions (with source, date and repost count), emerging topics, share of
-voice and competitors, products, **data limitations** (coverage not exhaustive, undated and
-unanalysed counts, failing sources and collections, AI labelling) and this methodology.
+voice and competitors, products. Since 2026-12-30 the reports no longer print the
+data limitations nor this methodology.
 
 Recommendations are fixed sentences triggered by measured conditions: active crisis, escalation
 intents among top negatives, negative share up ≥ 10 points, emerging topic, competitor ahead in
