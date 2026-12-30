@@ -150,6 +150,7 @@ def retry_soon(db: Session, tenant_id: uuid.UUID, mention_ids: list[uuid.UUID],
     from app.jobs.queue import enqueue
     if tries >= 5:
         return 0
+    db.flush()                       # the session does not flush by itself
     left = [str(i) for i in db.scalars(select(MentionAnalysis.mention_id).where(
         MentionAnalysis.tenant_id == tenant_id, MentionAnalysis.mention_id.in_(mention_ids),
         MentionAnalysis.status == "pending", MentionAnalysis.error == "rate_limited"))]
