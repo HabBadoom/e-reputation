@@ -8,7 +8,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import get_settings
-from app.db.models import Mention, MentionAnalysis
+from app.db.models import Competitor, Mention, MentionAnalysis, Product
 from app.db.session import session_scope, set_context
 from app.nlp.llm import LLMResult
 from app.reports import analytics_pdf, one_page
@@ -148,10 +148,12 @@ def test_sector_keeps_the_brand_or_compares_its_products(setup):
     cat = [s["id"] for g in api.get("/api/v1/sector-catalog").json() for s in g["sectors"]][:2]
     url = f"/api/v1/brands/{api.brand_id}"
     first = api.post(f"{url}/sectors", json={"catalog_id": cat[0]}).json()["id"]
-    api.post(f"{url}/products", json={"name": "Djezzy Max", "sector_id": first})
-    api.post(f"{url}/competitors", json={"name": "Mobilis"})
+    # Straight into the database: the API would also have the zone of the mentions read again.
     with session_scope() as db:
         set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        own = {"tenant_id": uuid.UUID(api.tenant_id), "brand_id": uuid.UUID(api.brand_id)}
+        db.add(Product(**own, name="Djezzy Max", sector_id=uuid.UUID(first)))
+        db.add(Competitor(**own, name="Mobilis"))
         for i in range(12):
             _add(db, uuid.UUID(api.tenant_id), uuid.UUID(api.brand_id), "Djezzy Max arrive",
                  days=2 + i, sentiment="neutral", entity="Djezzy Max", etype="product")
