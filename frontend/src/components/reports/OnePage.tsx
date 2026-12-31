@@ -60,6 +60,8 @@ const SENTIMENTS = ["positive", "neutral", "negative", "mixed"] as const;
 const SENT_COLOR: Record<string, string> = {
   positive: "bg-signal-pos", neutral: "bg-ink-mute", negative: "bg-signal-neg", mixed: "bg-signal-warn",
 };
+// Arabic script has no italic: slanted by the browser, it reads badly.
+const slant = (text: string) => (/[\u0600-\u06FF]/.test(text) ? "" : "italic");
 const ruleKey = (kind: string) => `op.rule.${kind.replace(/_level$/, "")}`;
 const NOW_KINDS = ["threats", "topic_negative", "channel_negative", "viral", "complaints", "complaints_level"];
 // Lists trimmed, one item at a time and in this order, while the printed page overflows.
@@ -251,7 +253,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
                         <span className="sr-only">{t(`an.insights.tone.${i.tone === "watch" ? "info" : i.tone ?? "info"}` as MessageKey)} : </span>{i.title}</p>
                       <p>{i.text}</p>
                       {i.so_what && <p className="text-ink-soft"><span className="font-medium">{t("op.soWhat")} </span>{i.so_what}</p>}
-                      {q && !print && <p className="text-sm italic text-ink-soft">« {q.text} »</p>}
+                      {q && !print && <p className={`text-sm text-ink-soft ${slant(q.text)}`} dir="auto">« {q.text} »</p>}
                     </li>
                   );
                 })}
@@ -273,7 +275,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
                     <li key={k}>
                       <p className="font-semibold">{o.title}</p>
                       <p className="text-ink-soft">{o.text}</p>
-                      {q?.text && <p className="italic text-ink-soft" dir="auto">« {q.text} »</p>}
+                      {q?.text && <p className={`text-ink-soft ${slant(q.text)}`} dir="auto">« {q.text} »</p>}
                     </li>
                   );
                 })}

@@ -10,6 +10,8 @@ No migration.
 ### Fixed
 - Choosing the only sector of a brand (or all of them) in Reports or Analytics no longer drops the mentions of the brand itself. With one sector out of several, one-page reports compare its products with the competitors instead of "aucun concurrent suivi", and say so in the header.
 - One-page sentences slightly over their length are no longer cut.
+- One-page reports no longer show internal evidence codes ("[F12]"). They also had whole insights, summaries and recommendations dropped, the code being taken for an invented figure. Prompts `onepage-marketing-v2` and `onepage-sales-v3`.
+- Arabic quotes are no longer slanted.
 - When the AI provider refuses calls (too many in a minute, or no credit left), mentions wait and are analysed later instead of being left aside for good, and one-page reports wait up to 2.5 minutes before going without AI. The two causes are told apart in the logs and by `scripts/ai-status.sh`, which makes one tiny test call. Clients no longer see the provider's error on a mention.
 
 ### Added

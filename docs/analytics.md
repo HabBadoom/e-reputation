@@ -300,7 +300,7 @@ sentiment, engagement, estimated reach) and the share of voice from `explore.com
 than the previous period ("historique insuffisant" otherwise); visuals (timeline, sentiment,
 channels, share of voice); `insights.signals` / `rank`; `watch.scan` themes and crises; under
 `reputation_min_sample` analysed mentions: no score, no AI ("échantillon insuffisant").
-Otherwise one AI call (prompt `onepage-marketing-v1`, common base + Marketing block, `facts`
+Otherwise one AI call (prompt `onepage-marketing-v2`, common base + Marketing block, `facts`
 F1…, signals, emerging themes, crises and `insights.sample`), cached 24 h by its data, within
 the plan's AI calls and 20 a day. Checks (`check_answer`): limits cut at a sentence (or between
 words), evidence must exist (one fact or two sample mentions), any number must be one of the
@@ -315,7 +315,7 @@ page `onepage`), exactly one page: while it overflows, the last items of the lis
 `/reports/{id}` shows the same page; every KPI and bar opens its mentions (same days and
 filters).
 
-**Sales** (`"template": "sales"`, prompt `onepage-sales-v1`, common base + Sales block):
+**Sales** (`"template": "sales"`, prompt `onepage-sales-v3`, common base + Sales block):
 F1 demand signals (`af.count` with `Drilldown(demands=KEYS)`), F2 purchase intents
 (`intent=purchase_intent`), F3 frictions (`complaint`, `support_dissatisfaction`,
 `boycott_intent`, drill `d_intent` several times), F4 products' net sentiment (entity type

@@ -29,7 +29,7 @@ from app.modules.analytics.share import _Ctx
 
 TEMPLATES = ("marketing", "sales")
 LISTS = ("insights", "weak_signals", "opportunities", "risks", "recommendations", "objections")
-PROMPTS = {"marketing": "onepage-marketing-v1", "sales": "onepage-sales-v2"}
+PROMPTS = {"marketing": "onepage-marketing-v2", "sales": "onepage-sales-v3"}
 FRICTIONS = ("complaint", "support_dissatisfaction", "boycott_intent")
 SALES_INTENTS = ("purchase_intent", "question", "comparison", *FRICTIONS)
 PERIODS = {"30d": 30, "90d": 90}
@@ -38,8 +38,8 @@ LANGS = {"fr": "French", "en": "English", "ar": "Modern Standard Arabic"}
 # Field limits of the answer (characters) and list sizes.
 # What is kept: a little over what the prompts ask for (FORMAT), so that a sentence slightly too
 # long is not cut in the middle.
-LIMITS = {"verdict": 190, "summary": 130, "title": 70, "text": 200, "so_what": 120,
-          "ws_title": 60, "ws_text": 130, "or_title": 60, "or_text": 120, "action": 150,
+LIMITS = {"verdict": 190, "summary": 170, "title": 70, "text": 250, "so_what": 160,
+          "ws_title": 60, "ws_text": 180, "or_title": 60, "or_text": 180, "action": 150,
           "why": 140, "area": 40}
 SIZES = {"marketing": {"insights": 5, "weak_signals": 3, "opportunities": 3, "risks": 3,
                        "recommendations": 5, "objections": 0},
@@ -99,8 +99,17 @@ def _params(query: str, start: datetime, end: datetime, brand_id: uuid.UUID) -> 
 
 # --- checks -----------------------------------------------------------------------------------
 
+# Evidence identifiers ("[F2, F16]", "(F3)", "[12]") belong to the lists, never to the text.
+_CODES = re.compile(r"\s*(?:\[\s*F?\d+(?:\s*[,;]\s*F?\d+)*\s*\]"
+                    r"|\(\s*F\d+(?:\s*[,;]\s*F?\d+)*\s*\))")
 _SENTENCE = re.compile(r"[.!?؟…](?=\s|$)")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def prose(value: Any, limit: int) -> str:
+    """A text of the AI as the reader sees it. Cleaned before its numbers are checked: the "16"
+    of "[F16]" is no figure and must not have the whole item dropped."""
+    return fit(_CODES.sub("", str(value or "")), limit)
 
 
 def fit(value: Any, limit: int) -> str:
@@ -185,6 +194,9 @@ RÈGLES
   est indispensable, et seulement s'il figure dans `facts`.
 - Chaque insight, signal, opportunité, risque et recommandation cite ses preuves : au moins
   un identifiant de `facts`, ou au moins deux identifiants de `sample`.
+- Les identifiants vont seulement dans les champs `facts` et `mentions`. N'écris jamais
+  « [F2] » ni un numéro de mention dans un texte destiné au lecteur.
+- Un titre ne répète pas le nom de sa rubrique (« Conquête : », « Risque : »).
 - Si une cause n'est pas dite dans les mentions, n'en propose pas.
 - Si `comparison_available` vaut false, ne parle d'aucune évolution.
 - Si les données sont minces, écris moins d'éléments. Une liste vide est acceptable.
@@ -334,7 +346,7 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
             if not isinstance(x, dict):
                 continue
             ev = evidence(x)
-            texts = {k: fit(x.get(k), lim) for k, lim in fields.items()}
+            texts = {k: prose(x.get(k), lim) for k, lim in fields.items()}
             if ev is None or about_rivals_only(key, ev[1]) or not all(texts.values()) \
                     or not all(numbers_ok(t, allowed) for t in texts.values()):
                 continue
@@ -344,8 +356,8 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
                 break
         return out
 
-    verdict = fit(raw.get("verdict"), LIMITS["verdict"])
-    summary = [t for t in (fit(s, LIMITS["summary"]) for s in (raw.get("summary") or [])[:3])
+    verdict = prose(raw.get("verdict"), LIMITS["verdict"])
+    summary = [t for t in (prose(s, LIMITS["summary"]) for s in (raw.get("summary") or [])[:3])
                if t and numbers_ok(t, allowed)]
     recs = []
     for r in items("recommendations", {"action": LIMITS["action"], "why": LIMITS["why"],
@@ -359,8 +371,8 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
         q = x.get("quote_id") if isinstance(x, dict) else None
         if not isinstance(q, int) or not 0 <= q < n_sample or q in rivals:
             continue
-        texts = {"title": fit(x.get("title"), LIMITS["ws_title"]),
-                 "text": fit(x.get("text"), LIMITS["ws_text"])}
+        texts = {"title": prose(x.get("title"), LIMITS["ws_title"]),
+                 "text": prose(x.get("text"), LIMITS["ws_text"])}
         if not all(texts.values()) or not all(numbers_ok(t, allowed) for t in texts.values()):
             continue
         ms = [m for m in dict.fromkeys([q, *(x.get("mentions") or [])])

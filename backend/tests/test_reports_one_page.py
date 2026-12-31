@@ -285,6 +285,28 @@ def test_fit_cuts_at_a_sentence_or_between_words():
     assert not one_page.numbers_ok("Hausse de 40 %", {"5"})
 
 
+def test_evidence_codes_never_reach_the_reader():
+    """"[F16]" in a text is removed; it is not an invented figure that drops the item."""
+    facts = [{"id": "F2", "label": "mentions", "value": 40, "previous": None, "change": None}]
+    item = {"title": "Le prix revient (F2)", "text": "Le prix est un frein. [F2, F16]",
+            "facts": ["F2"], "mentions": []}
+    raw = {"verdict": "Le prix freine [F12].", "summary": ["Prix trop élevé. [3, 7]"],
+           "insights": [{**item, "so_what": "Expliquer le prix [F2].", "tone": "risk"}],
+           "weak_signals": [], "opportunities": [], "risks": [item],
+           "recommendations": [{"action": "Expliquer le prix.", "why": "Il gêne [F2; F9].",
+                                "area": "price", "priority": "high", "horizon": "now",
+                                "facts": ["F2"], "mentions": []}],
+           "objections": [{"title": "Prix", "text": "Trop cher. [F3]", "quote_id": 0}]}
+    a = one_page.check_answer(raw, "sales", facts, 2, set())
+    assert a["verdict"] == "Le prix freine." and a["summary"] == ["Prix trop élevé."]
+    assert a["insights"][0]["title"] == "Le prix revient"
+    assert a["insights"][0]["so_what"] == "Expliquer le prix."
+    assert a["risks"][0]["text"] == "Le prix est un frein."
+    assert a["recommendations"][0]["why"] == "Il gêne."
+    assert a["objections"][0]["text"] == "Trop cher."
+    assert one_page.prose("Fiat 500 (2026) à 40 %", 99) == "Fiat 500 (2026) à 40 %"
+
+
 # --- Sales ----------------------------------------------------------------------------------
 
 @pytest.fixture
