@@ -10,6 +10,7 @@ import { EChart } from "@/components/analytics/EChart";
 import { useOptionLabel } from "@/components/analytics/labels";
 import { useI18n } from "@/components/providers";
 import { ReportHeader } from "@/components/reports/ReportHeader";
+import { TRIM, trimmed } from "@/components/reports/trim";
 import type { Drilldown } from "@/lib/analytics/drilldown";
 import { fmtChange, fmtNumber, trendOf } from "@/lib/analytics/format";
 import { COLORS } from "@/lib/echarts";
@@ -64,12 +65,6 @@ const SENT_COLOR: Record<string, string> = {
 const slant = (text: string) => (/[\u0600-\u06FF]/.test(text) ? "" : "italic");
 const ruleKey = (kind: string) => `op.rule.${kind.replace(/_level$/, "")}`;
 const NOW_KINDS = ["threats", "topic_negative", "channel_negative", "viral", "complaints", "complaints_level"];
-// Lists trimmed, one item at a time and in this order, while the printed page overflows.
-const TRIM: ("weak_signals" | "opportunities" | "risks" | "insights" | "recommendations" | "summary" | "objections")[] =
-  ["weak_signals", "opportunities", "risks", "objections", "insights", "recommendations", "weak_signals", "insights",
-   "opportunities", "risks", "objections", "summary", "insights", "recommendations"];
-const MIN_LEFT: Record<string, number> = { recommendations: 3, insights: 2, summary: 1, objections: 1 };
-
 export function OnePage({ data, print = false, onDrill, onReady }: {
   data: OnePageData; print?: boolean;
   onDrill?: (d: Drilldown, title: string) => void; onReady?: () => void;
@@ -82,17 +77,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
   const tp = (k: string) => `op.${data.template}.${k}` as MessageKey;
 
   // Print: drop the last items of the lists until the page fits (never a smaller font).
-  const ai = useMemo(() => {
-    if (!data.ai) return null;
-    const copy = { ...data.ai, summary: [...data.ai.summary] } as NonNullable<OnePageData["ai"]>;
-    const lists = copy as unknown as Record<string, unknown[]>;
-    for (const k of Object.keys(lists)) if (Array.isArray(lists[k])) lists[k] = [...lists[k]];
-    for (const k of TRIM.slice(0, trim)) {
-      const list = lists[k];
-      if (Array.isArray(list) && list.length > (MIN_LEFT[k] ?? 0)) list.pop();
-    }
-    return copy;
-  }, [data.ai, trim]);
+  const ai = useMemo(() => data.ai && trimmed(data.ai, trim), [data.ai, trim]);
   useLayoutEffect(() => {
     if (!print) return;
     const el = box.current;
@@ -261,9 +246,9 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
             </Panel>
           )}
           {(ai.opportunities.length > 0 || ai.risks.length > 0) && (
-            <section className="grid gap-3 md:grid-cols-2">
-              <Panel title={t(tp("opportunities"))}><Short items={ai.opportunities} tone="opportunity" /></Panel>
-              <Panel title={t(tp("risks"))}><Short items={ai.risks} tone="risk" /></Panel>
+            <section className={`grid gap-3 ${ai.opportunities.length && ai.risks.length ? "md:grid-cols-2" : ""}`}>
+              {ai.opportunities.length > 0 && <Panel title={t(tp("opportunities"))}><Short items={ai.opportunities} tone="opportunity" /></Panel>}
+              {ai.risks.length > 0 && <Panel title={t(tp("risks"))}><Short items={ai.risks} tone="risk" /></Panel>}
             </section>
           )}
           {(ai.objections?.length ?? 0) > 0 && (
@@ -360,8 +345,6 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Short({ items, tone }: { items: Item[]; tone: Tone }) {
-  const { t } = useI18n();
-  if (!items.length) return <p className="text-ink-mute">{t("op.none")}</p>;
   return (
     <ul className="space-y-2">
       {items.map((i, k) => (

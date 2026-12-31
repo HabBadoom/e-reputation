@@ -12,6 +12,7 @@ No migration.
 - One-page sentences slightly over their length are no longer cut.
 - One-page reports no longer show internal evidence codes ("[F12]"). They also had whole insights, summaries and recommendations dropped, the code being taken for an invented figure. Prompts `onepage-marketing-v2` and `onepage-sales-v3`.
 - Arabic quotes are no longer slanted.
+- When the page was too long, One-Page PDFs could lose all their risks and then say "nothing to report" under a page listing risks. At least one risk and one opportunity now stay, and an empty block is hidden.
 - When the AI provider refuses calls (too many in a minute, or no credit left), mentions wait and are analysed later instead of being left aside for good, and one-page reports wait up to 2.5 minutes before going without AI. The two causes are told apart in the logs and by `scripts/ai-status.sh`, which makes one tiny test call. Clients no longer see the provider's error on a mention.
 
 ### Added
