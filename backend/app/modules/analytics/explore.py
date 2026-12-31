@@ -139,18 +139,26 @@ def _sector_names(db: Session, ctx: AuthContext, p: Params,
                   chosen: tuple[str, ...]) -> tuple[str, ...]:
     """A sector = its products and its competitors (plus the brand's competitors that have no
     sector: they compete in every line); several sectors add up. Combined with any entities
-    already chosen."""
+    already chosen. The brand itself belongs to no sector in particular: its own mentions are
+    left out, unless every sector of the brand is chosen, which is the whole brand."""
     from app.db.models import Competitor, Product, Sector
     names: set[str] = set()
+    brands: set[uuid.UUID] = set()
     for sid in dict.fromkeys(p.sectors):
         sector = db.get(Sector, sid)
         if sector is None or sector.tenant_id != ctx.tenant_id or (
                 p.brand_id and sector.brand_id != p.brand_id):
             raise NotFound("Sector not found")
+        brands.add(sector.brand_id)
         names |= set(db.scalars(select(Product.name).where(Product.sector_id == sector.id)))
         names |= set(db.scalars(select(Competitor.name).where(
             Competitor.brand_id == sector.brand_id,
             (Competitor.sector_id == sector.id) | Competitor.sector_id.is_(None))))
+    for b in brands:
+        if set(db.scalars(select(Sector.id).where(Sector.brand_id == b))) <= set(p.sectors):
+            for model in (Product, Competitor):
+                names |= set(db.scalars(select(model.name).where(model.brand_id == b)))
+            names |= set(db.scalars(select(Brand.name).where(Brand.id == b)))
     if chosen:
         names &= set(chosen)
     return tuple(sorted(names)) or (" ",)   # empty: a name no entity has (names are trimmed)

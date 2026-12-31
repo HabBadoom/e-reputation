@@ -142,6 +142,41 @@ def test_short_history_gives_levels_not_changes():
         ("complaints_level", "risk", {"n": 6}), ("threats", "risk", {"n": 2})]
 
 
+def test_sector_keeps_the_brand_or_compares_its_products(setup):
+    """The brand's only sector is the whole brand; one of two sectors is its products."""
+    api = setup
+    cat = [s["id"] for g in api.get("/api/v1/sector-catalog").json() for s in g["sectors"]][:2]
+    url = f"/api/v1/brands/{api.brand_id}"
+    first = api.post(f"{url}/sectors", json={"catalog_id": cat[0]}).json()["id"]
+    api.post(f"{url}/products", json={"name": "Djezzy Max", "sector_id": first})
+    api.post(f"{url}/competitors", json={"name": "Mobilis"})
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        for i in range(12):
+            _add(db, uuid.UUID(api.tenant_id), uuid.UUID(api.brand_id), "Djezzy Max arrive",
+                 days=2 + i, sentiment="neutral", entity="Djezzy Max", etype="product")
+
+    def page(**kw):
+        rep = _post(api, query=f"period=30d&brand={api.brand_id}&sector={first}", **kw).json()
+        drain()
+        return api.get(f"/api/v1/reports/{rep['id']}/one-page").json()
+
+    d = page()
+    assert d["total"] == 22 + 12 and d["products_only"] is False and len(d["sectors"]) == 1
+    assert d["kpis"][2]["available"] and any(e["is_brand"] for e in d["visuals"]["sov"])
+
+    api.post(f"{url}/sectors", json={"catalog_id": cat[1]})
+    d = page()
+    assert d["total"] == 12 and d["products_only"] is True
+    assert d["kpis"][2]["value"] == 92.3                        # 12 against 1 for Mobilis
+    brand = next(e for e in d["visuals"]["sov"] if e["is_brand"])
+    assert brand["v"] == 12 and brand["drill"] == {"entity_types": ["product"]}
+    sales = page(template="sales")
+    assert sales["kpis"][4]["value"] == 92.3 and "own" not in sales["kpis"][4]
+    rivals = next(p for p in sales["visuals"]["panels"] if p["key"] == "rivals")["rows"]
+    assert [(r["label"], r["v"]) for r in rivals] == [("Djezzy", 12), ("Mobilis", 1)]
+
+
 def test_insufficient_sample_no_score_no_ai(make_user, monkeypatch):
     api = make_user()
     b = api.post("/api/v1/brands", json={"name": "Djezzy"}).json()["id"]

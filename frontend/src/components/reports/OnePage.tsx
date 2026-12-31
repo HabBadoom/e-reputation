@@ -28,13 +28,14 @@ interface KpiData {
 export interface OnePageData {
   id: string; status: string; template: "marketing" | "sales"; brand: string; lang: string;
   period: { start: string; end: string; timezone: string }; query: string;
+  sectors?: string[]; products_only?: boolean;
   comparison_available: boolean; kpis: KpiData[]; analysed: number; min_sample: number;
   total: number; insufficient: boolean; mode: "ai" | "signals"; generated_at: string;
   visuals: {
     // Marketing
     timeline?: { t: string; v: number }[]; granularity?: "hour" | "day";
     sentiment?: Record<string, number>; channels?: { key: string; v: number }[];
-    sov?: { entity: string; is_brand: boolean; v: number; pct: number }[];
+    sov?: { entity: string; is_brand: boolean; v: number; pct: number; drill?: Drilldown }[];
     // Sales
     panels?: { key: "demand" | "products" | "wilayas" | "rivals"; rows: PanelRow[]; label_prefix?: string }[];
   };
@@ -138,7 +139,10 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     <div ref={box} dir="auto"
          className={print ? "one-page-print flex flex-col gap-5 bg-paper p-12 text-[15px]"
                           : "mx-auto flex max-w-[1080px] flex-col gap-5 text-[15px]"}>
-      <ReportHeader kind={t(tp("title"))} title={data.brand}><p className="tabular-nums" dir="ltr">{period}</p></ReportHeader>
+      <ReportHeader kind={t(tp("title"))} title={data.brand}>
+        <p className="tabular-nums" dir="ltr">{period}</p>
+        {!!data.sectors?.length && <p>{t("op.sector", { names: data.sectors.join(", ") })}{data.products_only ? ` · ${t("op.productsOnly")}` : ""}</p>}
+      </ReportHeader>
 
       {data.insufficient && (
         <p className="rounded border border-signal-warn/50 p-3 text-sm">
@@ -228,7 +232,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
         </Panel>
         <Panel title={t("op.v.sov")}>
           <Bars rows={(data.visuals.sov ?? []).map((e) => ({ key: e.entity, label: e.entity, v: e.pct, w: e.pct / 100, strong: e.is_brand,
-                                                   onClick: drill({ entity: e.entity, entity_types: ["brand", "competitor"] }, e.entity) }))}
+                                                   onClick: drill(e.drill ?? { entity: e.entity, entity_types: ["brand", "competitor"] }, e.entity) }))}
                 fmt={(v) => `${n(v)} %`} empty={t("op.noCompetitor")} />
         </Panel>
       </section>
@@ -378,7 +382,7 @@ function Bars({ rows, fmt, empty }: {
       {rows.map((r) => {
         const inner = (
           <>
-            <span className={`w-28 shrink-0 truncate text-start text-sm ${r.strong ? "font-semibold" : ""}`}>{r.label}</span>
+            <span className={`w-36 shrink-0 truncate text-start text-sm ${r.strong ? "font-semibold" : ""}`}>{r.label}</span>
             <span className="h-3 flex-1 overflow-hidden rounded bg-paper-sunk">
               <span className={`block h-full ${r.strong ? "bg-brand" : "bg-ink-mute"}`} style={{ width: `${Math.max(2, 100 * r.w)}%` }} />
             </span>

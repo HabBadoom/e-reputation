@@ -8,6 +8,8 @@ No migration.
 - "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
 
 ### Fixed
+- Choosing the only sector of a brand (or all of them) in Reports or Analytics no longer drops the mentions of the brand itself. With one sector out of several, one-page reports compare its products with the competitors instead of "aucun concurrent suivi", and say so in the header.
+- One-page sentences slightly over their length are no longer cut.
 - When the AI provider refuses calls (too many in a minute, or no credit left), mentions wait and are analysed later instead of being left aside for good, and one-page reports wait up to 2.5 minutes before going without AI. The two causes are told apart in the logs and by `scripts/ai-status.sh`, which makes one tiny test call. Clients no longer see the provider's error on a mention.
 
 ### Added

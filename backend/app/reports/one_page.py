@@ -36,9 +36,11 @@ PERIODS = {"30d": 30, "90d": 90}
 MAX_DAYS = 366
 LANGS = {"fr": "French", "en": "English", "ar": "Modern Standard Arabic"}
 # Field limits of the answer (characters) and list sizes.
-LIMITS = {"verdict": 140, "summary": 130, "title": 70, "text": 200, "so_what": 120,
-          "ws_title": 60, "ws_text": 130, "or_title": 60, "or_text": 120, "action": 110,
-          "why": 110, "area": 40}
+# What is kept: a little over what the prompts ask for (FORMAT), so that a sentence slightly too
+# long is not cut in the middle.
+LIMITS = {"verdict": 190, "summary": 130, "title": 70, "text": 200, "so_what": 120,
+          "ws_title": 60, "ws_text": 130, "or_title": 60, "or_text": 120, "action": 150,
+          "why": 140, "area": 40}
 SIZES = {"marketing": {"insights": 5, "weak_signals": 3, "opportunities": 3, "risks": 3,
                        "recommendations": 5, "objections": 0},
          "sales": {"insights": 4, "weak_signals": 2, "opportunities": 3, "risks": 3,
@@ -424,7 +426,7 @@ def _sales(db: Session, ctx: Any, p: ex.Params, f: af.AnalyticsFilters, prev_sta
          else None,
          "drill": {"entity_types": ["product"],
                    "sentiments": ["positive", "neutral", "negative", "mixed"]}},
-        {**sov_kpi, "id": "F5"},
+        {**{k: v for k, v in sov_kpi.items() if k != "own"}, "id": "F5"},
     ]
     facts: list[tuple[str, Any]] = []
     by_type = sorted(af.breakdown(db, f, "demand").items(), key=lambda kv: -kv[1])
@@ -452,7 +454,8 @@ def _sales(db: Session, ctx: Any, p: ex.Params, f: af.AnalyticsFilters, prev_sta
             {"key": e.entity, "label": e.entity, "v": e.volume,
              "w": e.volume / max([x.volume for x in comp.entities] + [1]),
              "strong": e.is_brand, "note": e.matrix_nss,
-             "drill": {"entity": e.entity, "entity_types": ["brand", "competitor"]}}
+             "drill": sov_kpi["own"] if sov_kpi["own"] and e.is_brand else {
+                 "entity": e.entity, "entity_types": ["brand", "competitor"]}}
             for e in comp.entities[:6]] if len(comp.entities) > 1 else []},
     ]
     facts += [(f"demand:{k}", v) for k, v in by_type]
@@ -487,6 +490,40 @@ def absolute(candidates: list[dict]) -> list[dict]:
     return out
 
 
+def with_products(db: Session, f: af.AnalyticsFilters, comp: ex.CompetitionTab,
+                  name: str) -> ex.CompetitionTab:
+    """One line of business out of several: the brand's products stand for the brand facing the
+    competitors of that line."""
+    from app.analytics import metrics as mx
+    s = af.breakdown(db, f, "sentiment")
+    volume = sum(s.values())
+    if not volume:
+        return comp
+    rivals = [e for e in comp.entities if not e.is_brand]
+    share = mx.share_of_voice({name: volume, **{e.entity: e.volume for e in rivals}})
+    n = mx.analysed(s)
+    pos, neg = s.get("positive", 0), s.get("negative", 0)
+    mine = ex.EntityRow(
+        entity=name, is_brand=True, volume=volume, engagement=0, sov_volume=share[name],
+        sov_engagement=0.0, positive=pos, neutral=s.get("neutral", 0), negative=neg,
+        other=volume - pos - neg - s.get("neutral", 0), analysed=n,
+        nss=mx.nss(pos, neg, n, get_settings().reputation_min_sample),
+        matrix_nss=mx.nss(pos, neg, n, 1))
+    return comp.model_copy(update={"entities": [mine, *(
+        e.model_copy(update={"sov_volume": share[e.entity]}) for e in rivals)]})
+
+
+def sector_names(db: Session, p: ex.Params, lang: str) -> list[str]:
+    from app.db.models import Sector, SectorCatalog
+    out = []
+    for sid in dict.fromkeys(p.sectors):
+        row = db.get(Sector, sid)
+        ref = db.get(SectorCatalog, row.catalog_id) if row and row.catalog_id else None
+        if row:
+            out.append((getattr(ref, f"name_{lang}", None) if ref else None) or row.name)
+    return out
+
+
 def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str, query: str,
           lang: str) -> dict[str, Any]:
     """The report's data (RLS context of the tenant set by the caller; may commit)."""
@@ -504,6 +541,11 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
     comp = ex.competition_tab(ctx=ctx, db=db, p=p)
     comp_prev = ex.competition_tab(ctx=ctx, db=db, p=_params(query, start - span, start,
                                                              brand_id))
+    products_only = bool(p.sectors) and name not in f.entities
+    if products_only:
+        comp = with_products(db, f, comp, name)
+        comp_prev = with_products(db, f.shifted(start - span, start), comp_prev, name)
+    own = {"entity_types": ["product"]}
     began = _first_collected(db, tenant_id, brand_id)
     comparable = began is not None and began <= start - span
 
@@ -522,7 +564,7 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
          "reason": None if sov is not None else "no_competitor", "sample": None,
          "coverage": None, "previous": sov_prev,
          "change": ((sov - sov_prev) / sov_prev) if sov is not None and sov_prev else None,
-         "drill": {"entity_types": ["brand", "competitor"]}},
+         "drill": {"entity_types": ["product" if products_only else "brand", "competitor"]}},
         _kpi("engagement", kp["engagement"], comparable, {}, "F4"),
         _kpi("reach", kp["reach"], comparable, {}, "F5"),
     ]
@@ -535,13 +577,17 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         "sentiment": sentiment,
         "channels": [{"key": k, "v": v} for k, v in channels],
         "sov": [{"entity": e.entity, "is_brand": e.is_brand, "v": e.volume,
-                 "pct": e.sov_volume} for e in comp.entities[:6]]
+                 "pct": e.sov_volume,
+                 "drill": own if products_only and e.is_brand else {
+                     "entity": e.entity, "entity_types": ["brand", "competitor"]}}
+                for e in comp.entities[:6]]
         if rivals else [],
     }
     extra_facts: list[tuple[str, Any]] = []
     if template == "sales":
         kpis, visuals, extra_facts = _sales(db, ctx, p, f, start - span, start, comparable,
-                                            kpis[2], comp, lang)
+                                            {**kpis[2], "own": own if products_only else None},
+                                            comp, lang)
     total = x.kpis["volume"].value or 0
     found = ins.signals(db, f, name)[1]
     ranked = ins.rank(int(total), found if comparable else absolute(found))
@@ -583,6 +629,7 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         "period": {"start": first.isoformat(), "end": last.isoformat(),
                    "timezone": s.analytics_timezone},
         "query": query, "comparison_available": comparable,
+        "sectors": sector_names(db, p, lang), "products_only": products_only,
         "kpis": kpis, "visuals": visuals, "analysed": analysed,
         "min_sample": s.reputation_min_sample, "total": total,
         "insufficient": analysed < s.reputation_min_sample,
