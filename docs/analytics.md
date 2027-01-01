@@ -128,7 +128,7 @@ The live feed of negative mentions is the drill-down endpoint itself (`d_sentime
 - `sources`: the top 15 accounts or sites, with volume, engagement and NSS.
 - `influencers`: who drives the discussion on social networks, ranked by engagement received (reactions, comments, shares, plus comments collected under their posts; Scanner counts included) + their own messages. Followers and rate only when the network gives them. Left out: fewer than 3 messages without any reaction, unnamed or anonymous authors (Facebook group nicknames such as "WarmBlueberry9058" included), and the pages named like the organisation's brands or products.
 
-`geography` (P9) returns the total, the number of mentions naming a wilaya, and per wilaya the count, positive, negative and NSS. `propagation` (P9) returns up to 10 stories taken up by other sites (origin, reposts in order, hours to the last) and the 10 most commented posts.
+`geography` (P9) returns the total, the number of mentions naming a wilaya, and per wilaya the count, positive, negative and NSS. `propagation` (P9, `app/modules/analytics/spread.py`) returns up to 10 stories: the first publication, then every relay in order of date (exact copies, and close texts: half of the title's words in common, 4 at least, within 7 days), each with its delay and its comments, reactions and shares; who copied whom is not known and not claimed. A post nobody relayed counts when it was commented or shared. It also returns the 10 most commented posts: comments reported by the network or the Scanner, or collected, whichever is higher; posts that do not name the brand are listed for the comments that do. The latest 3,000 publications of the period are read.
 
 Specification for the other tabs:
 

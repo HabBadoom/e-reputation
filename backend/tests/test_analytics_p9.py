@@ -19,7 +19,8 @@ def _brand(api):
 
 
 def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, parent=None,
-         social=False, content="post"):
+         social=False, content="post", title="", engagement=None, scanner=None,
+         publisher="Page Djezzy fans", raw=None):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://{domain}/{uuid.uuid4().hex[:10]}"
     mid = uuid.uuid4()
@@ -27,7 +28,7 @@ def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, pare
         set_context(db, tenant_id=tenant, user_id=None)
         db.add(Mention(id=mid, tenant_id=tenant, brand_id=uuid.UUID(brand_id),
                        entity_type="brand", entity_name="Djezzy", url=url, canonical_url=url,
-                       domain=domain, title="", original_text=text, snippet="",
+                       domain=domain, title=title, original_text=text, snippet="",
                        published_at=NOW - timedelta(hours=hours),
                        published_at_source="page_metadata",
                        collection_method="third_party_provider" if social else "search_api",
@@ -35,8 +36,10 @@ def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, pare
                        verification_status="provider_record" if social else "feed_item",
                        platform="facebook" if social else None,
                        content_type=content if social else None,
-                       author_external_id="page-1" if social else None,
-                       publisher="Page Djezzy fans" if social else None,
+                       author_external_id=publisher if social else None,
+                       publisher=publisher if social else None,
+                       engagement=engagement,
+                       raw={**(raw or {}), **({"scanner": scanner} if scanner else {})},
                        duplicate_of=duplicate_of, parent_mention_id=parent,
                        content_hash=hashlib.sha256(url.encode()).hexdigest()))
     return mid
@@ -79,7 +82,7 @@ def test_cascades_and_conversations(make_user):
     for i in range(3):
         _add(api, b, f"commentaire {i}", social=True, content="comment", hours=5, parent=post)
     x = _get(api, "/api/v1/analytics/propagation", period="7d")
-    assert len(x["cascades"]) == 1
+    assert len(x["cascades"]) == 2                  # and the post people commented
     c = x["cascades"][0]
     assert c["origin"]["label"] == "tsa-algerie.com"                     # patient zero
     assert [r["label"] for r in c["reposts"]] == ["algerie360.com", "dzair-daily.dz"]
@@ -89,3 +92,31 @@ def test_cascades_and_conversations(make_user):
     other = make_user()
     assert _get(other, "/api/v1/analytics/propagation", period="7d") == {"cascades": [],
                                                                          "conversations": []}
+
+
+def test_whole_spread_and_reported_comments(make_user):
+    """Close texts count as relays, the public's response is attached, and the comments the
+    network or the Scanner reports are counted even when none was collected."""
+    api = make_user()
+    b = _brand(api)
+    _add(api, b, "x", title="Djezzy lance une nouvelle offre internet illimitée étudiants",
+         domain="tsa-algerie.com", hours=30)
+    _add(api, b, "y", title="Nouvelle offre internet illimitée pour étudiants chez Djezzy",
+         domain="algerie360.com", hours=26)
+    _add(api, b, "Nouvelle offre internet illimitée étudiants Djezzy", social=True, hours=20,
+         publisher="Tech DZ", engagement={"reactions": 40, "comments": 12, "shares": 7})
+    _add(api, b, "Match de football ce soir à Oran contre Blida", domain="sport.dz", hours=25)
+    _add(api, b, "Panne générale du réseau", social=True, hours=5, publisher="Oran Infos",
+         scanner={"entry_id": "e1", "comments": 30, "reactions": None, "shares": None})
+    _add(api, b, "Djezzy toujours en panne", social=True, hours=4, content="comment",
+         publisher="Ali", raw={"parent_url": "https://facebook.com/posts/9",
+                               "container": "Groupe Bejaia"})
+    x = _get(api, "/api/v1/analytics/propagation", period="7d")
+    c = x["cascades"][0]
+    assert c["origin"]["label"] == "tsa-algerie.com" and c["hours_to_last"] == 10.0
+    assert [(r["label"], r["hours"], r["same_text"]) for r in c["reposts"]] == [
+        ("algerie360.com", 4.0, False), ("Tech DZ", 10.0, False)]
+    assert (c["reposts"][1]["comments"], c["reposts"][1]["shares"], c["public"]) == (12, 7, 59)
+    assert "sport.dz" not in str(x)                          # published once, not passed on
+    assert [(v["label"], v["comments"], v["excerpt"][:5]) for v in x["conversations"]] == [
+        ("Oran Infos", 30, "Panne"), ("Tech DZ", 12, "Nouve"), ("Groupe Bejaia", 1, "")]

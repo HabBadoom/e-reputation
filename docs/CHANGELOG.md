@@ -8,6 +8,8 @@ No migration.
 - "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
 
 ### Changed
+- Analytics → Crisis: "Propagation des sujets" shows the whole chain of a story, one story at a time: first publication, relays by time step (exact copies and close texts, articles and posts), comments, reactions and shares of each.
+- "Publications les plus commentées" counts the comments the network or the Scanner reports; it only counted comments collected one by one and was often empty. Internal Scanner addresses are never sent.
 - Mentions without a publication date show the day they were found ("repérée le …") instead of "Date de publication inconnue"; the details give both dates when known.
 - Clients are no longer told that an analysis was corrected (label, API, export): they see the result only. The label stays in the console.
 - Console: new page **Mentions des clients** (`nlp:manage`). The AynPulse team corrects an analysis, sets a mention aside or restores it, and manages tags for any client without being a member of its organisation; every change is audited.

@@ -1,15 +1,16 @@
 "use client";
 
 // P9 — where people talk about the brand (wilayas named in the mentions) and how stories
-// spread (articles taken up by other sites, first publisher first; most commented posts).
+// spread (first publication, relays in order, public response; most commented posts).
 import { useQuery } from "@tanstack/react-query";
 import type { EChartsCoreOption } from "echarts/core";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useI18n } from "@/components/providers";
 import { wilayaDrill, type Drilldown } from "@/lib/analytics/drilldown";
 import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
 import { fmtNumber } from "@/lib/analytics/format";
-import type { Geography, Propagation } from "@/lib/analytics/types";
+import { hasPublic, lines, steps, type Cascade } from "@/lib/analytics/spread";
+import type { Geography, Propagation, Spread } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
 import { COLORS } from "@/lib/echarts";
 import { ChartCard, ChartState } from "./ChartCard";
@@ -65,86 +66,138 @@ export function GeographyCard({ filters, onDrill }: { filters: PageFilters; onDr
 }
 
 export function PropagationCard({ filters }: { filters: PageFilters }) {
-  const { t, locale, fmtDate } = useI18n();
+  const { t, locale } = useI18n();
   const label = useOptionLabel();
-  const ref = useRef<EChartHandle>(null);
   const key = toApiQuery(filters).toString();
   const q = useQuery({ queryKey: ["analytics", "propagation", key], queryFn: () => api.get<Propagation>(`/analytics/propagation?${key}`) });
   const x = q.data;
-
-  const graph = useMemo<EChartsCoreOption | null>(() => {
-    if (!x?.cascades.length) return null;
-    const nodes = new Map<string, { name: string; value: number; origin: boolean }>();
-    const links: { source: string; target: string }[] = [];
-    for (const c of x.cascades) {
-      const o = nodes.get(c.origin.label) ?? { name: c.origin.label, value: 0, origin: false };
-      o.value += 1 + c.reposts.length;
-      o.origin = true;
-      nodes.set(c.origin.label, o);
-      for (const r of c.reposts) {
-        const n = nodes.get(r.label) ?? { name: r.label, value: 0, origin: false };
-        n.value += 1;
-        nodes.set(r.label, n);
-        if (r.label !== c.origin.label) links.push({ source: c.origin.label, target: r.label });
-      }
-    }
-    return {
-      tooltip: { formatter: (p: { dataType: string; name: string; data: { source?: string; target?: string } }) =>
-        p.dataType === "edge" ? `${p.data.source} → ${p.data.target}` : p.name },
-      series: [{
-        type: "graph", layout: "force", roam: true, draggable: true, force: { repulsion: 140, edgeLength: [60, 140] },
-        edgeSymbol: ["none", "arrow"], edgeSymbolSize: 7, lineStyle: { color: "#b8bfbc", curveness: 0.15 },
-        label: { show: true, position: "right", fontSize: 11, color: COLORS.ink },
-        data: Array.from(nodes.values()).map((n) => ({
-          name: n.name, symbolSize: 10 + Math.min(30, n.value * 4),
-          itemStyle: n.origin ? { color: COLORS.negative, borderColor: "#7f1d1d", borderWidth: 2 } : { color: COLORS.info },
-        })),
-        links,
-      }],
-    };
-  }, [x]);
-
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <ChartCard title={t("an.spread")} info={t("an.i.spread")} chart={ref} file="propagation"
-                 data={{ columns: [t("an.col.story"), t("an.patientZero"), t("an.reposts"), t("an.duration")],
-                         rows: (x?.cascades ?? []).map((c) => [c.title || c.url, c.origin.label, c.reposts.map((r) => r.label).join(", "), c.hours_to_last]) }}>
-        {q.isLoading ? <ChartState kind="loading" height={300} />
-          : graph && x ? (
-            <>
-              <EChart ref={ref} option={graph} height={300} label={t("an.spread")} />
-              <ul className="mt-3 space-y-2 text-sm">
-                {x.cascades.map((c) => (
-                  <li key={c.id}>
-                    <a href={c.url} target="_blank" rel="noopener noreferrer" dir="auto" className="font-medium hover:underline">{c.title || c.url}</a>
-                    <p className="text-xs text-ink-mute">
-                      <span className="font-semibold text-signal-neg">{t("an.patientZero")} : {c.origin.label}</span>
-                      {c.origin.published_at && <> · {fmtDate(c.origin.published_at)}</>}
-                      {" · "}{t("an.repostCount", { n: c.reposts.length })}
-                      {c.hours_to_last !== null && <> · {t("an.spreadHours", { n: fmtNumber(c.hours_to_last, locale) })}</>}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : <ChartState kind="empty" height={220} message={t("an.noCascade")} />}
-      </ChartCard>
-
+    <div className="space-y-4">
+      <StoryCard stories={x?.cascades ?? []} loading={q.isLoading} error={!!q.error} />
       <ChartCard title={t("an.conversations")} info={t("an.i.conversations")} file="conversations"
                  data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.col.post"), t("an.comments")],
-                         rows: (x?.conversations ?? []).map((c) => [c.label, label("channel", c.channel), c.excerpt, c.comments]) }}>
+                         rows: (x?.conversations ?? []).map((c) => [c.label, label("channel", c.channel), c.excerpt || c.url, c.comments]) }}>
         {x?.conversations.length ? (
-          <ul className="divide-y divide-line text-sm">
-            {x.conversations.map((c) => (
-              <li key={c.id} className="py-2">
-                <p className="text-xs text-ink-mute">{label("channel", c.channel)}{c.label ? ` · ${c.label}` : ""}</p>
-                <a href={c.url} target="_blank" rel="noopener noreferrer" dir="auto" className="line-clamp-2 hover:underline">{c.excerpt}</a>
-                <p className="text-xs font-medium text-ink-soft">{t("an.commentsN", { n: fmtNumber(c.comments, locale) })}</p>
-              </li>
-            ))}
-          </ul>
-        ) : <ChartState kind={q.isLoading ? "loading" : "empty"} height={220} message={t("an.noConversation")} />}
+          <ol className="divide-y divide-line text-sm">
+            {x.conversations.map((c) => {
+              const words = c.excerpt || t("an.postUnseen");
+              return (
+                <li key={c.id} className="flex items-start justify-between gap-4 py-2">
+                  <div className="min-w-0">
+                    <p className="text-xs text-ink-mute">{label("channel", c.channel)}{c.label ? <> · <bdi>{c.label}</bdi></> : null}</p>
+                    {c.url
+                      ? <a href={c.url} target="_blank" rel="noopener noreferrer nofollow ugc" dir="auto" className="line-clamp-2 hover:underline">{words}</a>
+                      : <p dir="auto" className="line-clamp-2">{words}</p>}
+                  </div>
+                  <p className="shrink-0 font-semibold tabular-nums">{t("an.commentsN", { n: fmtNumber(c.comments, locale) })}</p>
+                </li>
+              );
+            })}
+          </ol>
+        ) : <ChartState kind={q.isLoading ? "loading" : q.error ? "error" : "empty"} height={200} message={q.error ? undefined : t("an.noConversation")} />}
       </ChartCard>
     </div>
+  );
+}
+
+/** The whole chain of one story, chosen in a list: who published first, who relayed it and
+ *  when, and what the public did with each publication. */
+function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: boolean; error: boolean }) {
+  const { t, locale, fmtDate } = useI18n();
+  const label = useOptionLabel();
+  const ref = useRef<EChartHandle>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const c = stories.find((s) => s.id === picked) ?? stories[0];
+  const n = (v: number) => fmtNumber(v, locale, true);
+
+  const response = (s: Spread) => [
+    s.comments && t("an.commentsN", { n: n(s.comments) }),
+    s.reactions && t("an.reactionsN", { n: n(s.reactions) }),
+    s.shares && t("an.sharesN", { n: n(s.shares) }),
+  ].filter(Boolean).join(" · ");
+  const delay = (s: Spread) => (s.hours < 1 ? t("an.within1h") : s.hours < 48 ? t("an.plusHours", { n: n(Math.round(s.hours)) }) : t("an.plusDays", { n: n(Math.round(s.hours / 24)) }));
+
+  const tree = useMemo<EChartsCoreOption | null>(() => {
+    if (!c) return null;
+    const short = (s: string) => (s.length > 26 ? `${s.slice(0, 25)}…` : s);
+    const publicOf = (s: Spread) => (hasPublic(s)
+      ? [{ name: response(s), tip: response(s), symbolSize: 8, itemStyle: { color: COLORS.positive } }] : []);
+    const root = {
+      name: short(c.origin.label), tip: `${t("an.patientZero")} : ${c.origin.label} (${label("channel", c.origin.channel)})`,
+      symbolSize: 20, itemStyle: { color: COLORS.negative }, label: { position: "top", distance: 8, align: "center", fontWeight: "bold" },
+      children: [
+        ...publicOf(c.origin),
+        ...steps(c).map((s) => ({
+          name: t(`an.step.${s.key}`), tip: `${t(`an.step.${s.key}`)} : ${s.relays.length}`, symbol: "roundRect", symbolSize: 12,
+          itemStyle: { color: COLORS.mute }, label: { position: "top", distance: 6, align: "center" },
+          children: s.relays.map((r) => ({
+            name: `${short(r.label)}  ${delay(r)}`, tip: `${r.label} (${label("channel", r.channel)})<br/>${delay(r)} · ${t(r.same_text ? "an.sameText" : "an.closeText")}`,
+            symbolSize: 12, itemStyle: { color: COLORS.info }, lineStyle: { type: r.same_text ? "solid" : "dashed" },
+            label: hasPublic(r) ? { position: "top", distance: 5, align: "center" } : { position: "right", align: "left" },
+            children: publicOf(r),
+          })),
+        })),
+      ],
+    };
+    return {
+      tooltip: { formatter: (p: { data: { tip?: string; name: string } }) => p.data.tip ?? p.data.name },
+      series: [{
+        type: "tree", data: [root], orient: "LR", left: 90, right: 230, top: 28, bottom: 16, initialTreeDepth: -1,
+        expandAndCollapse: false, symbol: "circle", lineStyle: { color: "#9aa6a2", width: 1.5, curveness: 0.5 },
+        label: { color: COLORS.ink, fontSize: 11 }, leaves: { label: { position: "right", align: "left" } },
+      }],
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c, locale, t, label]);
+
+  const rows = c ? [c.origin, ...c.reposts] : [];
+  return (
+    <ChartCard title={t("an.spread")} info={t("an.i.spread")} chart={ref} file="propagation"
+               data={{ columns: [t("an.col.story"), t("an.col.source"), t("an.col.channel"), t("an.col.date"), t("an.col.hours"), t("an.comments"), t("an.col.reactions"), t("an.col.shares")],
+                       rows: stories.flatMap((s) => [s.origin, ...s.reposts].map((r) => [s.title || s.url, r.label, label("channel", r.channel), r.published_at, r.hours, r.comments, r.reactions, r.shares])) }}>
+      {!c || !tree ? <ChartState kind={loading ? "loading" : error ? "error" : "empty"} height={260} message={error ? undefined : t("an.noCascade")} /> : (
+        <div className="space-y-4">
+          {stories.length > 1 && (
+            <label className="no-print block"><span className="label">{t("an.pickStory", { n: stories.length })}</span>
+              <select className="field" value={c.id} dir="auto" onChange={(e) => setPicked(e.target.value)}>
+                {stories.map((s) => <option key={s.id} value={s.id}>{`${(s.title || s.origin.label).slice(0, 90)} (${t("an.relaysN", { n: s.reposts.length })})`}</option>)}
+              </select></label>
+          )}
+          <div>
+            {c.url
+              ? <a href={c.url} target="_blank" rel="noopener noreferrer nofollow ugc" dir="auto" className="font-medium hover:underline">{c.title || c.url}</a>
+              : <p dir="auto" className="font-medium">{c.title}</p>}
+            <p className="mt-1 text-sm text-ink-soft">
+              {t("an.relaysN", { n: c.reposts.length })}
+              {c.reposts.length > 0 && <> · {t("an.spreadHours", { n: fmtNumber(c.hours_to_last, locale) })}</>}
+              {c.public > 0 && <> · {t("an.publicN", { n: n(c.public) })}</>}
+            </p>
+          </div>
+          {/* wide drawing: scrolls sideways on a phone rather than shrinking the names */}
+          <div className="overflow-x-auto" dir="ltr" tabIndex={0} role="group" aria-label={t("an.spread")}>
+            <div className="min-w-[760px]"><EChart ref={ref} option={tree} height={Math.max(170, 60 + lines(c) * 38)} label={t("an.spread")} /></div>
+          </div>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft">
+            {([["bg-signal-neg", "an.patientZero"], ["bg-signal-info", "an.relay"], ["bg-signal-pos", "an.public"]] as const).map(([dot, k]) => (
+              <li key={k} className="flex items-center gap-1.5"><span aria-hidden className={`size-2.5 rounded-full ${dot}`} />{t(k)}</li>
+            ))}
+            <li>── {t("an.sameText")}</li><li>╌╌ {t("an.closeText")}</li>
+          </ul>
+          <ol className="divide-y divide-line text-sm">
+            {rows.map((r, i) => (
+              <li key={`${r.channel}:${r.label}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
+                <span className="w-6 shrink-0 tabular-nums text-ink-mute">{i + 1}.</span>
+                {r.url
+                  ? <a href={r.url} target="_blank" rel="noopener noreferrer nofollow ugc" className={`font-medium hover:underline ${i ? "" : "text-signal-neg"}`}><bdi>{r.label}</bdi></a>
+                  : <span className={`font-medium ${i ? "" : "text-signal-neg"}`}><bdi>{r.label}</bdi></span>}
+                <span className="text-xs text-ink-mute">{label("channel", r.channel)}{r.published_at ? ` · ${fmtDate(r.published_at)}` : ""}</span>
+                <span className="text-xs">{i ? delay(r) : t("an.patientZero")}</span>
+                {hasPublic(r) && <span className="text-xs text-ink-soft">{response(r)}</span>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </ChartCard>
   );
 }

@@ -29,7 +29,7 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.modules.admin.roles import in_team
-from app.modules.analytics import watch
+from app.modules.analytics import spread, watch
 from app.modules.analytics.annotations import tags_of
 from app.modules.mentions.router import MentionOut, _out
 
@@ -1190,29 +1190,32 @@ def geography(ctx: AuthContext = Depends(require("mentions:read")),
         wilayas=sorted(rows, key=lambda r: (-r.count, r.code)))
 
 
-MAX_NODES = 150
-
-
 class Spread(BaseModel):
     source: str
     label: str
     channel: str
     published_at: datetime | None
-    url: str
+    url: str                        # "" when the address is unknown
+    same_text: bool                 # exact copy of the first publication, else a close text
+    hours: float                    # after the first publication
+    comments: int
+    reactions: int
+    shares: int
 
 
 class Cascade(BaseModel):
-    id: uuid.UUID                   # the original mention
+    id: uuid.UUID                   # the first publication
     title: str
     url: str
-    origin: Spread                  # "patient zero": the first to publish it
+    origin: Spread                  # the first to publish it
     reposts: list[Spread]
-    hours_to_last: float | None     # spread duration
+    hours_to_last: float            # spread duration
+    public: int                     # comments, reactions and shares, all publications
 
 
 class Conversation(BaseModel):
     id: uuid.UUID
-    excerpt: str
+    excerpt: str                    # "" when only comments of the post are known
     url: str
     channel: str
     label: str
@@ -1226,57 +1229,12 @@ class Propagation(BaseModel):
 
 @router.get("/propagation", response_model=Propagation)
 def propagation(ctx: AuthContext = Depends(require("mentions:read")),
-                db: Session = Depends(get_db), p: Params = Depends()) -> Propagation:
-    """How stories spread: articles taken up by other sites (reposts of the same content,
-    first publisher first) and the social posts that drew the most comments."""
+                db: Session = Depends(get_db), p: Params = Depends()) -> dict[str, Any]:
+    """How stories spread (spread.py): first publication, relays in order, public response;
+    and the posts that drew the most comments."""
     f = _resolve(db, ctx, p)
-    sql, params = af.where(f)
-    cols = (f"m.id, m.title, m.url, m.domain, m.publisher, {af.SOURCE} AS source, "
-            f"{af.CHANNEL} AS channel, {af.TIME} AS at")
-    origins = {r.id: r for r in db.execute(text(f"""
-        SELECT {cols}, (SELECT count(*) FROM mentions d WHERE d.duplicate_of = m.id) AS n
-        {sql} AND EXISTS (SELECT 1 FROM mentions d WHERE d.duplicate_of = m.id)
-        ORDER BY n DESC, at LIMIT 10"""), params)}  # noqa: S608
-    reposts: dict[uuid.UUID, list[Any]] = {}
-    if origins:
-        for r in db.execute(text(f"""
-                SELECT m.duplicate_of AS origin, {cols} FROM mentions m
-                LEFT JOIN mention_analysis a ON a.mention_id = m.id
-                WHERE m.tenant_id = :tenant AND m.duplicate_of = ANY(CAST(:ids AS uuid[]))
-                ORDER BY at LIMIT :cap"""),  # noqa: S608
-                {"tenant": ctx.tenant_id, "ids": [str(i) for i in origins], "cap": MAX_NODES,
-                 "tz": params["tz"]}):
-            reposts.setdefault(r.origin, []).append(r)
-
-    def spread(r: Any) -> Spread:
-        lbl = (r.domain or r.source) if r.channel in ("web", "rss") else (
-            r.publisher or (r.source[5:] if (r.source or "").startswith("name:") else
-                            (r.domain or r.source or "")))
-        return Spread(source=r.source or "", label=lbl or "", channel=r.channel,
-                      published_at=r.at, url=r.url)
-
-    cascades = []
-    for oid, o in origins.items():
-        rs = reposts.get(oid, [])
-        # patient zero = the earliest publication among the original and its reposts
-        everyone = sorted([o, *rs], key=lambda r: (r.at is None, r.at))
-        first, others = everyone[0], everyone[1:]
-        last = max((r.at for r in everyone if r.at), default=None)
-        hours = round((last - first.at).total_seconds() / 3600, 1) if last and first.at else None
-        cascades.append(Cascade(id=oid, title=o.title or "", url=o.url, origin=spread(first),
-                                reposts=[spread(r) for r in others], hours_to_last=hours))
-    conv = db.execute(text(f"""
-        SELECT m.id, left(coalesce(nullif(m.title, ''), m.original_text), 160) AS excerpt, m.url,
-               {af.CHANNEL} AS channel, m.publisher, m.domain, {af.SOURCE} AS source,
-               (SELECT count(*) FROM mentions c WHERE c.parent_mention_id = m.id) AS n
-        {sql} AND {af.CONTENT} = 'post'
-          AND EXISTS (SELECT 1 FROM mentions c WHERE c.parent_mention_id = m.id)
-        ORDER BY n DESC LIMIT 10"""), params)  # noqa: S608
-    conversations = [Conversation(
-        id=r.id, excerpt=r.excerpt or "", url=r.url, channel=r.channel,
-        label=r.publisher or (r.domain if r.domain != "scanner.aynpulse" else "") or "",
-        comments=int(r.n)) for r in conv]
-    return Propagation(cascades=cascades, conversations=conversations)
+    cascades, conversations = spread.propagation(db, f, set(_excluded_words(db, f)))
+    return {"cascades": cascades, "conversations": conversations}
 
 
 class PressSource(BaseModel):
