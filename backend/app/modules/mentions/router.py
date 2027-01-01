@@ -221,21 +221,20 @@ def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
                       .limit(5000)).all()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["collected_at", "published_at", "published_at_source", "brand", "entity_type",
-                "entity", "domain", "url", "title", "excerpt", "matched_terms", "method",
-                "verification", "is_repost", "language", "sentiment", "sarcasm", "about_target",
-                "intents", "agreement", "corrected"])
+    w.writerow(["collected_at", "published_at", "brand", "entity_type",
+                "entity", "domain", "url", "title", "excerpt", "matched_terms",
+                "is_repost", "language", "sentiment", "sarcasm", "about_target",
+                "intents", "corrected"])
     for m, bn, a in rows:
         e = effective(a)
         v = client_view(m)
         w.writerow([_cell(x) for x in (
             m.collected_at.isoformat(), m.published_at.isoformat() if m.published_at else "",
-            v["published_at_source"] or "", bn, m.entity_type, m.entity_name, v["domain"],
+            bn, m.entity_type, m.entity_name, v["domain"],
             v["url"], m.title, m.original_text, "; ".join(m.matched_terms or []),
-            v["collection_method"], v["verification_status"], "yes" if m.duplicate_of else "no",
+            "yes" if m.duplicate_of else "no",
             (a.language or a.heuristic_language) if a else "", e.get("sentiment") or "",
             e.get("sarcasm") or "", e.get("about_target") or "", "; ".join(e.get("intents") or []),
-            e.get("agreement") if e.get("agreement") is not None else "",
             "yes" if e.get("corrected") else "no")])
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"content-disposition": 'attachment; filename="mentions.csv"'})

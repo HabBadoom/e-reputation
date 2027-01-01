@@ -66,10 +66,10 @@ function SourceRow({ s, canWrite, onChecked }: { s: Source; canWrite: boolean; o
           {s.mentions_count} {t("sources.mentions")} · {t(`sources.via.${s.discovered_via}`)}
           {s.last_collected_at && <> · {t("sources.lastCollected")} {fmtDate(s.last_collected_at)}</>}
         </p>
-        {(s.restrictions || s.last_error) && (
+        {isAdmin && (s.restrictions || s.last_error) && (
           <p className="mt-1 text-xs text-signal-warn" dir="ltr">{s.restrictions || s.last_error}</p>
         )}
-        {s.last_challenge_kind && s.last_challenge_at && (
+        {isAdmin && s.last_challenge_kind && s.last_challenge_at && (
           <p className="mt-1 text-xs text-signal-warn">
             {t("sources.challenge", { kind: t(`challenge.kind.${s.last_challenge_kind}` as MessageKey), d: fmtDate(s.last_challenge_at), n: s.challenge_count })}
           </p>
@@ -123,7 +123,7 @@ export default function SourcesPage() {
       {canWrite && <AddSource onChecked={setResult} />}
       {result && (
         <div role="status" className={`rounded border p-3 text-sm ${result.ok ? "border-brand/30 bg-brand-tint text-brand-strong" : "border-signal-warn/30 bg-signal-warn/5 text-signal-warn"}`}>
-          <p>{result.source.domain}: {result.ok ? t("sources.checkOk") : t("sources.checkFailed", { reason: hasMessage(`sources.reason.${result.detail}`) ? t(`sources.reason.${result.detail}` as MessageKey) : result.detail })}</p>
+          <p>{result.source.domain}: {result.ok ? t("sources.checkOk") : t("sources.checkFailed", { reason: hasMessage(`sources.reason.${result.detail}`) ? t(`sources.reason.${result.detail}` as MessageKey) : t("sources.reason.unavailable") })}</p>
           {result.discovered_feeds.length > 0 && (
             <div className="mt-2">
               <p>{t("sources.discovered")}</p>

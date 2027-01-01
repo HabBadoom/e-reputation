@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useI18n } from "@/components/providers";
 import { Button, Card, ErrorBanner, Spinner } from "@/components/ui";
 import { ReputationValue, SeverityBadge } from "@/components/intel";
-import { api, type AlertSummary, type Capability, type Dashboard, type Overview } from "@/lib/api";
+import { api, type AlertSummary, type Dashboard, type Overview } from "@/lib/api";
 import { hasMessage } from "@/lib/i18n";
 import { useCan } from "@/lib/session";
 
@@ -19,13 +19,12 @@ function Stat({ label, value, sub }: { label: string; value: number; sub?: strin
   );
 }
 
-function Unavailable({ label, cap }: { label: string; cap: Capability }) {
+function Unavailable({ label }: { label: string }) {
   const { t } = useI18n();
   return (
     <div className="rounded border border-dashed border-line p-5">
       <p className="text-xs font-medium uppercase tracking-wide text-ink-mute">{label}</p>
       <p className="mt-2 text-sm font-medium text-ink-soft">{t("dash.notYet")}</p>
-      {cap.reason && <p className="mt-1 text-xs text-ink-mute">{cap.reason}</p>}
     </div>
   );
 }
@@ -115,13 +114,13 @@ export default function DashboardPage() {
         {d.sentiment.available
           ? <Stat label={t("dash.sentiment")} value={d.sentiment_stats.analysed}
                   sub={t("dash.analysedOf", { n: d.sentiment_stats.analysed })} />
-          : <Unavailable label={t("dash.sentiment")} cap={d.sentiment} />}
+          : <Unavailable label={t("dash.sentiment")} />}
       </div>
       {d.sentiment_stats.about_brand > 0 && (
         <Card title={t("dash.sentimentTitle")}>
           <div className="flex h-3 overflow-hidden rounded">
             {d.sentiment_stats.distribution.map((x) => (
-              <div key={x.key} title={`${x.key}: ${x.count}`}
+              <div key={x.key} title={`${hasMessage(`sent.${x.key}`) ? t(`sent.${x.key}` as "sent.positive") : x.key}: ${x.count}`}
                    className={{ positive: "bg-signal-pos", negative: "bg-signal-neg", mixed: "bg-signal-warn",
                      neutral: "bg-ink-mute", UNCERTAIN: "bg-line" }[x.key] ?? "bg-line"}
                    style={{ width: `${(x.count / d.sentiment_stats.about_brand) * 100}%` }} />
@@ -137,7 +136,7 @@ export default function DashboardPage() {
         </Card>
       )}
       {d.mention_stats.total > 0 && (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div>
           <Card title={t("dash.topDomains")} action={<Link href="/mentions" className="text-sm text-brand hover:underline">{t("nav.mentions")}</Link>}>
             <ul className="space-y-2 text-sm">
               {d.mention_stats.top_domains.map((x) => {
@@ -149,15 +148,6 @@ export default function DashboardPage() {
                   </li>
                 );
               })}
-            </ul>
-          </Card>
-          <Card title={t("dash.verified")}>
-            <p className="kpi-num">{d.mention_stats.verified_on_page}</p>
-            <p className="mt-1 text-xs text-ink-soft">/ {d.mention_stats.total} · {d.mention_stats.reposts} {t("mentions.repost").toLowerCase()}</p>
-            <ul className="mt-3 flex flex-wrap gap-2 text-xs">
-              {d.mention_stats.by_method.map((x) => (
-                <li key={x.key} className="rounded bg-paper-sunk px-2 py-1">{t(`method.${x.key}` as "method.rss")}: {x.count}</li>
-              ))}
             </ul>
           </Card>
         </div>

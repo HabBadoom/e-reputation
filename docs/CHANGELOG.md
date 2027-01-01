@@ -7,6 +7,10 @@ No migration.
 ### Removed
 - "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
 
+### Changed
+- Client space in plain words (French, Arabic, English): webhooks are presented as a way to connect a CRM or another tool, chart help says what the chart shows in one or two sentences, and no formula, provider, error code, collection method or server setting is shown any more. Alert e-mails use the same words.
+- Removed from the client space: the webhook signature section (kept in `docs/API_DOCUMENTATION.md`), the verification and collection badges, filter and details of mentions, the "Verified on page" dashboard card, and raw errors of sources. "Analyse pending mentions" is for the AynPulse team only. `mentions.csv` loses its `published_at_source`, `method`, `verification` and `agreement` columns.
+
 ### Fixed
 - Choosing the only sector of a brand (or all of them) in Reports or Analytics no longer drops the mentions of the brand itself. With one sector out of several, one-page reports compare its products with the competitors instead of "aucun concurrent suivi", and say so in the header.
 - One-page sentences slightly over their length are no longer cut.

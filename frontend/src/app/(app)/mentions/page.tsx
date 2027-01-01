@@ -8,22 +8,11 @@ import { MultiSelect } from "@/components/analytics/FilterBar";
 import { useI18n } from "@/components/providers";
 import { RepliesView, ReplyPanel, usePendingReplies } from "@/components/replies";
 import { Badge, Button, ErrorBanner, Spinner } from "@/components/ui";
-import { api, type Brand, type Mention, type MentionDetail, type Page, type Verification } from "@/lib/api";
+import { api, type Brand, type Mention, type MentionDetail, type Page } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
-import { useCan } from "@/lib/session";
+import { useCan, useStaffCan } from "@/lib/session";
 
 const PAGE = 25;
-const VERIF_TONE: Record<Verification, "brand" | "neutral" | "warn" | "neg"> = {
-  verified_on_page: "brand", feed_item: "brand", snippet_only: "neutral",
-  not_found_on_page: "warn", page_unavailable: "neutral", blocked_by_robots: "neutral",
-  pending_render: "neutral", blocked_by_challenge: "warn",
-  scanner_validated: "brand", scanner_unvalidated: "neutral",
-  platform_api_record: "brand", provider_record: "neutral", social_record: "neutral",
-};
-// Every social-network post is shown to clients as "social_record", whoever collected it.
-const HIDDEN: Verification[] = ["scanner_validated", "scanner_unvalidated", "provider_record", "platform_api_record"];
-const VERIFS = (Object.keys(VERIF_TONE) as Verification[]).filter((v) => !HIDDEN.includes(v));
-
 function MentionDate({ m }: { m: Mention }) {
   const { t, fmtDate } = useI18n();
   if (!m.published_at) return <span className="text-ink-mute">{t("mentions.dateUnknown")}</span>;
@@ -41,13 +30,9 @@ function Provenance({ id }: { id: string }) {
   if (!q.data) return q.error ? <ErrorBanner error={q.error} /> : <Spinner />;
   const d = q.data;
   const rows: [string, React.ReactNode][] = [
-    ...(d.canonical_url ? [[t("mentions.canonical"), <span key="c" dir="ltr" className="break-all font-mono text-xs">{d.canonical_url}</span>] as [string, React.ReactNode]] : []),
-    [t("mentions.method"), t(`method.${d.collection_method}`)],
     [t("mentions.collectedAt"), fmtDate(d.collected_at)],
-    [t("mentions.seen", { n: d.seen_count }), fmtDate(d.last_seen_at)],
     [t("mentions.matched"), d.matched_terms.join(", ") || "—"],
     ...(d.project_name ? [[t("mentions.project"), d.project_name] as [string, string]] : []),
-    ...(d.source ? [[t("nav.sources"), `${d.source.name || d.source.domain} · ${t(`coverage.${d.source.coverage_status}`)}`] as [string, string]] : []),
   ];
   return (
     <div className="mt-3 rounded bg-paper-sunk p-3 text-sm">
@@ -58,9 +43,6 @@ function Provenance({ id }: { id: string }) {
         ))}
       </dl>
       <div className="mt-2"><AnalysisDetails a={d.analysis} /></div>
-      {d.snippet && d.snippet !== d.original_text && (
-        <p className="mt-2 text-xs text-ink-soft" dir="auto"><span className="text-ink-mute">{t("mentions.snippet")}: </span>{d.snippet}</p>
-      )}
     </div>
   );
 }
@@ -126,8 +108,6 @@ function MentionCard({ m }: { m: Mention }) {
         </p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Badge tone={VERIF_TONE[m.verification_status]}>{t(`verif.${m.verification_status}`)}</Badge>
-        <Badge>{t(`method.${m.collection_method}`)}</Badge>
         {m.is_repost && <Badge tone="warn">{t("mentions.repost")}</Badge>}
         {m.geo !== "unknown" && <Badge tone={m.geo === "dz" ? "brand" : "neutral"}>{t(`zone.${m.geo}`)}</Badge>}
         <AnalysisBadges a={m.analysis} />
@@ -185,10 +165,10 @@ function Mentions() {
 
 function MentionList() {
   const { t } = useI18n();
-  const [f, setF] = useState({ brand_id: "", verification: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", include_reposts: false });
+  const [f, setF] = useState({ brand_id: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", include_reposts: false });
   // Algeria by default; unchecking every zone shows all of them.
   const [zones, setZones] = useState<string[]>(["dz"]);
-  const canCorrect = useCan("nlp:correct");
+  const canAnalyse = useStaffCan("agents:manage");      // running the analysis: AynPulse team only
   const qc = useQueryClient();
   const backlog = useMutation({
     mutationFn: () => api.post<{ queued: number }>("/mentions/analyze"),
@@ -226,7 +206,7 @@ function MentionList() {
         <h1 className="text-2xl font-semibold">{t("mentions.title")}</h1>
         <div className="flex flex-wrap items-center gap-2">
           {backlog.data && <span className="text-xs text-ink-mute">{t("nlp.queued", { n: backlog.data.queued })}</span>}
-          {canCorrect && <Button variant="ghost" onClick={() => backlog.mutate()} disabled={backlog.isPending}>{t("nlp.analyzeBacklog")}</Button>}
+          {canAnalyse && <Button variant="ghost" onClick={() => backlog.mutate()} disabled={backlog.isPending}>{t("nlp.analyzeBacklog")}</Button>}
           <a href={`/api/v1/mentions/export.csv?${qs}`} download><Button variant="ghost">{t("mentions.export")}</Button></a>
         </div>
       </div>
@@ -251,10 +231,6 @@ function MentionList() {
         <select className="field" value={f.entity_type} onChange={set("entity_type")} aria-label={t("brands.kind")}>
           <option value="">{t("mentions.allEntities")}</option>
           {(["brand", "product", "competitor"] as const).map((e) => <option key={e} value={e}>{t(`entity.${e}`)}</option>)}
-        </select>
-        <select className="field" value={f.verification} onChange={set("verification")} aria-label={t("mentions.provenance")}>
-          <option value="">{t("mentions.allStatuses")}</option>
-          {VERIFS.map((v) => <option key={v} value={v}>{t(`verif.${v}`)}</option>)}
         </select>
         <select className="field" value={f.sentiment} onChange={set("sentiment")} aria-label={t("dash.sentiment")}>
           <option value="">{t("nlp.allSentiments")}</option>

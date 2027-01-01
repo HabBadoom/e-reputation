@@ -440,7 +440,8 @@ def test_scanner_deliveries_are_shown_as_their_network(make_user, owner_engine):
     filtered = api.get("/api/v1/mentions", params={"verification": "social_record"}).json()
     assert [x["id"] for x in filtered["items"]] == [sid]
     rows = list(csv.reader(io.StringIO(api.get("/api/v1/mentions/export.csv").text)))
-    assert rows[1][11:13] == ["social", "social_record"]
+    assert not {"method", "verification", "agreement"} & set(rows[0])   # how it works: not shown
+    assert len(rows[1]) == len(rows[0])
     assert "scanner" not in api.get("/api/v1/mentions/export.csv").text.lower()
     dash = api.get("/api/v1/dashboard/summary").json()["mention_stats"]
     assert {x["key"] for x in dash["by_method"]} == {"social"}

@@ -1,8 +1,8 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type Analysis, type MentionDetail, type NlpLabels, type Sentiment } from "@/lib/api";
+import { api, type Analysis, type MentionDetail, type Sentiment } from "@/lib/api";
 import { hasMessage } from "@/lib/i18n";
 import { useI18n } from "./providers";
 import { Badge, Button, ErrorBanner } from "./ui";
@@ -14,22 +14,17 @@ const SENT_TONE: Record<Sentiment, "brand" | "neg" | "neutral" | "warn"> = {
 export const INTENTS = ["complaint", "praise", "recommendation", "purchase_intent", "boycott_intent",
   "support_dissatisfaction", "escalation_threat", "question", "information", "comparison"] as const;
 
-export function useNlpStatus() {
-  return useQuery({ queryKey: ["nlp-status"], queryFn: () => api.get<NlpLabels>("/nlp/status"), staleTime: 300_000 });
-}
-
 export function langLabel(code: string | null | undefined, t: ReturnType<typeof useI18n>["t"]) {
   const key = `lang.code.${code}`;
   return code && hasMessage(key) ? t(key) : code ?? "—";
 }
 
-/** Labels for one mention. Unvalidated tasks say so; nothing is shown that wasn't produced. */
+/** Labels for one mention; nothing is shown that wasn't produced. */
 export function AnalysisBadges({ a }: { a: Analysis }) {
   const { t } = useI18n();
-  const status = useNlpStatus().data;
   if (a.status !== "done") {
-    const key = { pending: "nlp.pending", failed: "nlp.failed", not_configured: "nlp.notConfigured",
-      blocked_by_policy: "nlp.blocked", done: "nlp.pending" }[a.status] as "nlp.pending";
+    // Why an analysis waits is the AynPulse team's business, not the client's.
+    const key = a.status === "failed" ? "nlp.failed" : "nlp.pending";
     return (
       <span className="flex flex-wrap gap-1">
         <Badge>{t(key)}</Badge>
@@ -37,18 +32,17 @@ export function AnalysisBadges({ a }: { a: Analysis }) {
       </span>
     );
   }
-  const validated = status?.tasks.sentiment.validated;
   return (
     <span className="flex flex-wrap items-center gap-1">
       {a.sentiment && (
         <Badge tone={SENT_TONE[a.sentiment]}>
-          {t(`sent.${a.sentiment}`)}{!validated && <span className="ms-1 font-normal">· {t("nlp.notValidated")}</span>}
+          {t(`sent.${a.sentiment}`)}
         </Badge>
       )}
       {a.sarcasm === "yes" && <Badge tone="warn">{t("nlp.sarcasm")}</Badge>}
       {a.about_target === "no" && <Badge tone="warn">{t("nlp.homonym")}</Badge>}
       {a.about_target === "UNCERTAIN" && <Badge>{t("nlp.aboutUncertain")}</Badge>}
-      {a.language && <Badge>{langLabel(a.language, t)}{a.code_switching && ` · ${t("nlp.codeSwitching")}`}</Badge>}
+      {a.language && <Badge>{langLabel(a.language, t)}</Badge>}
       {a.intents?.map((i) => <Badge key={i}>{hasMessage(`intent.${i}`) ? t(`intent.${i}` as "intent.complaint") : i}</Badge>)}
       {a.corrected && <Badge tone="brand">{t("nlp.corrected")}</Badge>}
     </span>
@@ -57,18 +51,8 @@ export function AnalysisBadges({ a }: { a: Analysis }) {
 
 export function AnalysisDetails({ a }: { a: Analysis }) {
   const { t } = useI18n();
-  return (
-    <div className="space-y-1 text-xs">
-      {a.agreement != null && (
-        <p className="text-ink-mute">
-          {t("nlp.agreement", { n: Math.round(a.agreement * 100) })}{a.arbitration_used && ` · ${t("nlp.arbitrated")}`}
-        </p>
-      )}
-      {a.translation_fr && <p><span className="text-ink-mute">{t("nlp.translation")}: </span>{a.translation_fr}</p>}
-      {a.normalized_text && <p dir="auto"><span className="text-ink-mute">{t("nlp.normalized")}: </span>{a.normalized_text}</p>}
-      {a.script && <p className="text-ink-mute">{t("nlp.script")}: {a.script}</p>}
-    </div>
-  );
+  if (!a.translation_fr) return null;
+  return <p className="text-xs"><span className="text-ink-mute">{t("nlp.translation")}: </span>{a.translation_fr}</p>;
 }
 
 export function CorrectionForm({ id, a, onDone }: { id: string; a: Analysis; onDone: () => void }) {

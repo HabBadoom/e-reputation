@@ -25,7 +25,7 @@ function runReason(run: MonitoringRun, t: ReturnType<typeof useI18n>["t"]): stri
   const reason = run.summary?.reason;
   if (reason === "no_active_connectors") return t("monitoring.noConnectors");
   const key = `monitoring.reason.${String(reason)}`;
-  return hasMessage(key) ? t(key) : run.error;
+  return hasMessage(key) ? t(key) : run.error ? t("monitoring.reason.internal_error") : null;
 }
 
 function NewProject({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {
@@ -102,7 +102,7 @@ function ProjectDetails({ project }: { project: MonitoringProject }) {
           <ul className="space-y-2">
             {plan.data?.groups.map((g) => (
               <li key={`${g.entity_type}:${g.entity_name}`} className="rounded bg-paper-sunk p-2 text-sm">
-                <p className="mb-1 font-medium">{g.entity_name} <span className="text-xs font-normal text-ink-mute">· {g.entity_type}</span></p>
+                <p className="mb-1 font-medium">{g.entity_name} <span className="text-xs font-normal text-ink-mute">· {t(`entity.${g.entity_type}`)}</span></p>
                 <p className="flex flex-wrap gap-1" dir="auto">{g.terms.map((x) => <Badge key={x}>{x}</Badge>)}</p>
                 {g.exclude.length > 0 && (
                   <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-ink-mute" dir="auto">
