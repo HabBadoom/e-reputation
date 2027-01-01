@@ -24,7 +24,7 @@ from dataclasses import replace
 from datetime import timedelta
 from statistics import median
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -42,6 +42,12 @@ SIMILAR = 0.5               # share of the words two titles have in common
 MIN_SHARED = 4              # and at least this many
 SECOND_LEVEL = {"com", "co", "org", "net", "gov", "gouv", "edu", "ac"}
 SHARED_HOSTS = {"blogspot.com", "wordpress.com", "over-blog.com", "google.com"}
+NETWORKS = {"facebook.com": "facebook", "fb.com": "facebook", "fb.watch": "facebook",
+            "youtube.com": "youtube", "youtu.be": "youtube", "tiktok.com": "tiktok",
+            "instagram.com": "instagram", "linkedin.com": "linkedin", "reddit.com": "reddit",
+            "x.com": "x", "twitter.com": "x"}
+POST_PATHS = {"posts", "videos", "photos", "reel", "reels", "status"}
+RESERVED_PATHS = {"groups", "watch", "share", "story.php", "permalink.php", "events", "i"}
 SEARCH_ENGINE = re.compile(r"^(?:www\.)?(?:google|bing|duckduckgo)\.")
 NONE: tuple[int, set[str]] = (0, set())
 
@@ -69,7 +75,32 @@ def _public_url(url: str | None) -> str:
     return url if url and url.startswith("http") and INTERNAL_HOST not in url else ""
 
 
+def _channel(r: Any) -> str:
+    """The medium of a publication. A video or a post found by a web search belongs to its
+    network, not to the press."""
+    if r.channel in ("web", "rss"):
+        return NETWORKS.get(_site(r.domain or ""), r.channel)
+    return r.channel
+
+
+def _account(url: str | None) -> str:
+    """The page or account named in the address of a post ("facebook.com/FiatAlgerie/posts/1",
+    "tiktok.com/@name/video/1"); "" when the address does not say."""
+    try:
+        parts = [p for p in unquote(urlsplit(url or "").path).split("/") if p]
+    except ValueError:
+        return ""
+    if parts and parts[0].startswith("@"):
+        return parts[0][1:]
+    if len(parts) >= 2 and parts[1] in POST_PATHS and not parts[0].isdigit() \
+            and parts[0] not in RESERVED_PATHS:
+        return parts[0]
+    return ""
+
+
 def label(r: Any) -> str:
+    if r.channel in ("web", "rss") and _channel(r) not in ("web", "rss"):
+        return _account(r.url)
     if r.channel in ("web", "rss"):
         return r.domain or r.source or ""
     source = r.source or ""          # the network's own address is nobody's name
@@ -87,9 +118,10 @@ def _site(domain: str) -> str:
 
 def _who(r: Any) -> tuple[str, str]:
     """One publisher, counted once per story."""
-    if r.channel in ("web", "rss"):
+    channel = _channel(r)
+    if channel in ("web", "rss"):
         return ("web", _site(r.domain or r.source or ""))
-    return (r.channel, label(r).lower())
+    return (channel, label(r).lower() or _address(_public_url(r.url)))
 
 
 def _medium(channel: str) -> str:
@@ -187,7 +219,8 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
         home = next((i for i, n in sorted(shared.items())
                      if n >= MIN_SHARED and r.at - seeds[i][1] <= WINDOW
                      and n / len(words | seeds[i][0]) >= SIMILAR), None)
-        target = pages.get(_address(r.link)) if r.link and r.channel not in ("web", "rss") else None
+        social = _channel(r) not in ("web", "rss")
+        target = pages.get(_address(r.link)) if r.link and social else None
         if target:
             home = target[0]
         if home is None:
@@ -218,7 +251,7 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
                 continue
             known.add(who)
             nodes.append({
-                "source": r.source or "", "label": label(r), "channel": r.channel,
+                "source": r.source or "", "label": label(r), "channel": _channel(r),
                 "published_at": r.at, "url": _public_url(r.url), "same_text": same,
                 "via": label(via) if via else "",
                 "hours": round((r.at - first.at).total_seconds() / 3600, 1),

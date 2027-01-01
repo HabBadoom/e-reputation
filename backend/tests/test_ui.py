@@ -344,6 +344,10 @@ def test_interface(make_user, owner_engine, monkeypatch, seller, browser):  # no
                             continue
                         slug = re.sub(r"[^\w-]+", "-", path.replace("period=7d", "")
                                       .replace("/", "_")).strip("-_") or "home"
+                        if "tab=crisis" in path and lang == "fr" and size == "desktop":
+                            # The other reading of a story must replace the first drawing.
+                            page.get_by_role("button", name="Par date").click()
+                            page.wait_for_timeout(400)
                         page.screenshot(path=OUT / f"{who}-{slug}-{lang}-{theme}-{size}.jpg",
                                         type="jpeg", quality=55, full_page=True)
     (OUT / "report.json").write_text(json.dumps(found, ensure_ascii=False, indent=1))

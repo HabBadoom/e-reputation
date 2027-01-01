@@ -172,7 +172,7 @@ function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: b
   const [by, setBy] = useState<"media" | "date">("media");
   const c = stories.find((s) => s.id === picked) ?? stories[0];
   const wait = useDelay();
-  const named = (s: Spread) => s.label || t("an.unknownAuthor");
+  const named = (s: Spread) => s.label || t("an.postOn", { m: label("channel", s.channel) });
   const n = (v: number) => fmtNumber(v, locale, true);
 
   const response = (s: Spread) => [
@@ -254,7 +254,9 @@ function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: b
           )}
           {/* wide drawing: scrolls sideways on a phone rather than shrinking the names */}
           <div className="overflow-x-auto" dir="ltr" tabIndex={0} role="group" aria-label={t("an.spread")}>
-            <div className="min-w-[860px]"><EChart ref={ref} option={tree} height={Math.max(170, 60 + lines(c, (by === "media" ? media(c) : steps(c)).length) * 46)} label={t("an.spread")} /></div>
+            <div className="min-w-[860px]">
+              {/* A new drawing for each tree: ECharts leaves the lines of the previous one behind. */}
+              <EChart key={`${by}:${c.id}:${rows.map((r) => `${r.channel}/${r.label}/${r.hours}`).join("|")}`} ref={ref} option={tree} height={Math.max(170, 60 + lines(c, (by === "media" ? media(c) : steps(c)).length) * 46)} label={t("an.spread")} /></div>
           </div>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft">
             {([["bg-signal-neg", "an.patientZero"], ["bg-signal-info", "an.relay"], ["bg-signal-pos", "an.public"]] as const).map(([dot, k]) => (
@@ -264,7 +266,7 @@ function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: b
           </ul>
           <ol className="divide-y divide-line text-sm">
             {rows.map((r, i) => (
-              <li key={`${r.channel}:${r.label}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
+              <li key={`${r.channel}:${r.label}:${i}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
                 <span className="w-6 shrink-0 tabular-nums text-ink-mute">{i + 1}.</span>
                 {r.url
                   ? <a href={r.url} target="_blank" rel="noopener noreferrer nofollow ugc" className={`font-medium hover:underline ${i ? "" : "text-signal-neg"}`}><bdi>{named(r)}</bdi></a>

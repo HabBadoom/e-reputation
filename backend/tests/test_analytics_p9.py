@@ -20,9 +20,9 @@ def _brand(api):
 
 def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, parent=None,
          social=False, content="post", title="", engagement=None, scanner=None,
-         publisher="Page Djezzy fans", raw=None, geo="unknown"):
+         publisher="Page Djezzy fans", raw=None, geo="unknown", path=None):
     tenant = uuid.UUID(api.tenant_id)
-    url = f"https://{domain}/{uuid.uuid4().hex[:10]}"
+    url = f"https://{domain}/{path or uuid.uuid4().hex[:10]}"
     mid = uuid.uuid4()
     with session_scope() as db:
         set_context(db, tenant_id=tenant, user_id=None)
@@ -169,3 +169,19 @@ def test_passages_between_media(make_user):
         {"source": "web", "target": "facebook", "stories": 1, "relays": 1, "hours": 4.0},
         {"source": "web", "target": "web", "stories": 1, "relays": 1, "hours": 10.0}]
     assert [(c["label"], c["comments"]) for c in x["conversations"]] == [("", 5)]
+
+
+def test_posts_found_by_web_search_belong_to_their_network(make_user):
+    api = make_user()
+    b = _brand(api)
+    title = "Djezzy annonce une hausse des tarifs internet en février"
+    _add(api, b, "x", title=title, domain="www.youtube.com", hours=30, path="watch?v=abc")
+    _add(api, b, "x", title=title, domain="dznews.dz", hours=22)
+    _add(api, b, "x", title=title, domain="facebook.com", hours=5, path="DzInfos/posts/12")
+    _add(api, b, "x", title=title, domain="m.facebook.com", hours=4, path="groups/9/posts/3")
+    x = _get(api, "/api/v1/analytics/propagation", period="7d")
+    c = x["cascades"][0]
+    assert [(n["channel"], n["label"]) for n in [c["origin"], *c["reposts"]]] == [
+        ("youtube", ""), ("web", "dznews.dz"), ("facebook", "DzInfos"), ("facebook", "")]
+    assert {(f["source"], f["target"], f["relays"]) for f in x["flows"]} == {
+        ("youtube", "web", 1), ("youtube", "facebook", 2)}

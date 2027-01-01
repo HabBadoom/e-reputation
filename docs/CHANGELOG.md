@@ -14,6 +14,7 @@ Migration 0054: re-checks the zone of every brand's mentions in the background (
 - Analytics → Crisis: new card "D'un média à l'autre" (where stories start, which media relay them), and the chain of a story can be read by medium or by date. A post that shares the link of an article is attached to it, and the article's site is named.
 - Country editions of a site ("kw.opensooq.com") are foreign even when their menu lists Algeria; they are one publisher, not relays of each other; search engines are not relays.
 - A post read several times by the Scanner is listed once in "Publications les plus commentées"; "facebook.com" is no longer shown as an author.
+- In both spread cards, a video or post found by a web search counts for its network (YouTube, Facebook…), not for the press. Switching between "by medium" and "by date" no longer leaves the previous lines on the drawing.
 - Mentions without a publication date show the day they were found ("repérée le …") instead of "Date de publication inconnue"; the details give both dates when known.
 - Clients are no longer told that an analysis was corrected (label, API, export): they see the result only. The label stays in the console.
 - Console: new page **Mentions des clients** (`nlp:manage`). The AynPulse team corrects an analysis, sets a mention aside or restores it, and manages tags for any client without being a member of its organisation; every change is audited.
