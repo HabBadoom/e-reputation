@@ -21,7 +21,8 @@ def _brand(api):
 
 
 def _mention(api, brand_id, text, *, views=None, followers=None, hours=2,
-             publisher="Compte Test", engagement=None, content="post", parent=None, scanner=None):
+             publisher="Compte Test", engagement=None, content="post", parent=None, scanner=None,
+             platform="tiktok"):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://x.dz/{uuid.uuid4().hex[:10]}"
     with session_scope() as db:
@@ -32,7 +33,7 @@ def _mention(api, brand_id, text, *, views=None, followers=None, hours=2,
                     published_at=NOW - timedelta(hours=hours), published_at_source="page_metadata",
                     collection_method="third_party_provider", connector="apify",
                     connector_version="1", verification_status="provider_record",
-                    platform="tiktok", content_type=content, publisher=publisher,
+                    platform=platform, content_type=content, publisher=publisher,
                     parent_mention_id=uuid.UUID(parent) if parent else None,
                     raw={"scanner": scanner} if scanner else {},
                     engagement=engagement if engagement is not None else {
@@ -150,15 +151,18 @@ def test_who_drives_the_discussion_without_followers(make_user):
     for i in range(3):          # comments read under the post, that the network did not count
         _mention(api, b, f"Pareil chez moi {i}", publisher=f"Passant {i}", engagement={},
                  content="comment", parent=post)
-    for i in range(2):
-        _mention(api, b, f"Djezzy trop cher {i}", publisher="Lina", engagement={},
-                 content="comment")
+    for name, times in (("Lina", 3), ("Omar", 2)):     # nobody answers Omar: left out
+        for i in range(times):
+            _mention(api, b, f"Djezzy trop cher {name} {i}", publisher=name, engagement={},
+                     content="comment")
+    _mention(api, b, "Djezzy lent", publisher="WarmBlueberry9058", engagement={"reactions": 50},
+             platform="facebook")           # an anonymous member of a group
     _mention(api, b, "Vu au Scanner", publisher="Groupe Oran", engagement={},
              scanner={"reactions": 20, "comments": 4, "shares": None, "entry_id": "e1"})
     for name in ("Djezzy Algérie", "Participant anonyme", None):
         _mention(api, b, f"Djezzy {name}", publisher=name, engagement={"reactions": 900})
     inf = _get(api, "/api/v1/analytics/audience", period="7d")["influencers"]
     assert [(i["label"], i["engagement"], i["mentions"]) for i in inf] == [
-        ("Groupe Oran", 24, 1), ("Amine B.", 8, 1), ("Lina", 0, 2)]
+        ("Groupe Oran", 24, 1), ("Amine B.", 8, 1), ("Lina", 0, 3)]
     assert inf[0]["followers"] is None and inf[0]["rate"] is None
-    assert _get(api, D, period="7d", d_source=inf[2]["source"])["total"] == 2
+    assert _get(api, D, period="7d", d_source=inf[2]["source"])["total"] == 3

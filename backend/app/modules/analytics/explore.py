@@ -808,6 +808,7 @@ TREND_MIN = 2              # mentions in the period for a term to count as risin
 TOP_TAGS = 10
 TOP_SOURCES = 15
 TOP_INFLUENCERS = 50
+MIN_ALONE = 3                   # messages without any reaction before their author counts
 
 
 class TopicCell(BaseModel):
@@ -943,6 +944,8 @@ def _label(name: str | None, domain: str | None, source: str, channel: str) -> s
 _NO_NAME = re.compile(r"anonym|مجهول|^\W*$"
                       r"|^(utilisateur|user|membre|member)( (facebook|youtube|tiktok))?$"
                       r"|^(facebook|youtube|tiktok) user$", re.IGNORECASE)
+# The name Facebook gives to anonymous members of a group: "WarmBlueberry9058".
+_NICKNAME = re.compile(r"[A-Z][a-z]+[A-Z][a-z]+\d{3,5}")
 # What an official page adds to the name of its brand ("Djezzy Algérie", "Djezzy Officiel").
 _OFFICIAL = {"algerie", "algeria", "dz", "officiel", "officielle", "official", "page",
              "الجزاير", "الرسميه", "الرسمية"}
@@ -968,8 +971,9 @@ def _bare(name: str) -> str:
 def _drivers(db: Session, f: af.AnalyticsFilters) -> list[Influencer]:
     """Who drives the discussion: authors on social networks ranked by what their messages
     brought (reactions, comments, shares) plus the messages themselves. Followers are a detail:
-    Facebook and YouTube do not give them. A single message nobody answered drives nothing. The
-    organisation's own pages, unnamed and anonymous authors are left out."""
+    Facebook and YouTube do not give them. Messages nobody answered drive nothing, unless
+    they keep coming (MIN_ALONE). The organisation's own pages, unnamed and anonymous authors
+    are left out."""
     from app.collection.text import normalize_for_match
     sql, params = af.where(f)
     scan = "m.raw->'scanner'->>"
@@ -996,7 +1000,8 @@ def _drivers(db: Session, f: af.AnalyticsFilters) -> list[Influencer]:
                sum(b.eng + greatest(0, coalesce(a.n, 0) + coalesce(c.n, 0) - b.said)) AS eng,
                count(*) FILTER (WHERE b.s = 'positive') AS pos,
                count(*) FILTER (WHERE b.s = 'neutral') AS neu,
-               count(*) FILTER (WHERE b.s = 'negative') AS neg
+               count(*) FILTER (WHERE b.s = 'negative') AS neg,
+               count(*) FILTER (WHERE b.s = 'mixed') AS mixed
         FROM base b LEFT JOIN answers a ON a.id = b.id LEFT JOIN scanned c ON c.entry = b.entry
         WHERE b.channel NOT IN ('web', 'rss') AND b.source IS NOT NULL
           AND b.publisher IS NOT NULL
@@ -1005,13 +1010,16 @@ def _drivers(db: Session, f: af.AnalyticsFilters) -> list[Influencer]:
     out: list[Influencer] = []
     for r in sorted(rows, key=lambda r: (-(int(r.eng) + int(r.volume)), -int(r.volume), r.name)):
         volume, engagement = int(r.volume), int(r.eng)
-        if (not engagement and volume < 2) or _NO_NAME.search(r.name.strip()) \
+        if (not engagement and volume < MIN_ALONE) or _NO_NAME.search(r.name.strip()) \
+                or (r.channel == "facebook" and _NICKNAME.fullmatch(r.name.strip())) \
                 or _bare(normalize_for_match(r.name)) in own:
             continue
         counts = sorted((("positive", int(r.pos)), ("neutral", int(r.neu)),
                          ("negative", int(r.neg))), key=lambda c: -c[1])
-        tone = ("none" if not counts[0][1] else "mixed" if counts[0][1] == counts[1][1]
-                else counts[0][0])
+        if not counts[0][1]:
+            tone = "mixed" if r.mixed else "none"
+        else:
+            tone = "mixed" if counts[0][1] == counts[1][1] else counts[0][0]
         followers = int(r.followers) if r.followers else None
         out.append(Influencer(
             source=r.source, label=r.name, channel=r.channel,
