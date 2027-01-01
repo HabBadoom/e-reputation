@@ -78,12 +78,12 @@ def _comments_seen(db: Session, tenant_id: uuid.UUID) -> tuple[dict, dict]:
     by_mention = dict(db.execute(text("""
         SELECT parent_mention_id, count(*) FROM mentions
         WHERE tenant_id = :t AND parent_mention_id IS NOT NULL AND duplicate_of IS NULL
-        GROUP BY 1"""), {"t": tenant_id}).tuples())
+        GROUP BY 1"""), {"t": tenant_id}).tuples().all())
     by_entry = dict(db.execute(text("""
         SELECT raw->'scanner'->>'parent_entry_id', count(*) FROM mentions
         WHERE tenant_id = :t AND collection_method = 'scanner' AND duplicate_of IS NULL
           AND raw->'scanner'->>'parent_entry_id' IS NOT NULL
-        GROUP BY 1"""), {"t": tenant_id}).tuples())
+        GROUP BY 1"""), {"t": tenant_id}).tuples().all())
     return by_mention, by_entry
 
 

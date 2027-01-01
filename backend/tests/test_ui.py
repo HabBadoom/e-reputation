@@ -72,6 +72,37 @@ TEXTS = [
 ]
 
 
+def _story(tenant: uuid.UUID, brand: uuid.UUID, now: datetime) -> None:
+    """One story relayed by sites and accounts over four days (chain of the Crisis tab)."""
+    title = "Djezzy annonce une hausse des tarifs internet à partir de février"
+    relays = [(96, "tsa-algerie.com", None, {}), (94, "algerie360.com", None, {}),
+              (93, "Infos Oran", "facebook", {"reactions": 840, "comments": 312, "shares": 95}),
+              (80, "echoroukonline.com", None, {}), (76, "elwatan.dz", None, {}),
+              (50, "Tech DZ", "youtube", {"likes": 120, "comments": 46}),
+              (40, "ennaharonline.com", None, {}),
+              (4, "Consommateurs d'Algérie", "facebook", {"reactions": 61, "comments": 18})]
+    with session_scope() as db:
+        set_context(db, tenant_id=tenant, user_id=None)
+        first = None
+        for hours, who, network, engagement in relays:
+            url = f"https://{'facebook.com' if network else who}/hausse-{hours}"
+            m = Mention(id=uuid.uuid4(), tenant_id=tenant, brand_id=brand, entity_type="brand",
+                        entity_name="Djezzy", url=url, canonical_url=url, title=title,
+                        domain=f"{network}.com" if network else who, original_text=title,
+                        snippet="", published_at=now - timedelta(hours=hours),
+                        published_at_source="page_metadata", connector_version="1",
+                        collection_method="third_party_provider" if network else "search_api",
+                        connector="apify" if network else "serper", geo="dz",
+                        verification_status="provider_record" if network else "feed_item",
+                        platform=network, content_type="post" if network else None,
+                        publisher=who if network else None, engagement=engagement or None,
+                        duplicate_of=first if hours in (94, 76) else None,
+                        content_hash=f"{hours:064d}")
+            db.add(m)
+            db.flush()
+            first = first or m.id
+
+
 def _world(make_user, owner_engine, monkeypatch) -> dict:
     """One client organisation with a bit of everything, and the AynPulse team."""
     owner = make_user(org="Client Démonstration SPA")
@@ -124,6 +155,7 @@ def _world(make_user, owner_engine, monkeypatch) -> dict:
         db.add(draft)
         draft_id = str(draft.id)
         db.commit()
+    _story(tenant, uuid.UUID(b), now)
     _evaluate(owner)
     r = owner.post("/api/v1/reports", json={"kind": "weekly", "format": "html", "brand_id": b})
     monkeypatch.setattr(analytics_pdf, "render", lambda report: b"%PDF-1.7")
