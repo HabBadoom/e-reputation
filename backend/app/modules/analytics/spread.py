@@ -7,11 +7,16 @@ Every publication carries what the public did with it: comments, reactions and s
 
 Who copied whom is not known and is never claimed: relays are ordered by date, all after the
 first publication. Nothing is invented: a count the network does not give is 0 and not shown.
+
+Zone: a post whose text gives no sign of a country has an unknown zone. It still belongs to the
+story it relays, so such relays are kept when the story has a publication in the chosen zone.
+Publications known to be from elsewhere stay out.
 """
 
 import re
 import uuid
 from collections import defaultdict
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -29,6 +34,7 @@ MAX_CONVERSATIONS = 10
 WINDOW = timedelta(days=7)  # a close text later than that is another story
 SIMILAR = 0.5               # share of the words two titles have in common
 MIN_SHARED = 4              # and at least this many
+NONE: tuple[int, set[str]] = (0, set())
 
 
 def _scan(key: str) -> str:
@@ -40,7 +46,8 @@ def _num(key: str) -> str:
 
 
 COLS = f"""m.id, m.title, left(m.original_text, 400) AS body, m.url, m.domain, m.publisher,
-    m.duplicate_of, {af.SOURCE} AS source, {af.CHANNEL} AS channel, {af.TIME} AS at,
+    m.duplicate_of, {af.ZONE} AS zone,
+    {af.SOURCE} AS source, {af.CHANNEL} AS channel, {af.TIME} AS at,
     {_scan('entry_id')} AS entry,
     coalesce({_num('reactions')}, (m.engagement->>'likes')::numeric,
              (m.engagement->>'score')::numeric, 0)::bigint AS reactions,
@@ -74,33 +81,42 @@ def _words(s: str, skip: set[str]) -> frozenset[str]:
 
 
 def _comments_seen(db: Session, tenant_id: uuid.UUID) -> tuple[dict, dict]:
-    """Comments stored under each publication: by mention, and by Scanner entry."""
-    by_mention = dict(db.execute(text("""
-        SELECT parent_mention_id, count(*) FROM mentions
+    """Comments stored under each publication, with their zones: by mention, and by Scanner
+    entry."""
+    by_mention = {k: (n, set(zones)) for k, n, zones in db.execute(text("""
+        SELECT parent_mention_id, count(*), array_agg(DISTINCT geo) FROM mentions
         WHERE tenant_id = :t AND parent_mention_id IS NOT NULL AND duplicate_of IS NULL
-        GROUP BY 1"""), {"t": tenant_id}).tuples().all())
-    by_entry = dict(db.execute(text("""
-        SELECT raw->'scanner'->>'parent_entry_id', count(*) FROM mentions
+        GROUP BY 1"""), {"t": tenant_id})}
+    by_entry = {k: (n, set(zones)) for k, n, zones in db.execute(text("""
+        SELECT raw->'scanner'->>'parent_entry_id', count(*), array_agg(DISTINCT geo)
+        FROM mentions
         WHERE tenant_id = :t AND collection_method = 'scanner' AND duplicate_of IS NULL
           AND raw->'scanner'->>'parent_entry_id' IS NOT NULL
-        GROUP BY 1"""), {"t": tenant_id}).tuples().all())
+        GROUP BY 1"""), {"t": tenant_id})}
     return by_mention, by_entry
 
 
 def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
                 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(stories, most commented publications). `skip`: words that say nothing of a story."""
-    sql, params = af.where(f)
+    wanted = set(f.zones)
+    zones = wanted | {"unknown"} if wanted else set()
+    wide, params = af.where(replace(f, zones=tuple(sorted(zones))))
     posts = db.execute(text(f"""
-        SELECT {COLS} {sql} AND {af.CONTENT} <> 'comment'
+        SELECT {COLS} {wide} AND {af.CONTENT} <> 'comment'
         ORDER BY {af.TIME} DESC LIMIT :cap"""),  # noqa: S608
         {**params, "cap": MAX_POSTS}).all()
     by_mention, by_entry = _comments_seen(db, f.tenant_id)
     skip = {normalize_for_match(w) for w in skip}
 
     def comments(r: Any) -> int:
-        seen = by_mention.get(r.id, 0) + (by_entry.get(r.entry, 0) if r.entry else 0)
+        seen = by_mention.get(r.id, NONE)[0] + by_entry.get(r.entry, NONE)[0]
         return max(int(r.said), int(seen))
+
+    def in_zone(r: Any) -> bool:
+        """In the chosen zone, by its own text or by the comments under it."""
+        return not wanted or bool(wanted & (
+            {r.zone} | by_mention.get(r.id, NONE)[1] | by_entry.get(r.entry, NONE)[1]))
 
     copies: dict[uuid.UUID, list[Any]] = defaultdict(list)
     if posts:
@@ -110,7 +126,8 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
                 WHERE m.tenant_id = :tenant AND {af.VISIBLE} AND {af.CONTENT} <> 'comment'
                   AND m.duplicate_of = ANY(CAST(:ids AS uuid[]))"""),  # noqa: S608
                 {"tenant": f.tenant_id, "tz": params["tz"], "ids": [str(r.id) for r in posts]}):
-            copies[r.duplicate_of].append(r)
+            if not zones or r.zone in zones:
+                copies[r.duplicate_of].append(r)
 
     # Close texts: each publication joins the oldest story whose first title it resembles.
     stories: list[list[tuple[Any, bool]]] = []        # [(publication, same text as the first)]
@@ -137,7 +154,11 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
         stories[home] += [(c, stories[home][0][0] is r) for c in copies.get(r.id, [])]
 
     out = []
+    shown: set[uuid.UUID] = set()
     for story in stories:
+        if not any(in_zone(r) for r, _ in story):
+            continue
+        shown |= {r.id for r, _ in story}
         story.sort(key=lambda s: s[0].at)
         first = story[0][0]
         nodes, known = [], set()
@@ -161,7 +182,8 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
 
     talked = [{"id": r.id, "excerpt": _excerpt(r), "url": _public_url(r.url),
                "channel": r.channel, "label": label(r), "comments": comments(r)}
-              for r in posts if r.channel not in ("web", "rss") and comments(r)]
+              for r in posts if r.id in shown and r.channel not in ("web", "rss") and comments(r)]
+    sql, params = af.where(f)
     talked += _unseen_posts(db, sql, params, {t["url"] for t in talked})
     talked.sort(key=lambda t: (-t["comments"], t["label"]))
     return out[:MAX_STORIES], talked[:MAX_CONVERSATIONS]

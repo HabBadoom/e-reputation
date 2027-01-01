@@ -20,7 +20,7 @@ def _brand(api):
 
 def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, parent=None,
          social=False, content="post", title="", engagement=None, scanner=None,
-         publisher="Page Djezzy fans", raw=None):
+         publisher="Page Djezzy fans", raw=None, geo="unknown"):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://{domain}/{uuid.uuid4().hex[:10]}"
     mid = uuid.uuid4()
@@ -38,7 +38,7 @@ def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, pare
                        content_type=content if social else None,
                        author_external_id=publisher if social else None,
                        publisher=publisher if social else None,
-                       engagement=engagement,
+                       engagement=engagement, geo=geo,
                        raw={**(raw or {}), **({"scanner": scanner} if scanner else {})},
                        duplicate_of=duplicate_of, parent_mention_id=parent,
                        content_hash=hashlib.sha256(url.encode()).hexdigest()))
@@ -120,3 +120,25 @@ def test_whole_spread_and_reported_comments(make_user):
     assert "sport.dz" not in str(x)                          # published once, not passed on
     assert [(v["label"], v["comments"], v["excerpt"][:5]) for v in x["conversations"]] == [
         ("Oran Infos", 30, "Panne"), ("Tech DZ", 12, "Nouve"), ("Groupe Bejaia", 1, "")]
+
+
+def test_story_keeps_its_relays_of_unknown_zone(make_user):
+    """The page shows Algeria first. A Facebook post that names no country still belongs to the
+    Algerian story it relays; a foreign one does not, nor a story without Algerian sign."""
+    api = make_user()
+    b = _brand(api)
+    title = "Djezzy annonce une hausse des tarifs internet en février"
+    _add(api, b, "x", title=title, domain="tsa-algerie.com", hours=30, geo="dz")
+    _add(api, b, title, social=True, hours=20, publisher="Infos", engagement={"comments": 9})
+    _add(api, b, title, domain="abroad.fr", title=title, hours=10, geo="foreign")
+    _add(api, b, "Rien de spécial chez Djezzy", social=True, hours=6, publisher="Ailleurs",
+         engagement={"comments": 50})
+    asked = _add(api, b, "Djezzy en panne ?", social=True, hours=5, publisher="Forum")
+    _add(api, b, "Oui, en panne à Oran", social=True, hours=4, content="comment", parent=asked,
+         publisher="Ali", geo="dz")
+    x = _get(api, "/api/v1/analytics/propagation", period="7d", zone="dz")
+    assert [r["label"] for r in x["cascades"][0]["reposts"]] == ["Infos"]
+    assert [v["label"] for v in x["conversations"]] == ["Infos", "Forum"]
+    everywhere = _get(api, "/api/v1/analytics/propagation", period="7d")
+    assert {v["label"] for v in everywhere["conversations"]} == {"Infos", "Forum", "Ailleurs"}
+    assert len(everywhere["cascades"][0]["reposts"]) == 2
