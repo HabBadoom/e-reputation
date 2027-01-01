@@ -10,7 +10,7 @@ import {
   emojiDrill, hashtagDrill, heatDrill, sourceDrill, topicDrill, wordDrill, type Drilldown,
 } from "@/lib/analytics/drilldown";
 import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
-import { fmtNumber } from "@/lib/analytics/format";
+import { fmtDay, fmtNumber } from "@/lib/analytics/format";
 import type { AudienceTab as Data } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
 import { CATEGORICAL, COLORS } from "@/lib/echarts";
@@ -50,6 +50,7 @@ export function AudienceTab({ filters, onDrill }: {
   const r20 = useRef<EChartHandle>(null), r22a = useRef<EChartHandle>(null), r22b = useRef<EChartHandle>(null);
   const r23 = useRef<EChartHandle>(null);
   const n = (v: number) => fmtNumber(v, locale);
+  const day = (iso: string) => fmtDay(iso, locale, x?.period.timezone ?? "Africa/Algiers");
   const [cloudTab, setCloudTab] = useState<CloudTab>("words");
   const [trending, setTrending] = useState(false);     // "Tendances": terms used more than before
   const cloud = useMemo<CloudItem[]>(() => {
@@ -58,7 +59,7 @@ export function AudienceTab({ filters, onDrill }: {
     if (trending) {
       const tr = x.trends?.[cloudTab] ?? [];
       return tr.map((w) => ({ key: w.word, label: label(w.word), count: w.count, previous: w.previous,
-                              weight: w.count - w.previous,
+                              weight: w.rise, share: w.share, previousShare: w.previous_share,
                               positive: w.positive, neutral: w.neutral, negative: w.negative }));
     }
     const src = cloudTab === "words" ? x.words : cloudTab === "hashtags" ? (x.hashtag_cloud ?? []) : (x.emoji_cloud ?? []);
@@ -173,10 +174,15 @@ export function AudienceTab({ filters, onDrill }: {
           </div>
           {cloud.length ? (
             <>
-              <WordCloud items={cloud} total={x.total} height={340} label={t("an.c21")} fmt={n} words={cloudWords}
+              <WordCloud items={cloud} total={trending ? x.trends?.total ?? 0 : x.total} height={340} label={t("an.c21")} fmt={n} words={cloudWords}
                          onPick={(w) => onDrill(cloudTab === "words" ? wordDrill(w.key) : cloudTab === "hashtags" ? hashtagDrill(w.key) : emojiDrill(w.key),
                                                 `${t("an.c21")} — ${w.label}`)} />
               <CloudLegend words={cloudWords} />
+              {trending && x.trends?.start && x.trends.end && x.trends.previous_start && (
+                <p className="mt-2 text-center text-xs text-ink-mute">
+                  {t("an.cloud.compared", { a: day(x.trends.start), b: day(x.trends.end), c: day(x.trends.previous_start) })}
+                </p>
+              )}
             </>
           ) : <ChartState kind="empty" height={340}
                           message={trending ? (x.trends?.comparable ? t("an.cloud.noRise") : t("an.cloud.noHistory"))

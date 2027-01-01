@@ -3,7 +3,7 @@ import type { Drilldown } from "./drilldown";
 // docs/analytics.md). Kept apart from lib/api.ts: this module grows tab by tab.
 import type { Mention } from "@/lib/api";
 
-export const CHANNELS = ["facebook", "instagram", "tiktok", "youtube", "linkedin", "reddit", "web", "rss"] as const;
+export const CHANNELS = ["facebook", "instagram", "tiktok", "youtube", "linkedin", "reddit", "x", "web", "rss"] as const;
 export type Channel = (typeof CHANNELS)[number] | "social";
 export const SENTIMENTS = ["positive", "neutral", "negative", "mixed", "uncertain", "unanalysed"] as const;
 export type SentimentKey = (typeof SENTIMENTS)[number];
@@ -153,8 +153,8 @@ export interface AudienceTab {
   words: { word: string; count: number; positive: number; negative: number; neutral: number }[];
   hashtag_cloud?: { word: string; count: number; positive: number; negative: number; neutral: number }[];
   emoji_cloud?: { word: string; count: number; positive: number; negative: number; neutral: number }[];
-  trends?: { comparable: boolean } & Record<"words" | "hashtags" | "emojis",
-    { word: string; count: number; previous: number; positive: number; negative: number; neutral: number }[]>;
+  trends?: { comparable: boolean; start: string | null; end: string | null; previous_start: string | null; total: number } & Record<"words" | "hashtags" | "emojis",
+    { word: string; count: number; previous: number; share: number; previous_share: number; rise: number; positive: number; negative: number; neutral: number }[]>;
   hashtags: { key: string; count: number; avg_engagement: number | null }[];
   emojis: { key: string; count: number; avg_engagement: number | null }[];
   heatmap: { weekday: number; hour: number; count: number }[];

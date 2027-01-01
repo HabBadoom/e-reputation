@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.analytics import filters as af
 from app.analytics import metrics as mx
 from app.api.deps import AuthContext, require
+from app.collection.networks import network_of
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
 from app.db.models import (
@@ -755,7 +756,7 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
 
     sql, params = af.where(f)
     rows = db.execute(text(f"""
-        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+        SELECT {af.SOURCE} AS source, max({af.NAME}) AS name, max(m.domain) AS domain,
                max({af.CHANNEL}) AS channel, max(m.author_url) AS url,
                count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') AS negative,
                count(*) AS total, coalesce(sum({af.ENGAGEMENT}), 0) AS engagement
@@ -768,7 +769,8 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
         label=(r.name or r.domain or r.source) if r.channel not in ("web", "rss")
         else (r.domain or r.source),
         url=r.url if r.channel not in ("web", "rss") else f"https://{r.domain}" if r.domain
-        else None) for r in rows if r.source and r.source != "scanner.aynpulse"]
+        else None) for r in rows if r.source and r.source != "scanner.aynpulse"
+        and not network_of(r.source)]        # "facebook.com" is not an account
     themes, detected = watch.scan(db, f, _excluded_words(db, f), _merged_topics)
     crises = db.scalars(select(CrisisEvent).where(
         CrisisEvent.tenant_id == ctx.tenant_id, CrisisEvent.last_detected_at >= f.start,
@@ -804,6 +806,7 @@ def _emerging(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters) -> list
 
 TOP_WORDS = 100            # word cloud (Talkwalker-like, 0.32.0)
 TOP_CLOUD_TAGS = 60        # hashtag and emoji clouds, and each "Tendances" cloud
+TREND_SPAN = timedelta(days=2)     # collected at least, to compare its two halves
 TREND_MIN = 2              # mentions in the period for a term to count as rising
 TOP_TAGS = 10
 TOP_SOURCES = 15
@@ -828,12 +831,20 @@ class WordOut(BaseModel):
 
 
 class TrendTerm(WordOut):
-    previous: int                    # mentions using it in the previous period of same length
+    previous: int                    # mentions using it in the period compared with
+    share: float                     # % of the mentions, now and then
+    previous_share: float
+    rise: float                      # size in the cloud
 
 
 class CloudTrends(BaseModel):
-    """Word cloud, "Tendances" mode: terms used more than in the previous period."""
-    comparable: bool                 # collection covers the previous period
+    """Word cloud, "Tendances" mode: terms used more than before. `comparable` False: less than
+    two days collected. Compared: [start, end) with [previous_start, start)."""
+    comparable: bool
+    start: datetime | None = None
+    end: datetime | None = None
+    previous_start: datetime | None = None
+    total: int = 0                   # mentions of [start, end)
     words: list[TrendTerm] = []
     hashtags: list[TrendTerm] = []
     emojis: list[TrendTerm] = []
@@ -981,7 +992,7 @@ def _drivers(db: Session, f: af.AnalyticsFilters) -> list[Influencer]:
         WITH base AS (
             SELECT m.id, m.parent_mention_id AS parent, {scan}'entry_id' AS entry,
                    {scan}'parent_entry_id' AS parent_entry, {af.SOURCE} AS source,
-                   {af.CHANNEL} AS channel, m.publisher, m.author_followers,
+                   {af.CHANNEL} AS channel, {af.NAME} AS publisher, m.author_followers,
                    {af.SENTIMENT} AS s,
                    coalesce({af.ENGAGEMENT}, coalesce(({scan}'reactions')::numeric, 0)
                      + coalesce(({scan}'comments')::numeric, 0)
@@ -1031,6 +1042,20 @@ def _drivers(db: Session, f: af.AnalyticsFilters) -> list[Influencer]:
     return out
 
 
+def _trend_window(start: datetime, end: datetime, previous_start: datetime,
+                  first: datetime | None) -> tuple[datetime, datetime, datetime] | None:
+    """(start of the period compared with, start, end) for the trends. None when there is less
+    than TREND_SPAN collected."""
+    if first is None:
+        return None
+    if first <= previous_start:
+        return previous_start, start, end
+    start, end = max(start, first), min(end, datetime.now(UTC))
+    if end - start < TREND_SPAN:
+        return None
+    return start, start + (end - start) / 2, end
+
+
 @router.get("/audience", response_model=AudienceTab)
 def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
                  db: Session = Depends(get_db), p: Params = Depends()) -> AudienceTab:
@@ -1065,13 +1090,20 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
     words = cloud(af.WORDS, TOP_WORDS, True)
 
     # "Tendances": terms used by at least TREND_MIN mentions and more than in the previous
-    # period, ranked by the increase. Only when collection already covered that period.
+    # period, in number or in share of the mentions, ranked by the increase. When collection
+    # does not cover the previous period yet, the days collected are cut in two halves: the
+    # second is compared with the first.
     scope = [Mention.tenant_id == f.tenant_id]
     if f.brand_id:
         scope.append(Mention.brand_id == f.brand_id)
     first = db.scalar(select(func.min(Mention.collected_at)).where(*scope))
-    comparable = first is not None and first <= ps
-    sql_p, params_p = af.where(f.shifted(ps, pe))
+    window = _trend_window(f.start, f.end, ps, first)
+    comparable = window is not None
+    before_from, now_from, now_to = window or (ps, f.start, f.end)
+    sql_n, params_n = af.where(f.shifted(now_from, now_to))
+    sql_p, params_p = af.where(f.shifted(before_from, now_from))
+    total_n = int(db.scalar(text(f"SELECT count(*) {sql_n}"), params_n) or 0) if window else 0
+    total_p = int(db.scalar(text(f"SELECT count(*) {sql_p}"), params_p) or 0) if window else 0
 
     def rising(col: str, stopped: bool) -> list[TrendTerm]:
         if not comparable:
@@ -1082,24 +1114,34 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
                    count(DISTINCT id) FILTER (WHERE s = 'positive') AS pos,
                    count(DISTINCT id) FILTER (WHERE s = 'negative') AS neg,
                    count(DISTINCT id) FILTER (WHERE s = 'neutral') AS neu
-            FROM (SELECT m.id AS id, unnest({col}) AS k, {af.SENTIMENT} AS s {sql}) x
+            FROM (SELECT m.id AS id, unnest({col}) AS k, {af.SENTIMENT} AS s {sql_n}) x
             {cond}
             GROUP BY k HAVING count(DISTINCT id) >= :min
             ORDER BY n DESC, k LIMIT 3000"""),  # noqa: S608
-            {**params, "stop": stop, "min": TREND_MIN}).all()
+            {**params_n, "stop": stop, "min": TREND_MIN}).all()
         if not now:
             return []
         before = dict(db.execute(text(f"""
             SELECT k, count(DISTINCT id) FROM (SELECT m.id AS id, unnest({col}) AS k {sql_p}) x
             WHERE k = ANY(CAST(:keys AS text[])) GROUP BY k"""),  # noqa: S608
             {**params_p, "keys": [r.k for r in now]}).all())
-        up = [TrendTerm(word=r.k, count=int(r.n), previous=int(before.get(r.k, 0)),
-                        positive=int(r.pos), negative=int(r.neg), neutral=int(r.neu))
-              for r in now if int(r.n) > int(before.get(r.k, 0))]
-        up.sort(key=lambda t: (-(t.count - t.previous), -t.count, t.word))
+        up = []
+        for r in now:
+            n, old = int(r.n), int(before.get(r.k, 0))
+            rise = max(n - old, n - old * total_n / total_p if total_p else n)
+            if rise >= 1:
+                up.append(TrendTerm(
+                    word=r.k, count=n, previous=old, share=round(100 * n / total_n, 1),
+                    previous_share=round(100 * old / total_p, 1) if total_p else 0,
+                    rise=round(rise, 2), positive=int(r.pos), negative=int(r.neg),
+                    neutral=int(r.neu)))
+        up.sort(key=lambda t: (-t.rise, -t.count, t.word))
         return up[:TOP_CLOUD_TAGS]
 
-    trends = CloudTrends(comparable=comparable, words=rising(af.WORDS, True),
+    trends = CloudTrends(comparable=comparable, total=total_n,
+                         start=now_from if window else None, end=now_to if window else None,
+                         previous_start=before_from if window else None,
+                         words=rising(af.WORDS, True),
                          hashtags=rising("m.hashtags", False), emojis=rising("m.emojis", False))
     hashtag_cloud = cloud("m.hashtags", TOP_CLOUD_TAGS, False)
     emoji_cloud = cloud("m.emojis", TOP_CLOUD_TAGS, False)
@@ -1117,7 +1159,7 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
             for w, h, n in af.cross(db, f, ["weekday", "hour"])]
 
     rows = db.execute(text(f"""
-        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+        SELECT {af.SOURCE} AS source, max({af.NAME}) AS name, max(m.domain) AS domain,
                max({af.CHANNEL}) AS channel, count(*) AS volume,
                coalesce(sum({af.ENGAGEMENT}), 0) AS engagement,
                count(*) FILTER (WHERE {af.SENTIMENT} = 'positive') AS pos,
@@ -1280,7 +1322,7 @@ def press_review(ctx: AuthContext = Depends(require("mentions:read")),
     sentiment = {str(k): int(v) for k, v in af.breakdown(db, f, "sentiment").items() if k}
     sql, params = af.where(f)
     rows = db.execute(text(f"""
-        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+        SELECT {af.SOURCE} AS source, max({af.NAME}) AS name, max(m.domain) AS domain,
                max({af.CHANNEL}) AS channel, count(*) AS n
         {sql} GROUP BY 1 ORDER BY n DESC LIMIT 12"""), params).all()  # noqa: S608
     sources = [PressSource(label=_label(r.name, r.domain, r.source, r.channel),

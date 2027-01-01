@@ -42,10 +42,6 @@ SIMILAR = 0.5               # share of the words two titles have in common
 MIN_SHARED = 4              # and at least this many
 SECOND_LEVEL = {"com", "co", "org", "net", "gov", "gouv", "edu", "ac"}
 SHARED_HOSTS = {"blogspot.com", "wordpress.com", "over-blog.com", "google.com"}
-NETWORKS = {"facebook.com": "facebook", "fb.com": "facebook", "fb.watch": "facebook",
-            "youtube.com": "youtube", "youtu.be": "youtube", "tiktok.com": "tiktok",
-            "instagram.com": "instagram", "linkedin.com": "linkedin", "reddit.com": "reddit",
-            "x.com": "x", "twitter.com": "x"}
 POST_PATHS = {"posts", "videos", "photos", "reel", "reels", "status"}
 RESERVED_PATHS = {"groups", "watch", "share", "story.php", "permalink.php", "events", "i"}
 SEARCH_ENGINE = re.compile(r"^(?:www\.)?(?:google|bing|duckduckgo)\.")
@@ -60,7 +56,8 @@ def _num(key: str) -> str:
     return f"coalesce((m.engagement->>'{key}')::numeric, {_scan(key)}::numeric)"
 
 
-COLS = f"""m.id, m.title, left(m.original_text, 400) AS body, m.url, m.domain, m.publisher,
+COLS = f"""m.id, m.title, left(m.original_text, 400) AS body, m.url, m.domain,
+    {af.NAME} AS publisher, NOT {af._SOCIAL} AS found,
     m.duplicate_of, {af.ZONE} AS zone,
     {af.SOURCE} AS source, {af.CHANNEL} AS channel, {af.TIME} AS at,
     {_scan('entry_id')} AS entry,
@@ -73,14 +70,6 @@ COLS = f"""m.id, m.title, left(m.original_text, 400) AS body, m.url, m.domain, m
 
 def _public_url(url: str | None) -> str:
     return url if url and url.startswith("http") and INTERNAL_HOST not in url else ""
-
-
-def _channel(r: Any) -> str:
-    """The medium of a publication. A video or a post found by a web search belongs to its
-    network, not to the press."""
-    if r.channel in ("web", "rss"):
-        return NETWORKS.get(_site(r.domain or ""), r.channel)
-    return r.channel
 
 
 def _account(url: str | None) -> str:
@@ -99,12 +88,11 @@ def _account(url: str | None) -> str:
 
 
 def label(r: Any) -> str:
-    if r.channel in ("web", "rss") and _channel(r) not in ("web", "rss"):
-        return _account(r.url)
     if r.channel in ("web", "rss"):
         return r.domain or r.source or ""
     source = r.source or ""          # the network's own address is nobody's name
-    return r.publisher or (source[5:] if source.startswith("name:") else "")
+    name = r.publisher or (source[5:] if source.startswith("name:") else "")
+    return name or (_account(r.url) if r.found else "")
 
 
 def _site(domain: str) -> str:
@@ -118,10 +106,9 @@ def _site(domain: str) -> str:
 
 def _who(r: Any) -> tuple[str, str]:
     """One publisher, counted once per story."""
-    channel = _channel(r)
-    if channel in ("web", "rss"):
+    if r.channel in ("web", "rss"):
         return ("web", _site(r.domain or r.source or ""))
-    return (channel, label(r).lower() or _address(_public_url(r.url)))
+    return (r.channel, label(r).lower() or _address(_public_url(r.url)))
 
 
 def _medium(channel: str) -> str:
@@ -143,7 +130,7 @@ def _excerpt(r: Any) -> str:
     """The title of an article; the words of a post (its stored title may only name its
     author)."""
     body = " ".join((r.body or "").split())
-    chosen = (r.title or body) if r.channel in ("web", "rss") else (body or r.title)
+    chosen = (r.title or body) if r.found else (body or r.title)
     return (chosen or "")[:160]
 
 
@@ -219,7 +206,7 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
         home = next((i for i, n in sorted(shared.items())
                      if n >= MIN_SHARED and r.at - seeds[i][1] <= WINDOW
                      and n / len(words | seeds[i][0]) >= SIMILAR), None)
-        social = _channel(r) not in ("web", "rss")
+        social = r.channel not in ("web", "rss")
         target = pages.get(_address(r.link)) if r.link and social else None
         if target:
             home = target[0]
@@ -251,7 +238,7 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
                 continue
             known.add(who)
             nodes.append({
-                "source": r.source or "", "label": label(r), "channel": _channel(r),
+                "source": r.source or "", "label": label(r), "channel": r.channel,
                 "published_at": r.at, "url": _public_url(r.url), "same_text": same,
                 "via": label(via) if via else "",
                 "hours": round((r.at - first.at).total_seconds() / 3600, 1),

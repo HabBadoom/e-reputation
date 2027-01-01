@@ -185,3 +185,44 @@ def test_posts_found_by_web_search_belong_to_their_network(make_user):
         ("youtube", ""), ("web", "dznews.dz"), ("facebook", "DzInfos"), ("facebook", "")]
     assert {(f["source"], f["target"], f["relays"]) for f in x["flows"]} == {
         ("youtube", "web", 1), ("youtube", "facebook", 2)}
+
+
+def test_network_pages_found_by_web_search_count_for_their_network(make_user):
+    """Everywhere: channel filter, posts and articles, authors, mention list."""
+    api = make_user()
+    b = _brand(api)
+    _add(api, b, "Djezzy en panne", domain="www.youtube.com", publisher="YouTube · Echorouk")
+    _add(api, b, "Djezzy en panne encore", domain="m.facebook.com", publisher="Facebook")
+    _add(api, b, "Djezzy : les prix", domain="notfacebook.com", publisher="Le site")
+    drill = "/api/v1/analytics/drilldown"
+    for channel, n in (("youtube", 1), ("facebook", 1), ("web", 1)):
+        got = _get(api, drill, period="7d", channel=channel)
+        assert got["total"] == n, channel
+    press = _get(api, "/api/v1/analytics/press", period="7d")
+    assert (press["articles"], press["posts"]) == (1, 2)
+    assert {(x["label"], x["channel"]) for x in press["sources"]} == {
+        ("Echorouk", "youtube"), ("m.facebook.com", "facebook"), ("notfacebook.com", "web")}
+    assert {m["platform"] for m in _get(api, "/api/v1/mentions")["items"]} == {
+        "youtube", "facebook", None}
+
+
+def test_trends_compare_two_halves_of_a_short_history(make_user, owner_engine):
+    from sqlalchemy import text as sql
+    api = make_user()
+    b = _brand(api)
+    for hours in (3, 4, 5):
+        _add(api, b, "Rupture fibre chez Djezzy", hours=hours)
+    for hours in (100, 101, 102, 103):
+        _add(api, b, "Promotion fibre chez Djezzy", hours=hours)
+    audience = "/api/v1/analytics/audience"
+    tr = _get(api, audience, period="30d")["trends"]
+    assert tr["comparable"] is False and tr["words"] == []          # collected today only
+    with owner_engine.begin() as c:
+        c.execute(sql("UPDATE mentions SET collected_at = collected_at - interval '6 days' "
+                      "WHERE tenant_id = :t"), {"t": api.tenant_id})
+    tr = _get(api, audience, period="30d")["trends"]
+    assert tr["comparable"] is True and tr["total"] == 3
+    assert tr["previous_start"] < tr["start"] < tr["end"]
+    w = {t["word"]: t for t in tr["words"]}
+    assert (w["rupture"]["count"], w["rupture"]["previous"]) == (3, 0)
+    assert "promotion" not in w and "fibre" not in w                # no more than before

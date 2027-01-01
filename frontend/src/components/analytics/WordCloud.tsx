@@ -69,7 +69,9 @@ export function WordCloud({ items, total, height = 360, label, onPick, fmt, word
              {total ? ` · ${words.share} ${(100 * hover.item.count / total).toFixed(1)} %` : ""}</p>
           {hover.item.previous !== undefined && (
             <p className="font-medium text-brand-strong">
-              {hover.item.previous
+              {hover.item.previous && hover.item.count <= hover.item.previous
+                ? `▲ ${hover.item.share} % (${words.previous} ${hover.item.previousShare} %)`
+                : hover.item.previous
                 ? `▲ +${fmt(hover.item.count - hover.item.previous)} (${words.previous} ${fmt(hover.item.previous)})`
                 : `▲ ${words.isNew}`}
             </p>

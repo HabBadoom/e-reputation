@@ -15,6 +15,8 @@ Migration 0054: re-checks the zone of every brand's mentions in the background (
 - Country editions of a site ("kw.opensooq.com") are foreign even when their menu lists Algeria; they are one publisher, not relays of each other; search engines are not relays.
 - A post read several times by the Scanner is listed once in "Publications les plus commentées"; "facebook.com" is no longer shown as an author.
 - In both spread cards, a video or post found by a web search counts for its network (YouTube, Facebook…), not for the press. Switching between "by medium" and "by date" no longer leaves the previous lines on the drawing.
+- That rule now holds everywhere (`app/collection/networks.py`): channel filter and charts, posts and articles, authors, press review, reports, mention list. Past periods included, no data changed; totals are the same.
+- Word cloud, "Tendances": when collection does not cover the previous period yet, the days collected are cut in two halves and compared (two days at least) instead of showing nothing; the dates compared are written under the cloud. A word also rises when its share of the mentions grows.
 - Mentions without a publication date show the day they were found ("repérée le …") instead of "Date de publication inconnue"; the details give both dates when known.
 - Clients are no longer told that an analysis was corrected (label, API, export): they see the result only. The label stays in the console.
 - Console: new page **Mentions des clients** (`nlp:manage`). The AynPulse team corrects an analysis, sets a mention aside or restores it, and manages tags for any client without being a member of its organisation; every change is audited.
