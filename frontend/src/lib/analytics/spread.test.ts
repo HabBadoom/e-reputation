@@ -17,5 +17,6 @@ describe("chain of a story", () => {
   it("counts the lines to draw", () => {
     expect(lines(story(at(0, 4), [at(1)]))).toBe(2);
     expect(lines(story(at(0, 4), []))).toBe(1);
+    expect(lines(story(at(0), [at(1), at(50)]))).toBe(3);
   });
 });

@@ -133,8 +133,10 @@ function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: b
           children: s.relays.map((r) => ({
             name: `${short(r.label)}  ${delay(r)}`, tip: `${r.label} (${label("channel", r.channel)})<br/>${delay(r)} · ${t(r.same_text ? "an.sameText" : "an.closeText")}`,
             symbolSize: 12, itemStyle: { color: COLORS.info }, lineStyle: { type: r.same_text ? "solid" : "dashed" },
-            label: hasPublic(r) ? { position: "top", distance: 5, align: "center" } : { position: "right", align: "left" },
             children: publicOf(r),
+            // A name with an answer after it sits above its dot; the others, all at the end of
+            // their line, have the room on the right.
+            ...(hasPublic(r) ? { label: { position: "top", distance: 5, align: "center" } } : {}),
           })),
         })),
       ],
@@ -142,7 +144,7 @@ function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: b
     return {
       tooltip: { formatter: (p: { data: { tip?: string; name: string } }) => p.data.tip ?? p.data.name },
       series: [{
-        type: "tree", data: [root], orient: "LR", left: 90, right: 230, top: 28, bottom: 16, initialTreeDepth: -1,
+        type: "tree", data: [root], orient: "LR", left: 90, right: [c.origin, ...c.reposts].some(hasPublic) ? 300 : 200, top: 28, bottom: 16, initialTreeDepth: -1,
         expandAndCollapse: false, symbol: "circle", lineStyle: { color: "#9aa6a2", width: 1.5, curveness: 0.5 },
         label: { color: COLORS.ink, fontSize: 11 }, leaves: { label: { position: "right", align: "left" } },
       }],
@@ -175,7 +177,7 @@ function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: b
           </div>
           {/* wide drawing: scrolls sideways on a phone rather than shrinking the names */}
           <div className="overflow-x-auto" dir="ltr" tabIndex={0} role="group" aria-label={t("an.spread")}>
-            <div className="min-w-[760px]"><EChart ref={ref} option={tree} height={Math.max(170, 60 + lines(c) * 38)} label={t("an.spread")} /></div>
+            <div className="min-w-[860px]"><EChart ref={ref} option={tree} height={Math.max(170, 60 + lines(c) * 46)} label={t("an.spread")} /></div>
           </div>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft">
             {([["bg-signal-neg", "an.patientZero"], ["bg-signal-info", "an.relay"], ["bg-signal-pos", "an.public"]] as const).map(([dot, k]) => (

@@ -24,7 +24,10 @@ for name, files in groups.items():
         sheet = Image.new("RGB", (w * cols, h * ((len(chunk) + cols - 1) // cols)), "grey")
         for i, f in enumerate(chunk):
             im = Image.open(f)
-            im = im.resize((w - 6, int(im.height * (w - 6) / im.width))).crop((0, 0, w - 6, h - 6))
+            im = im.resize((w - 6, int(im.height * (w - 6) / im.width)))
+            # The story chain sits at the bottom of the Crisis tab.
+            top = max(0, im.height - h) if "crisis" in f.stem else 0
+            im = im.crop((0, top, w - 6, top + h - 6))
             sheet.paste(im, (w * (i % cols), h * (i // cols)))
         buf = io.BytesIO()
         sheet.save(buf, "JPEG", quality=55)

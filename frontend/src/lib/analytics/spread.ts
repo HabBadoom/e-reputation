@@ -16,5 +16,6 @@ export function steps(c: Cascade): { key: StepKey; relays: Spread[] }[] {
 
 export const hasPublic = (s: Spread) => s.comments + s.reactions + s.shares > 0;
 
-/** Lines of the drawing: one per leaf. */
-export const lines = (c: Cascade) => c.reposts.length + (hasPublic(c.origin) ? 1 : 0);
+/** Lines of the drawing: one per leaf, and the gap the drawing leaves between two steps. */
+export const lines = (c: Cascade) =>
+  c.reposts.length + (hasPublic(c.origin) ? 1 : 0) + Math.max(0, steps(c).length - 1);
