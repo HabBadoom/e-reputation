@@ -4,10 +4,10 @@ import { translate } from "./i18n";
 describe("translate", () => {
   it("chooses the singular or the plural", () => {
     expect(translate("fr", "an.anomalies", { n: 1 })).toBe("1 pic inhabituel");
-    expect(translate("fr", "an.anomalies", { n: 0 })).toBe("0 anomalie détectée");
+    expect(translate("fr", "an.anomalies", { n: 0 })).toBe("0 pic inhabituel");
     expect(translate("fr", "an.anomalies", { n: 3 })).toBe("3 pics inhabituels");
-    expect(translate("en", "an.anomalies", { n: 1 })).toBe("1 anomaly detected");
-    expect(translate("en", "an.anomalies", { n: 0 })).toBe("0 anomalies detected");
+    expect(translate("en", "an.anomalies", { n: 1 })).toBe("1 unusual peak");
+    expect(translate("en", "an.anomalies", { n: 0 })).toBe("0 unusual peaks");
     expect(translate("ar", "an.anomalies", { n: 1 })).not.toContain("|");
   });
   it("writes numbers the way the language does", () => {

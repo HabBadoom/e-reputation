@@ -92,13 +92,13 @@ export function CompetitionTab({ filters, onDrill }: {
     const corner = (text: string, pos: Record<string, string | number>) => ({
       type: "text", ...pos, silent: true, style: { text, fill: COLORS.mute, fontSize: 11 } });
     return {
-      grid: { left: 52, right: 24, top: 24, bottom: 44 },
+      grid: { left: 62, right: 24, top: 24, bottom: 44 },
       tooltip: { trigger: "item", formatter: (p: { dataIndex: number }) => {
         const e = placed[p.dataIndex];
         return `${e.entity}<br/>${t("an.k.volume")} : ${n(e.volume)}<br/>${t("an.k.nss")} : ${pos(e) > 0 ? "+" : ""}${n(pos(e))}<br/>${t("an.k.engagement")} : ${n(e.engagement)}<br/>${t("an.col.sample")} : ${n(e.analysed)}${e.analysed < MIN ? ` — ${t("an.lowSample")}` : ""}`;
       } },
       xAxis: { type: "value", name: t("an.k.volume"), nameLocation: "middle", nameGap: 28, minInterval: 1, scale: true },
-      yAxis: { type: "value", name: t("an.k.nss"), nameTextStyle: { align: "left" }, min: -100, max: 100, interval: 50 },
+      yAxis: { type: "value", name: t("an.k.nss"), nameLocation: "middle", nameGap: 40, min: -100, max: 100, interval: 50 },
       graphic: [
         corner(t("an.q.leaders"), { right: 32, top: 30 }), corner(t("an.q.fragile"), { right: 32, bottom: 52 }),
         corner(t("an.q.discreet"), { left: 60, top: 30 }), corner(t("an.q.behind"), { left: 60, bottom: 52 }),
