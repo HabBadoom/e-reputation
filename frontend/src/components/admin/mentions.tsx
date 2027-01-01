@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { AnalysisBadges, AnalysisDetails, CorrectionForm, SENTIMENTS } from "@/components/analysis";
+import { MentionDate } from "@/components/mention-date";
 import { useI18n } from "@/components/providers";
 import { TagEditor, useClientTags } from "@/components/admin/tags";
 import { Badge, Button, Card, ErrorBanner, Spinner } from "@/components/ui";
@@ -112,7 +113,7 @@ function List({ tenant }: { tenant: string }) {
 }
 
 function Row({ m, base }: { m: Mention; base: string }) {
-  const { t, fmtDate } = useI18n();
+  const { t } = useI18n();
   const qc = useQueryClient();
   const [correcting, setCorrecting] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin", "mentions"] });
@@ -125,7 +126,7 @@ function Row({ m, base }: { m: Mention; base: string }) {
     <li className="space-y-2 p-5">
       <p className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">
         <span className="font-medium text-ink-soft" dir="ltr">{m.domain}</span>
-        <span>· {fmtDate(m.published_at ?? m.collected_at)}</span>
+        <span>· <MentionDate m={m} /></span>
         <span>· {t(`entity.${m.entity_type}`)} : <bdi>{m.entity_name}</bdi></span>
         {m.publisher && <span>· <bdi>{m.publisher}</bdi></span>}
       </p>

@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { EChartsCoreOption } from "echarts/core";
 import { useMemo, useRef } from "react";
 import { SeverityBadge } from "@/components/intel";
+import { MentionDate } from "@/components/mention-date";
 import { useI18n } from "@/components/providers";
 import { drillQuery, detractorDrill, negativeDrill, topicDrill, velocityDrill, type Drilldown } from "@/lib/analytics/drilldown";
 import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
@@ -139,7 +140,7 @@ export function CrisisTab({ filters, onDrill }: {
                 {live.data.items.map((m) => (
                   <li key={m.id} className="py-2">
                     <p className="text-xs text-ink-mute">
-                      {fmtDate(m.published_at ?? m.collected_at)} · {label("channel", m.platform ?? (m.connector === "rss" ? "rss" : m.connector === "social" ? "social" : "web"))} · {m.entity_name}
+                      <MentionDate m={m} /> · {label("channel", m.platform ?? (m.connector === "rss" ? "rss" : m.connector === "social" ? "social" : "web"))} · {m.entity_name}
                     </p>
                     <p dir="auto" className="line-clamp-2 text-sm">{m.title || m.original_text}</p>
                   </li>

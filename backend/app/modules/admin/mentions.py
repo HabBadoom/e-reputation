@@ -36,7 +36,7 @@ def list_mentions(request: Request, ctx: AuthContext = Depends(client),
     if tag:
         stmt = stmt.where(Mention.id.in_(select(MentionTagLink.mention_id).where(
             MentionTagLink.tenant_id == ctx.tenant_id, MentionTagLink.tag_id == tag)))
-    page = mentions.page_of(db, stmt, limit, offset)
+    page = mentions.page_of(db, stmt, limit, offset, team=True)
     tags = annotations.tags_of(db, [m.id for m in page.items])
     for m in page.items:
         m.tags = tags.get(m.id, [])

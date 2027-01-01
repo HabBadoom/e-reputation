@@ -147,8 +147,14 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
     return stmt
 
 
-def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None) -> MentionOut:
+def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None, *,
+         team: bool = False) -> MentionOut:
+    """`team`: for the console. A client is never told that the AynPulse team corrected or
+    restored something: it only sees the result (decision of 2027-01-01)."""
     v = client_view(m)
+    labels = effective(a)
+    if not team:
+        labels.pop("corrected", None)
     return MentionOut(
         id=m.id, brand_id=m.brand_id, brand_name=brand_name, project_id=m.project_id,
         entity_type=m.entity_type, entity_name=m.entity_name, url=v["url"], domain=v["domain"],
@@ -159,10 +165,11 @@ def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None) -> Menti
         collection_method=v["collection_method"], verification_status=v["verification_status"],
         is_repost=m.duplicate_of is not None,
         language=(a.language or a.heuristic_language) if a else None,
-        analysed=bool(a and a.status == "done"), analysis=effective(a),
+        analysed=bool(a and a.status == "done"), analysis=labels,
         connector=v["connector"], platform=v["platform"], content_type=m.content_type,
         parent_mention_id=m.parent_mention_id, engagement=m.engagement,
-        author_url=m.author_url, geo=m.geo, relevance=m.relevance,
+        author_url=m.author_url, geo=m.geo,
+        relevance=m.relevance if team else "ok",
         set_aside=_is_set_aside(m, a))
 
 
@@ -209,13 +216,14 @@ def filtered(ctx: AuthContext, f: Filters, status: Status = "kept") -> Select:
     return _filtered(ctx, *f.args, status=status, zone=f.zone)
 
 
-def page_of(db: Session, stmt: Select, limit: int, offset: int) -> MentionPage:
+def page_of(db: Session, stmt: Select, limit: int, offset: int, *,
+            team: bool = False) -> MentionPage:
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.execute(stmt.order_by(
         func.coalesce(Mention.published_at, Mention.collected_at).desc(), Mention.id)
         .limit(limit).offset(offset)).all()
-    return MentionPage(items=[_out(m, bn, a) for m, bn, a in rows], total=total, limit=limit,
-                       offset=offset)
+    return MentionPage(items=[_out(m, bn, a, team=team) for m, bn, a in rows], total=total,
+                       limit=limit, offset=offset)
 
 
 def _cell(v: object) -> str:
@@ -234,7 +242,7 @@ def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
     w.writerow(["collected_at", "published_at", "brand", "entity_type",
                 "entity", "domain", "url", "title", "excerpt", "matched_terms",
                 "is_repost", "language", "sentiment", "sarcasm",
-                "intents", "corrected"])
+                "intents"])
     for m, bn, a in rows:
         e = effective(a)
         v = client_view(m)
@@ -244,8 +252,7 @@ def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
             v["url"], m.title, m.original_text, "; ".join(m.matched_terms or []),
             "yes" if m.duplicate_of else "no",
             (a.language or a.heuristic_language) if a else "", e.get("sentiment") or "",
-            e.get("sarcasm") or "", "; ".join(e.get("intents") or []),
-            "yes" if e.get("corrected") else "no")])
+            e.get("sarcasm") or "", "; ".join(e.get("intents") or []))])
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"content-disposition": 'attachment; filename="mentions.csv"'})
 
@@ -256,7 +263,7 @@ def get_mention(mention_id: uuid.UUID, ctx: AuthContext = Depends(require("menti
     return detail(db, _base(ctx).where(Mention.id == mention_id, _visible))
 
 
-def detail(db: Session, stmt: Select) -> MentionDetail:
+def detail(db: Session, stmt: Select, *, team: bool = False) -> MentionDetail:
     row = db.execute(stmt).one_or_none()
     if row is None:
         raise NotFound("Mention not found")
@@ -265,13 +272,15 @@ def detail(db: Session, stmt: Select) -> MentionDetail:
     proj = db.get(MonitoringProject, m.project_id) if m.project_id else None
     v = client_view(m)
     return MentionDetail(
-        **_out(m, bn, a).model_dump(), snippet=m.snippet, canonical_url=v["canonical_url"],
+        **_out(m, bn, a, team=team).model_dump(), snippet=m.snippet,
+        canonical_url=v["canonical_url"],
         connector_version=v["connector_version"],
         content_hash=m.content_hash, duplicate_of=m.duplicate_of,
         source={"id": str(src.id), "kind": src.kind, "domain": src.domain, "name": src.name,
                 "coverage_status": src.coverage_status} if src else None,
         project_name=proj.name if proj else None, provider_fields=v["raw"],
-        annotators=list(a.annotators or []) if a else [], models=dict(a.models or {}) if a else {})
+        annotators=list(a.annotators or []) if a and team else [],
+        models=dict(a.models or {}) if a and team else {})
 
 
 class CorrectionIn(BaseModel):
@@ -330,7 +339,7 @@ def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request
            target_type="mention", target_id=m.id, meta={"fields": sorted(changes)},
            request=request)
     db.commit()
-    return detail(db, _base(ctx).where(Mention.id == mention_id))
+    return detail(db, _base(ctx).where(Mention.id == mention_id), team=True)
 
 
 def analyze_backlog(request: Request, ctx: AuthContext, db: Session) -> dict[str, int]:

@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { AnalysisBadges } from "@/components/analysis";
+import { MentionDate } from "@/components/mention-date";
 import { useI18n } from "@/components/providers";
 import { ErrorBanner } from "@/components/ui";
 import { DRILL_KEYS, drillQuery, isEmpty, withoutKey, type Drilldown, type DrillKey } from "@/lib/analytics/drilldown";
@@ -135,7 +136,7 @@ export function DrilldownDrawer({ filters, point, title, onChange, onClose }: {
 }
 
 export function MentionRow({ m }: { m: Mention }) {
-  const { t, fmtDate, locale } = useI18n();
+  const { t, locale } = useI18n();
   const label = useOptionLabel();
   const channel = m.platform ?? (m.connector === "rss" ? "rss" : m.connector === "social" ? "social" : "web");
   const engagement = m.engagement
@@ -146,7 +147,7 @@ export function MentionRow({ m }: { m: Mention }) {
     <li className="py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-mute">
         <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-ink-soft">{label("channel", channel)}</span>
-        <span>{fmtDate(m.published_at ?? m.collected_at)}</span>
+        <MentionDate m={m} />
         <span>· {m.entity_name}</span>
         {m.domain && <span dir="auto">· {m.domain}</span>}
         {engagement !== null && <span>· {t("an.engagementN", { n: fmtNumber(engagement, locale, true) })}</span>}

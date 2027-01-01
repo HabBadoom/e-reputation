@@ -8,6 +8,8 @@ No migration.
 - "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
 
 ### Changed
+- Mentions without a publication date show the day they were found ("repérée le …") instead of "Date de publication inconnue"; the details give both dates when known.
+- Clients are no longer told that an analysis was corrected (label, API, export): they see the result only. The label stays in the console.
 - Console: new page **Mentions des clients** (`nlp:manage`). The AynPulse team corrects an analysis, sets a mention aside or restores it, and manages tags for any client without being a member of its organisation; every change is audited.
 - These actions left the client space, for everyone, and the API no longer offers them there (`/mentions/{id}/analysis`, `/mentions/analyze`, writing `/tags`).
 - Mentions set aside are invisible to clients: no list, count or reason, and the API neither lists, opens nor exports them. Mentions the AI judged not about the brand, already out of the figures, left the client's list too; the team finds them under "Écartées" in the console.

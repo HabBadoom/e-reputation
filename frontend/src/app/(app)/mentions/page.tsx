@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, Suspense, useState } from "react";
 import { AnalysisBadges, AnalysisDetails, langLabel, SENTIMENTS } from "@/components/analysis";
 import { MultiSelect } from "@/components/analytics/FilterBar";
+import { MentionDate } from "@/components/mention-date";
 import { useI18n } from "@/components/providers";
 import { RepliesView, ReplyPanel, usePendingReplies } from "@/components/replies";
 import { Badge, Button, ErrorBanner, Spinner } from "@/components/ui";
@@ -13,23 +14,13 @@ import type { MessageKey } from "@/lib/i18n";
 import { useCan } from "@/lib/session";
 
 const PAGE = 25;
-function MentionDate({ m }: { m: Mention }) {
-  const { t, fmtDate } = useI18n();
-  if (!m.published_at) return <span className="text-ink-mute">{t("mentions.dateUnknown")}</span>;
-  const approx = m.published_at_source === "provider_relative";
-  return (
-    <span title={approx ? t("mentions.dateApprox") : undefined}>
-      {approx && "≈ "}{fmtDate(m.published_at)}
-    </span>
-  );
-}
-
 function Provenance({ id }: { id: string }) {
   const { t, fmtDate } = useI18n();
   const q = useQuery({ queryKey: ["mention", id], queryFn: () => api.get<MentionDetail>(`/mentions/${id}`) });
   if (!q.data) return q.error ? <ErrorBanner error={q.error} /> : <Spinner />;
   const d = q.data;
   const rows: [string, React.ReactNode][] = [
+    ...(d.published_at ? [[t("mentions.publishedAt"), <MentionDate key="p" m={d} />] as [string, React.ReactNode]] : []),
     [t("mentions.collectedAt"), fmtDate(d.collected_at)],
     [t("mentions.matched"), d.matched_terms.join(", ") || "—"],
     ...(d.project_name ? [[t("mentions.project"), d.project_name] as [string, string]] : []),

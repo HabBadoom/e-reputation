@@ -10,7 +10,7 @@ from pydantic import SecretStr
 from sqlalchemy import text
 
 from app.core.config import get_settings
-from app.db.models import Mention
+from app.db.models import Mention, MentionAnalysis
 from app.db.session import session_scope, set_context
 from app.modules.mentions.router import queue_backlog
 from app.nlp import llm
@@ -107,7 +107,11 @@ def test_analysis_with_three_annotators(make_user, openai):
     assert '"darija_expressions"' in body["messages"][1]["content"]   # lexicon hints sent
 
     detail = api.get(f"/api/v1/mentions/{mid}").json()
-    assert len(detail["annotators"]) == 3 and detail["models"]["prompt_version"]
+    assert detail["annotators"] == [] and detail["models"] == {}      # not the client's business
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        kept = db.get(MentionAnalysis, uuid.UUID(mid))
+        assert len(kept.annotators) == 3 and kept.models["prompt_version"]
 
 
 def test_disagreement_uses_arbiter(make_user, openai):
@@ -214,6 +218,11 @@ def test_corrections_filters_and_permissions(make_user, openai, staff, owner_eng
     other = make_user(org="Org Three")
     assert team.patch(f"/api/v1/admin/tenants/{other.tenant_id}/mentions/{neg}/analysis",
                       json={"sentiment": "positive"}).status_code == 404
+    # The client gets the result, and nothing says that someone changed it.
+    seen = owner.get(f"/api/v1/mentions/{neg}").json()
+    assert seen["analysis"]["sentiment"] == "mixed" and "corrected" not in seen["analysis"]
+    assert seen["annotators"] == [] and seen["models"] == {} and seen["relevance"] == "ok"
+    assert "corrected" not in owner.get("/api/v1/mentions/export.csv").text
     # Set aside, then restored.
     assert team.patch(url, json={"about_target": "no"}).json()["set_aside"] is True
     assert owner.get("/api/v1/mentions").json()["total"] == 0
