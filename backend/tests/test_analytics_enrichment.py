@@ -20,7 +20,8 @@ def _brand(api):
     return r.json()["id"]
 
 
-def _mention(api, brand_id, text, *, views=None, followers=None, hours=2):
+def _mention(api, brand_id, text, *, views=None, followers=None, hours=2,
+             publisher="Compte Test", engagement=None, content="post", parent=None, scanner=None):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://x.dz/{uuid.uuid4().hex[:10]}"
     with session_scope() as db:
@@ -31,8 +32,11 @@ def _mention(api, brand_id, text, *, views=None, followers=None, hours=2):
                     published_at=NOW - timedelta(hours=hours), published_at_source="page_metadata",
                     collection_method="third_party_provider", connector="apify",
                     connector_version="1", verification_status="provider_record",
-                    platform="tiktok", content_type="post",
-                    engagement={"likes": 3, **({"views": views} if views is not None else {})},
+                    platform="tiktok", content_type=content, publisher=publisher,
+                    parent_mention_id=uuid.UUID(parent) if parent else None,
+                    raw={"scanner": scanner} if scanner else {},
+                    engagement=engagement if engagement is not None else {
+                        "likes": 3, **({"views": views} if views is not None else {})},
                     author_followers=followers,
                     content_hash=hashlib.sha256(url.encode()).hexdigest())
         db.add(m)
@@ -136,3 +140,25 @@ def test_audience_hashtags_and_influencers(make_user):
     assert len(inf) == 1 and inf[0]["followers"] == 10_000 and inf[0]["mentions"] == 2
     assert inf[0]["rate"] == round(3 / 10_000, 5) and inf[0]["sentiment"] == "negative"
     assert _get(api, D, period="7d", d_source=inf[0]["source"])["total"] == 2
+
+
+def test_who_drives_the_discussion_without_followers(make_user):
+    """Facebook and YouTube give no follower count: people are ranked by what they start."""
+    api = make_user()
+    b = _brand(api)
+    post = _mention(api, b, "Djezzy en panne", publisher="Amine B.", engagement={"reactions": 5})
+    for i in range(3):          # comments read under the post, that the network did not count
+        _mention(api, b, f"Pareil chez moi {i}", publisher=f"Passant {i}", engagement={},
+                 content="comment", parent=post)
+    for i in range(2):
+        _mention(api, b, f"Djezzy trop cher {i}", publisher="Lina", engagement={},
+                 content="comment")
+    _mention(api, b, "Vu au Scanner", publisher="Groupe Oran", engagement={},
+             scanner={"reactions": 20, "comments": 4, "shares": None, "entry_id": "e1"})
+    for name in ("Djezzy Algérie", "Participant anonyme", None):
+        _mention(api, b, f"Djezzy {name}", publisher=name, engagement={"reactions": 900})
+    inf = _get(api, "/api/v1/analytics/audience", period="7d")["influencers"]
+    assert [(i["label"], i["engagement"], i["mentions"]) for i in inf] == [
+        ("Groupe Oran", 24, 1), ("Amine B.", 8, 1), ("Lina", 0, 2)]
+    assert inf[0]["followers"] is None and inf[0]["rate"] is None
+    assert _get(api, D, period="7d", d_source=inf[2]["source"])["total"] == 2

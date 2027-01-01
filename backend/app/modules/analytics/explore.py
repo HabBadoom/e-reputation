@@ -862,14 +862,15 @@ class SourceRow(BaseModel):
 
 
 class Influencer(BaseModel):
+    """Someone who drives the discussion on social networks."""
     source: str
     label: str
     channel: str
-    followers: int
+    followers: int | None       # only some networks give it
     mentions: int
-    engagement: int
+    engagement: int             # reactions, comments and shares their messages received
     rate: float | None          # average engagement per mention / followers
-    sentiment: str              # dominant drawn sentiment, or "none"
+    sentiment: str              # dominant sentiment, "mixed" on a tie, or "none"
 
 
 class AudienceTab(BaseModel):
@@ -936,6 +937,90 @@ def _label(name: str | None, domain: str | None, source: str, channel: str) -> s
     if name:
         return name
     return source[5:] if source.startswith("name:") else (domain or source)
+
+
+# Names that hide the person: they would add strangers together.
+_NO_NAME = re.compile(r"anonym|مجهول|^\W*$"
+                      r"|^(utilisateur|user|membre|member)( (facebook|youtube|tiktok))?$"
+                      r"|^(facebook|youtube|tiktok) user$", re.IGNORECASE)
+# What an official page adds to the name of its brand ("Djezzy Algérie", "Djezzy Officiel").
+_OFFICIAL = {"algerie", "algeria", "dz", "officiel", "officielle", "official", "page",
+             "الجزاير", "الرسميه", "الرسمية"}
+
+
+def _own_names(db: Session, f: af.AnalyticsFilters) -> set[str]:
+    """Names and spellings of the organisation's brands and products, normalised."""
+    from app.collection.text import normalize_for_match
+    from app.db.models import BrandAlias, Product
+    names = [*db.scalars(select(Brand.name).where(Brand.tenant_id == f.tenant_id)),
+             *db.scalars(select(BrandAlias.alias).join(Brand, Brand.id == BrandAlias.brand_id)
+                         .where(Brand.tenant_id == f.tenant_id))]
+    for name, aliases in db.execute(select(Product.name, Product.aliases).where(
+            Product.tenant_id == f.tenant_id)):
+        names += [name, *(aliases or [])]
+    return {_bare(normalize_for_match(n)) for n in names if n} - {""}
+
+
+def _bare(name: str) -> str:
+    return " ".join(w for w in re.sub(r"[\W_]+", " ", name).split() if w not in _OFFICIAL)
+
+
+def _drivers(db: Session, f: af.AnalyticsFilters) -> list[Influencer]:
+    """Who drives the discussion: authors on social networks ranked by what their messages
+    brought (reactions, comments, shares) plus the messages themselves. Followers are a detail:
+    Facebook and YouTube do not give them. A single message nobody answered drives nothing. The
+    organisation's own pages, unnamed and anonymous authors are left out."""
+    from app.collection.text import normalize_for_match
+    sql, params = af.where(f)
+    scan = "m.raw->'scanner'->>"
+    rows = db.execute(text(f"""
+        WITH base AS (
+            SELECT m.id, m.parent_mention_id AS parent, {scan}'entry_id' AS entry,
+                   {scan}'parent_entry_id' AS parent_entry, {af.SOURCE} AS source,
+                   {af.CHANNEL} AS channel, m.publisher, m.author_followers,
+                   {af.SENTIMENT} AS s,
+                   coalesce({af.ENGAGEMENT}, coalesce(({scan}'reactions')::numeric, 0)
+                     + coalesce(({scan}'comments')::numeric, 0)
+                     + coalesce(({scan}'shares')::numeric, 0)) AS eng,
+                   coalesce((m.engagement->>'comments')::numeric,
+                            (m.engagement->>'replies')::numeric,
+                            ({scan}'comments')::numeric, 0) AS said
+            {sql}),
+        answers AS (SELECT parent AS id, count(*) AS n FROM base WHERE parent IS NOT NULL
+                    GROUP BY 1),
+        scanned AS (SELECT parent_entry AS entry, count(*) AS n FROM base
+                    WHERE parent_entry IS NOT NULL GROUP BY 1)
+        SELECT b.source, b.channel, max(b.publisher) AS name,
+               max(b.author_followers) AS followers, count(*) AS volume,
+               -- comments read but not counted by the network are added
+               sum(b.eng + greatest(0, coalesce(a.n, 0) + coalesce(c.n, 0) - b.said)) AS eng,
+               count(*) FILTER (WHERE b.s = 'positive') AS pos,
+               count(*) FILTER (WHERE b.s = 'neutral') AS neu,
+               count(*) FILTER (WHERE b.s = 'negative') AS neg
+        FROM base b LEFT JOIN answers a ON a.id = b.id LEFT JOIN scanned c ON c.entry = b.entry
+        WHERE b.channel NOT IN ('web', 'rss') AND b.source IS NOT NULL
+          AND b.publisher IS NOT NULL
+        GROUP BY 1, 2"""), params).all()  # noqa: S608
+    own = _own_names(db, f)
+    out: list[Influencer] = []
+    for r in sorted(rows, key=lambda r: (-(int(r.eng) + int(r.volume)), -int(r.volume), r.name)):
+        volume, engagement = int(r.volume), int(r.eng)
+        if (not engagement and volume < 2) or _NO_NAME.search(r.name.strip()) \
+                or _bare(normalize_for_match(r.name)) in own:
+            continue
+        counts = sorted((("positive", int(r.pos)), ("neutral", int(r.neu)),
+                         ("negative", int(r.neg))), key=lambda c: -c[1])
+        tone = ("none" if not counts[0][1] else "mixed" if counts[0][1] == counts[1][1]
+                else counts[0][0])
+        followers = int(r.followers) if r.followers else None
+        out.append(Influencer(
+            source=r.source, label=r.name, channel=r.channel,
+            followers=followers, mentions=volume, engagement=engagement,
+            rate=round(engagement / volume / followers, 5) if followers else None,
+            sentiment=tone))
+        if len(out) >= TOP_INFLUENCERS:
+            break
+    return out
 
 
 @router.get("/audience", response_model=AudienceTab)
@@ -1030,9 +1115,7 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
                count(*) FILTER (WHERE {af.SENTIMENT} = 'positive') AS pos,
                count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') AS neg,
                count(*) FILTER (WHERE {af.SENTIMENT} IN ('positive','negative','neutral','mixed'))
-                 AS analysed,
-               max(m.author_followers) AS followers,
-               count(*) FILTER (WHERE {af.SENTIMENT} = 'neutral') AS neu
+                 AS analysed
         {sql} GROUP BY 1"""), params).all()
     rows = [r for r in rows if r.source and r.source != "scanner.aynpulse"]
     sources = [SourceRow(
@@ -1040,26 +1123,14 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
         volume=int(r.volume), engagement=int(r.engagement), positive=int(r.pos),
         negative=int(r.neg), nss=mx.nss(int(r.pos), int(r.neg), int(r.analysed), m))
         for r in sorted(rows, key=lambda r: (-int(r.volume), -int(r.engagement)))[:TOP_SOURCES]]
-    influencers = []
-    for r in sorted((r for r in rows if r.followers), key=lambda r: -int(r.followers)):
-        counts = {"positive": int(r.pos), "neutral": int(r.neu), "negative": int(r.neg)}
-        dominant = max(counts, key=lambda k: counts[k]) if any(counts.values()) else "none"
-        followers = int(r.followers)
-        rate = (int(r.engagement) / int(r.volume) / followers) if followers else None
-        influencers.append(Influencer(
-            source=r.source, label=_label(r.name, r.domain, r.source, r.channel),
-            channel=r.channel, followers=followers, mentions=int(r.volume),
-            engagement=int(r.engagement), rate=round(rate, 5) if rate is not None else None,
-            sentiment=dominant))
-        if len(influencers) >= TOP_INFLUENCERS:
-            break
     return AudienceTab(
         period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
                          granularity=mx.granularity(f.start, f.end),
                          timezone=get_settings().analytics_timezone),
         total=total, topics=topics, words=words, hashtag_cloud=hashtag_cloud,
         emoji_cloud=emoji_cloud, trends=trends, hashtags=tagstats("m.hashtags"),
-        emojis=tagstats("m.emojis"), heatmap=heat, sources=sources, influencers=influencers)
+        emojis=tagstats("m.emojis"), heatmap=heat, sources=sources,
+        influencers=_drivers(db, f))
 
 
 # --- P9: geography and propagation ----------------------------------------------------------

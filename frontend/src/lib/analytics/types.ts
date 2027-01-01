@@ -160,7 +160,7 @@ export interface AudienceTab {
   heatmap: { weekday: number; hour: number; count: number }[];
   sources: { source: string; label: string; channel: string; volume: number; engagement: number;
              positive: number; negative: number; nss: number | null }[];
-  influencers: { source: string; label: string; channel: string; followers: number; mentions: number;
+  influencers: { source: string; label: string; channel: string; followers: number | null; mentions: number;
                  engagement: number; rate: number | null; sentiment: string }[];
 }
 
