@@ -25,8 +25,8 @@ for name, files in groups.items():
         for i, f in enumerate(chunk):
             im = Image.open(f)
             im = im.resize((w - 6, int(im.height * (w - 6) / im.width)))
-            # The story chain sits at the bottom of the Crisis tab.
-            top = max(0, im.height - h) if "crisis" in f.stem else 0
+            # The story chain is in the second half of the Crisis tab.
+            top = max(0, im.height - h - 420) if "crisis" in f.stem else 0
             im = im.crop((0, top, w - 6, top + h - 6))
             sheet.paste(im, (w * (i % cols), h * (i // cols)))
         buf = io.BytesIO()

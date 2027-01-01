@@ -122,7 +122,7 @@ function FlowCard({ flows, loading, error }: { flows: MediaFlow[]; loading: bool
     const name = (id: string) => label("channel", id.slice(2));
     const from = [...new Set(flows.map((f) => `a:${f.source}`))], to = [...new Set(flows.map((f) => `b:${f.target}`))];
     return {
-      tooltip: { trigger: "item" },
+      animation: false, tooltip: { trigger: "item" },
       series: [{
         type: "sankey", left: 130, right: 130, top: 12, bottom: 12, nodeGap: 22, nodeWidth: 16, draggable: false,
         emphasis: { focus: "adjacency" }, lineStyle: { color: "gradient", opacity: 0.35, curveness: 0.5 },
@@ -211,7 +211,7 @@ function StoryCard({ stories, loading, error }: { stories: Cascade[]; loading: b
       ],
     };
     return {
-      tooltip: { formatter: (p: { data: { tip?: string; name: string } }) => p.data.tip ?? p.data.name },
+      animation: false, tooltip: { formatter: (p: { data: { tip?: string; name: string } }) => p.data.tip ?? p.data.name },
       series: [{
         type: "tree", data: [root], orient: "LR", left: 100, right: [c.origin, ...c.reposts].some(hasPublic) ? 300 : 200, top: 28, bottom: 16, initialTreeDepth: -1,
         expandAndCollapse: false, symbol: "circle", lineStyle: { color: "#9aa6a2", width: 1.5, curveness: 0.5 },
