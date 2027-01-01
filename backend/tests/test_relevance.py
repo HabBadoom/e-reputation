@@ -18,6 +18,11 @@ def test_geo_signals():
     assert geo_of(domain="facebook.com", text="Afia rani nchri men hna") == "dz"      # Darija
     assert geo_of(domain="facebook.com", text="زيت عافية", wilayas=["31"]) == "dz"
     assert geo_of(domain="people.com", text="Patti LaBelle sings at the gala") == "foreign"
+    # A country edition is from that country, even when its menu lists Algeria.
+    for site in ("kw.opensooq.com", "jo.opensooq.com", "ps.opensooq.com"):
+        assert geo_of(domain=site, text="سيارات فيات للبيع - السوق المفتوح الجزائر") == "foreign"
+    assert geo_of(domain="dz.opensooq.com", text="سيارات فيات للبيع") == "dz"
+    assert geo_of(domain="facebook.com", text="سيارات فيات للبيع في الأردن") == "foreign"
     assert geo_of(domain="lemonde.fr", text="La Belle au bois dormant") == "foreign"
     assert geo_of(domain="x.com", text="Afia Schwarzenegger à Accra, Ghana") == "foreign"
     assert geo_of(domain="facebook.com", text="Afia est une belle fille") == "unknown"

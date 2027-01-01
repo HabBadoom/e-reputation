@@ -90,8 +90,8 @@ def test_cascades_and_conversations(make_user):
     conv = x["conversations"]
     assert len(conv) == 1 and conv[0]["comments"] == 3 and conv[0]["label"] == "Page Djezzy fans"
     other = make_user()
-    assert _get(other, "/api/v1/analytics/propagation", period="7d") == {"cascades": [],
-                                                                         "conversations": []}
+    assert _get(other, "/api/v1/analytics/propagation", period="7d") == {
+        "cascades": [], "flows": [], "conversations": []}
 
 
 def test_whole_spread_and_reported_comments(make_user):
@@ -142,3 +142,30 @@ def test_story_keeps_its_relays_of_unknown_zone(make_user):
     everywhere = _get(api, "/api/v1/analytics/propagation", period="7d")
     assert {v["label"] for v in everywhere["conversations"]} == {"Infos", "Forum", "Ailleurs"}
     assert len(everywhere["cascades"][0]["reposts"]) == 2
+
+
+def test_passages_between_media(make_user):
+    """Web → Facebook by a link or a close text; editions of one site and search engines are
+    not relays; one post read several times is listed once."""
+    api = make_user()
+    b = _brand(api)
+    title = "Djezzy annonce une hausse des tarifs internet en février"
+    art = _add(api, b, "x", title=title, domain="tsa-algerie.com", hours=30)
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        url = db.get(Mention, art).url
+    _add(api, b, title, title=title, domain="news.tsa-algerie.com", hours=28)
+    _add(api, b, title, title=title, domain="www.google.com", hours=27)
+    _add(api, b, f"Regardez ça {url}?fbclid=1", social=True, hours=26, publisher="Infos")
+    _add(api, b, title, title=title, domain="elwatan.dz", hours=20)
+    for words in ("GRANDE PANDA FIAT LIVAN 16-254", "FIAT GRANDE PANDA 16-254 LIFAN"):
+        _add(api, b, words, domain="facebook.com", social=True, hours=5, publisher=None,
+             engagement={"comments": 5})
+    x = _get(api, "/api/v1/analytics/propagation", period="7d")
+    relays = x["cascades"][0]["reposts"]
+    assert [(r["label"], r["channel"], r["via"]) for r in relays] == [
+        ("Infos", "facebook", "tsa-algerie.com"), ("elwatan.dz", "web", "")]
+    assert x["flows"] == [
+        {"source": "web", "target": "facebook", "stories": 1, "relays": 1, "hours": 4.0},
+        {"source": "web", "target": "web", "stories": 1, "relays": 1, "hours": 10.0}]
+    assert [(c["label"], c["comments"]) for c in x["conversations"]] == [("", 5)]

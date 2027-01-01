@@ -14,8 +14,18 @@ export function steps(c: Cascade): { key: StepKey; relays: Spread[] }[] {
     .filter((s) => s.relays.length > 0);
 }
 
+/** Web pages and news feeds are one medium. */
+export const mediumOf = (channel: string) => (channel === "rss" ? "web" : channel);
+
+/** Relays grouped by medium (Facebook, web…), the first medium reached first. */
+export function media(c: Cascade): { key: string; relays: Spread[] }[] {
+  const groups = new Map<string, Spread[]>();
+  for (const r of c.reposts) groups.set(mediumOf(r.channel), [...(groups.get(mediumOf(r.channel)) ?? []), r]);
+  return [...groups].map(([key, relays]) => ({ key, relays }));
+}
+
 export const hasPublic = (s: Spread) => s.comments + s.reactions + s.shares > 0;
 
-/** Lines of the drawing: one per leaf, and the gap the drawing leaves between two steps. */
-export const lines = (c: Cascade) =>
-  c.reposts.length + (hasPublic(c.origin) ? 1 : 0) + Math.max(0, steps(c).length - 1);
+/** Lines of the drawing: one per leaf, and the gap left between two groups of relays. */
+export const lines = (c: Cascade, groups: number) =>
+  c.reposts.length + (hasPublic(c.origin) ? 1 : 0) + Math.max(0, groups - 1);

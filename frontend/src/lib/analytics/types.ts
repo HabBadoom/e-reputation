@@ -170,8 +170,10 @@ export interface Geography {
   wilayas: { code: string; name_fr: string; name_ar: string; count: number; positive: number; negative: number; nss: number | null }[];
 }
 export interface Spread { source: string; label: string; channel: string; published_at: string | null; url: string;
-  same_text: boolean; hours: number; comments: number; reactions: number; shares: number }
+  same_text: boolean; via: string; hours: number; comments: number; reactions: number; shares: number }
+export interface MediaFlow { source: string; target: string; stories: number; relays: number; hours: number }
 export interface Propagation {
   cascades: { id: string; title: string; url: string; origin: Spread; reposts: Spread[]; hours_to_last: number; public: number }[];
+  flows: MediaFlow[];
   conversations: { id: string; excerpt: string; url: string; channel: string; label: string; comments: number }[];
 }

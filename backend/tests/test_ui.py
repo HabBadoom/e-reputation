@@ -88,7 +88,8 @@ def _story(tenant: uuid.UUID, brand: uuid.UUID, now: datetime) -> None:
             url = f"https://{'facebook.com' if network else who}/hausse-{hours}"
             m = Mention(id=uuid.uuid4(), tenant_id=tenant, brand_id=brand, entity_type="brand",
                         entity_name="Djezzy", url=url, canonical_url=url, title=title,
-                        domain=f"{network}.com" if network else who, original_text=title,
+                        domain=f"{network}.com" if network else who, original_text=title
+                        + (" https://tsa-algerie.com/hausse-96" if hours == 93 else ""),
                         snippet="", published_at=now - timedelta(hours=hours),
                         published_at_source="page_metadata", connector_version="1",
                         collection_method="third_party_provider" if network else "search_api",

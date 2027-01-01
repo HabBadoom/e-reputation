@@ -1197,6 +1197,7 @@ class Spread(BaseModel):
     published_at: datetime | None
     url: str                        # "" when the address is unknown
     same_text: bool                 # exact copy of the first publication, else a close text
+    via: str                        # whose article the post links to ("" when unknown)
     hours: float                    # after the first publication
     comments: int
     reactions: int
@@ -1213,6 +1214,14 @@ class Cascade(BaseModel):
     public: int                     # comments, reactions and shares, all publications
 
 
+class MediaFlow(BaseModel):
+    source: str                     # medium where the stories started (web, facebook…)
+    target: str                     # medium that relayed them
+    stories: int
+    relays: int
+    hours: float                    # usual delay before the first relay there (median)
+
+
 class Conversation(BaseModel):
     id: uuid.UUID
     excerpt: str                    # "" when only comments of the post are known
@@ -1224,6 +1233,7 @@ class Conversation(BaseModel):
 
 class Propagation(BaseModel):
     cascades: list[Cascade]
+    flows: list[MediaFlow]
     conversations: list[Conversation]
 
 
@@ -1233,8 +1243,8 @@ def propagation(ctx: AuthContext = Depends(require("mentions:read")),
     """How stories spread (spread.py): first publication, relays in order, public response;
     and the posts that drew the most comments."""
     f = _resolve(db, ctx, p)
-    cascades, conversations = spread.propagation(db, f, set(_excluded_words(db, f)))
-    return {"cascades": cascades, "conversations": conversations}
+    cascades, flows, conversations = spread.propagation(db, f, set(_excluded_words(db, f)))
+    return {"cascades": cascades, "flows": flows, "conversations": conversations}
 
 
 class PressSource(BaseModel):

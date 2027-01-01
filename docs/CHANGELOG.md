@@ -2,7 +2,7 @@
 
 ## Unreleased — PDF reports with the AynPulse identity
 
-No migration.
+Migration 0054: re-checks the zone of every brand's mentions in the background (no schema change).
 
 ### Removed
 - "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
@@ -11,6 +11,9 @@ No migration.
 - Analytics → Crisis: "Propagation des sujets" shows the whole chain of a story, one story at a time: first publication, relays by time step (exact copies and close texts, articles and posts), comments, reactions and shares of each.
 - "Publications les plus commentées" counts the comments the network or the Scanner reports; it only counted comments collected one by one and was often empty. Internal Scanner addresses are never sent.
 - Both keep the posts whose text names no country when the story they relay, or a comment under them, is Algerian; the default zone filter used to drop them.
+- Analytics → Crisis: new card "D'un média à l'autre" (where stories start, which media relay them), and the chain of a story can be read by medium or by date. A post that shares the link of an article is attached to it, and the article's site is named.
+- Country editions of a site ("kw.opensooq.com") are foreign even when their menu lists Algeria; they are one publisher, not relays of each other; search engines are not relays.
+- A post read several times by the Scanner is listed once in "Publications les plus commentées"; "facebook.com" is no longer shown as an author.
 - Mentions without a publication date show the day they were found ("repérée le …") instead of "Date de publication inconnue"; the details give both dates when known.
 - Clients are no longer told that an analysis was corrected (label, API, export): they see the result only. The label stays in the console.
 - Console: new page **Mentions des clients** (`nlp:manage`). The AynPulse team corrects an analysis, sets a mention aside or restores it, and manages tags for any client without being a member of its organisation; every change is audited.

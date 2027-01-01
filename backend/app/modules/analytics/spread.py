@@ -1,12 +1,16 @@
 """How stories spread (Analytics, tab "Crise & temps réel").
 
 A story starts with its first known publication. It is then relayed by
-- exact copies (`duplicate_of`, set when the mentions are stored), and
-- close texts: another site or account publishing nearly the same title within a week.
+- exact copies (`duplicate_of`, set when the mentions are stored),
+- close texts: another site or account publishing nearly the same title within a week, and
+- links: a post on a social network that gives the address of an article of the story. Only
+  then is it known who was relayed (`via`).
 Every publication carries what the public did with it: comments, reactions and shares.
 
-Who copied whom is not known and is never claimed: relays are ordered by date, all after the
-first publication. Nothing is invented: a count the network does not give is 0 and not shown.
+Otherwise who copied whom is not known and is never claimed: relays are ordered by date, all
+after the first publication. The editions of one site (kw.opensooq.com, jo.opensooq.com) are one
+publisher, and a search engine is none. Nothing is invented: a count the network does not give
+is 0 and not shown.
 
 Zone: a post whose text gives no sign of a country has an unknown zone. It still belongs to the
 story it relays, so such relays are kept when the story has a publication in the chosen zone.
@@ -18,7 +22,9 @@ import uuid
 from collections import defaultdict
 from dataclasses import replace
 from datetime import timedelta
+from statistics import median
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -34,6 +40,9 @@ MAX_CONVERSATIONS = 10
 WINDOW = timedelta(days=7)  # a close text later than that is another story
 SIMILAR = 0.5               # share of the words two titles have in common
 MIN_SHARED = 4              # and at least this many
+SECOND_LEVEL = {"com", "co", "org", "net", "gov", "gouv", "edu", "ac"}
+SHARED_HOSTS = {"blogspot.com", "wordpress.com", "over-blog.com", "google.com"}
+SEARCH_ENGINE = re.compile(r"^(?:www\.)?(?:google|bing|duckduckgo)\.")
 NONE: tuple[int, set[str]] = (0, set())
 
 
@@ -49,6 +58,7 @@ COLS = f"""m.id, m.title, left(m.original_text, 400) AS body, m.url, m.domain, m
     m.duplicate_of, {af.ZONE} AS zone,
     {af.SOURCE} AS source, {af.CHANNEL} AS channel, {af.TIME} AS at,
     {_scan('entry_id')} AS entry,
+    substring(m.original_text from 'https?://[^\\s<>"]+') AS link,
     coalesce({_num('reactions')}, (m.engagement->>'likes')::numeric,
              (m.engagement->>'score')::numeric, 0)::bigint AS reactions,
     coalesce({_num('comments')}, (m.engagement->>'replies')::numeric, 0)::bigint AS said,
@@ -62,9 +72,39 @@ def _public_url(url: str | None) -> str:
 def label(r: Any) -> str:
     if r.channel in ("web", "rss"):
         return r.domain or r.source or ""
-    domain = r.domain if r.domain != INTERNAL_HOST else ""
-    source = r.source or ""
-    return r.publisher or (source[5:] if source.startswith("name:") else domain) or ""
+    source = r.source or ""          # the network's own address is nobody's name
+    return r.publisher or (source[5:] if source.startswith("name:") else "")
+
+
+def _site(domain: str) -> str:
+    """The site behind a host: "opensooq.com" for "kw.opensooq.com"."""
+    parts = (domain or "").lower().removeprefix("www.").split(".")
+    if ".".join(parts[-2:]) in SHARED_HOSTS:
+        return ".".join(parts)
+    short = len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in SECOND_LEVEL
+    return ".".join(parts[-3:] if short else parts[-2:])
+
+
+def _who(r: Any) -> tuple[str, str]:
+    """One publisher, counted once per story."""
+    if r.channel in ("web", "rss"):
+        return ("web", _site(r.domain or r.source or ""))
+    return (r.channel, label(r).lower())
+
+
+def _medium(channel: str) -> str:
+    return "web" if channel == "rss" else channel
+
+
+def _address(url: str | None) -> str:
+    """The same page whatever the way its address is written; "" for a home page."""
+    try:
+        u = urlsplit((url or "").rstrip(".,;:!?)»"))
+    except ValueError:
+        return ""
+    path = u.path.rstrip("/")
+    query = f"?{u.query}" if re.search(r"(?:^|&)(?:v|id|p)=", u.query) else ""
+    return f"{u.netloc.lower().removeprefix('www.')}{path}{query}" if path or query else ""
 
 
 def _excerpt(r: Any) -> str:
@@ -97,8 +137,9 @@ def _comments_seen(db: Session, tenant_id: uuid.UUID) -> tuple[dict, dict]:
 
 
 def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
-                ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(stories, most commented publications). `skip`: words that say nothing of a story."""
+                ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """(stories, passages between media, most commented publications).
+    `skip`: words that say nothing of a story."""
     wanted = set(f.zones)
     zones = wanted | {"unknown"} if wanted else set()
     wide, params = af.where(replace(f, zones=tuple(sorted(zones))))
@@ -106,6 +147,8 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
         SELECT {COLS} {wide} AND {af.CONTENT} <> 'comment'
         ORDER BY {af.TIME} DESC LIMIT :cap"""),  # noqa: S608
         {**params, "cap": MAX_POSTS}).all()
+    posts = [r for r in posts if r.channel not in ("web", "rss")
+             or not SEARCH_ENGINE.match(r.domain or "")]
     by_mention, by_entry = _comments_seen(db, f.tenant_id)
     skip = {normalize_for_match(w) for w in skip}
 
@@ -130,7 +173,9 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
                 copies[r.duplicate_of].append(r)
 
     # Close texts: each publication joins the oldest story whose first title it resembles.
-    stories: list[list[tuple[Any, bool]]] = []        # [(publication, same text as the first)]
+    # [(publication, same text as the first, publication it links to)]
+    stories: list[list[tuple[Any, bool, Any]]] = []
+    pages: dict[str, tuple[int, Any]] = {}            # address → story, article
     seeds: list[tuple[frozenset[str], Any]] = []
     index: dict[str, list[int]] = defaultdict(list)
     for r in sorted(posts, key=lambda r: r.at):
@@ -142,34 +187,40 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
         home = next((i for i, n in sorted(shared.items())
                      if n >= MIN_SHARED and r.at - seeds[i][1] <= WINDOW
                      and n / len(words | seeds[i][0]) >= SIMILAR), None)
+        target = pages.get(_address(r.link)) if r.link and r.channel not in ("web", "rss") else None
+        if target:
+            home = target[0]
         if home is None:
             home = len(stories)
             stories.append([])
             seeds.append((words, r.at))
             for w in words:
                 index[w].append(home)
-            stories[home].append((r, True))
+            stories[home].append((r, True, None))
         else:
-            stories[home].append((r, False))
-        stories[home] += [(c, stories[home][0][0] is r) for c in copies.get(r.id, [])]
+            stories[home].append((r, False, target and target[1]))
+        stories[home] += [(c, stories[home][0][0] is r, None) for c in copies.get(r.id, [])]
+        if address := _address(r.url):
+            pages.setdefault(address, (home, r))
 
     out = []
     shown: set[uuid.UUID] = set()
     for story in stories:
-        if not any(in_zone(r) for r, _ in story):
+        if not any(in_zone(r) for r, _, _ in story):
             continue
-        shown |= {r.id for r, _ in story}
+        shown |= {r.id for r, _, _ in story}
         story.sort(key=lambda s: s[0].at)
         first = story[0][0]
         nodes, known = [], set()
-        for r, same in story:
-            who = (r.channel, label(r).lower())
+        for r, same, via in story:
+            who = _who(r)
             if who in known:                 # the same site or account again: no new relay
                 continue
             known.add(who)
             nodes.append({
                 "source": r.source or "", "label": label(r), "channel": r.channel,
                 "published_at": r.at, "url": _public_url(r.url), "same_text": same,
+                "via": label(via) if via else "",
                 "hours": round((r.at - first.at).total_seconds() / 3600, 1),
                 "comments": comments(r), "reactions": int(r.reactions), "shares": int(r.shares)})
         public = sum(n["comments"] + n["reactions"] + n["shares"] for n in nodes)
@@ -178,6 +229,7 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
         out.append({"id": first.id, "title": _excerpt(first), "url": _public_url(first.url),
                     "origin": nodes[0], "reposts": nodes[1:MAX_RELAYS + 1],
                     "hours_to_last": nodes[-1]["hours"], "public": public})
+    flows = _flows(out)
     out.sort(key=lambda s: (-len(s["reposts"]), -s["public"], s["title"]))
 
     talked = [{"id": r.id, "excerpt": _excerpt(r), "url": _public_url(r.url),
@@ -185,8 +237,35 @@ def propagation(db: Session, f: af.AnalyticsFilters, skip: set[str]
               for r in posts if r.id in shown and r.channel not in ("web", "rss") and comments(r)]
     sql, params = af.where(f)
     talked += _unseen_posts(db, sql, params, {t["url"] for t in talked})
-    talked.sort(key=lambda t: (-t["comments"], t["label"]))
-    return out[:MAX_STORIES], talked[:MAX_CONVERSATIONS]
+    return out[:MAX_STORIES], flows, _distinct(talked)[:MAX_CONVERSATIONS]
+
+
+def _flows(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """From the medium where stories started to the media that relayed them, all stories."""
+    seen: dict[tuple[str, str], list[list[float]]] = defaultdict(list)
+    for s in stories:
+        delays: dict[str, list[float]] = defaultdict(list)
+        for n in s["reposts"]:
+            delays[_medium(n["channel"])].append(n["hours"])
+        for to, hours in delays.items():
+            seen[_medium(s["origin"]["channel"]), to].append(hours)
+    flows = [{"source": a, "target": b, "stories": len(each), "relays": sum(map(len, each)),
+              "hours": round(median(min(h) for h in each), 1)} for (a, b), each in seen.items()]
+    return sorted(flows, key=lambda x: (-x["relays"], x["source"], x["target"]))
+
+
+def _distinct(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Most commented first, one line per publication: the Scanner can read the same post
+    several times, with a letter or the order of the words changed."""
+    kept: list[tuple[dict[str, Any], frozenset[str]]] = []
+    for p in sorted(posts, key=lambda t: (-t["comments"], -len(t["label"]), t["excerpt"])):
+        words = frozenset(w for w in re.split(r"[\W_]+", normalize_for_match(p["excerpt"])) if w)
+        if not any(p["channel"] == k["channel"]
+                   and (not p["label"] or not k["label"] or p["label"] == k["label"])
+                   and words and len(words & seen) / len(words | seen) >= SIMILAR
+                   for k, seen in kept):
+            kept.append((p, words))
+    return [p for p, _ in kept]
 
 
 def _unseen_posts(db: Session, sql: str, params: dict[str, Any], known: set[str]
