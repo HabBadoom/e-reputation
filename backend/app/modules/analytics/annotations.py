@@ -1,7 +1,8 @@
 """The organization's own markers on its data (docs/analytics.md, phase P6):
 - tags on mentions ("to handle", "press"…), usable as an analytics filter and dimension;
 - dated event annotations ("campaign launch"), drawn on the charts.
-Tenant-scoped (RLS); writing needs `nlp:correct` (the people who correct analyses).
+Tenant-scoped (RLS); writing needs `nlp:correct`; tags are for the AynPulse
+team only.
 """
 
 import uuid
@@ -17,6 +18,7 @@ from app.api.deps import AuthContext, require
 from app.core.errors import Conflict, NotFound
 from app.db.models import AnalyticsEvent, Brand, Mention, MentionTag, MentionTagLink
 from app.db.session import get_db
+from app.modules.admin.roles import require_team
 from app.modules.audit.service import record
 
 router = APIRouter(tags=["analytics"])
@@ -53,7 +55,7 @@ class TagOut(BaseModel):
 
 
 @router.get("/tags", response_model=list[TagOut])
-def list_tags(ctx: AuthContext = Depends(require("mentions:read")),
+def list_tags(ctx: AuthContext = Depends(require_team("mentions:read")),
               db: Session = Depends(get_db)) -> list[TagOut]:
     counts = dict(db.execute(select(MentionTagLink.tag_id, func.count())
                              .where(MentionTagLink.tenant_id == ctx.tenant_id)
@@ -66,7 +68,7 @@ def list_tags(ctx: AuthContext = Depends(require("mentions:read")),
 
 @router.post("/tags", response_model=TagOut, status_code=201)
 def create_tag(body: TagIn, request: Request,
-               ctx: AuthContext = Depends(require("nlp:correct")),
+               ctx: AuthContext = Depends(require_team("nlp:correct")),
                db: Session = Depends(get_db)) -> TagOut:
     n = db.scalar(select(func.count()).select_from(MentionTag)
                   .where(MentionTag.tenant_id == ctx.tenant_id)) or 0
@@ -87,7 +89,7 @@ def create_tag(body: TagIn, request: Request,
 
 @router.delete("/tags/{tag_id}", status_code=204)
 def delete_tag(tag_id: uuid.UUID, request: Request,
-               ctx: AuthContext = Depends(require("nlp:correct")),
+               ctx: AuthContext = Depends(require_team("nlp:correct")),
                db: Session = Depends(get_db)) -> Response:
     tag = db.get(MentionTag, tag_id)
     if tag is None or tag.tenant_id != ctx.tenant_id:
@@ -111,7 +113,7 @@ def _mention_and_tag(db: Session, ctx: AuthContext, mention_id: uuid.UUID,
 
 @router.put("/mentions/{mention_id}/tags/{tag_id}", status_code=204)
 def tag_mention(mention_id: uuid.UUID, tag_id: uuid.UUID,
-                ctx: AuthContext = Depends(require("nlp:correct")),
+                ctx: AuthContext = Depends(require_team("nlp:correct")),
                 db: Session = Depends(get_db)) -> Response:
     _mention_and_tag(db, ctx, mention_id, tag_id)
     if db.get(MentionTagLink, (mention_id, tag_id)) is None:
@@ -123,7 +125,7 @@ def tag_mention(mention_id: uuid.UUID, tag_id: uuid.UUID,
 
 @router.delete("/mentions/{mention_id}/tags/{tag_id}", status_code=204)
 def untag_mention(mention_id: uuid.UUID, tag_id: uuid.UUID,
-                  ctx: AuthContext = Depends(require("nlp:correct")),
+                  ctx: AuthContext = Depends(require_team("nlp:correct")),
                   db: Session = Depends(get_db)) -> Response:
     _mention_and_tag(db, ctx, mention_id, tag_id)
     db.execute(delete(MentionTagLink).where(MentionTagLink.mention_id == mention_id,

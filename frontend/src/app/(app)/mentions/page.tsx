@@ -75,7 +75,7 @@ function SetAside({ m }: { m: Mention }) {
 
 function MentionCard({ m }: { m: Mention }) {
   const { t, fmtNum } = useI18n();
-  const canCorrect = useCan("nlp:correct");
+  const canCorrect = useStaffCan("nlp:manage");       // AynPulse team only
   const canAi = useCan("ai:run");
   const qc = useQueryClient();
   const draft = useMutation({
@@ -168,7 +168,7 @@ function MentionList() {
   const [f, setF] = useState({ brand_id: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", include_reposts: false });
   // Algeria by default; unchecking every zone shows all of them.
   const [zones, setZones] = useState<string[]>(["dz"]);
-  const canAnalyse = useStaffCan("agents:manage");      // running the analysis: AynPulse team only
+  const canAnalyse = useStaffCan("nlp:manage");      // running the analysis: AynPulse team only
   const qc = useQueryClient();
   const backlog = useMutation({
     mutationFn: () => api.post<{ queued: number }>("/mentions/analyze"),

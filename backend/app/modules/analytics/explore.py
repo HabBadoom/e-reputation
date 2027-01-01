@@ -30,6 +30,7 @@ from app.db.models import (
     TrendEvent,
 )
 from app.db.session import get_db
+from app.modules.admin.roles import in_team
 from app.modules.analytics import watch
 from app.modules.mentions.router import MentionOut, _out
 
@@ -1345,7 +1346,7 @@ def _page(db: Session, ctx: AuthContext, f: af.AnalyticsFilters, d: af.Drilldown
         .outerjoin(MentionAnalysis, MentionAnalysis.mention_id == Mention.id)
         .where(Mention.tenant_id == ctx.tenant_id, Mention.id.in_(ids)))}
     tags: dict[uuid.UUID, list[dict[str, str]]] = {}
-    for mid, tid, name, color in db.execute(
+    for mid, tid, name, color in () if not in_team(db, ctx) else db.execute(
             select(MentionTagLink.mention_id, MentionTag.id, MentionTag.name, MentionTag.color)
             .join(MentionTag, MentionTag.id == MentionTagLink.tag_id)
             .where(MentionTagLink.mention_id.in_(ids)).order_by(MentionTag.name)):

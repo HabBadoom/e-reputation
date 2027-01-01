@@ -80,11 +80,14 @@ def test_reach_stays_unavailable_without_views_or_followers(make_user):
     assert k["available"] is False and k["reason"] == "not_collected_yet"
 
 
-def test_tags_filter_and_drilldown(make_user):
+def test_tags_filter_and_drilldown(make_user, platform_admin):
     api = make_user()
     b = _brand(api)
     m1 = _mention(api, b, "un")
     _mention(api, b, "deux")
+    assert api.post("/api/v1/tags", json={"name": "Client"}).status_code == 403
+    assert api.get("/api/v1/tags").status_code == 403          # AynPulse team only
+    platform_admin(api)
     r = api.post("/api/v1/tags", json={"name": "  À traiter ", "color": "red"})
     assert r.status_code == 201 and r.json()["name"] == "À traiter"
     tag = r.json()["id"]
@@ -96,7 +99,7 @@ def test_tags_filter_and_drilldown(make_user):
     assert _get(api, E, period="7d", tag=[tag])["kpis"]["volume"]["value"] == 1
     d = _get(api, D, period="7d", d_tag=tag)
     assert d["total"] == 1 and d["items"][0]["tags"][0]["name"] == "À traiter"
-    other = make_user()
+    other = platform_admin(make_user())
     assert other.put(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 404
     assert other.get("/api/v1/tags").json() == []
     assert api.delete(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 204

@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.db.models import Mention
 from app.db.session import session_scope, set_context
+from app.modules.mentions.router import queue_backlog
 from app.nlp import llm
 from tests.conftest import drain, join
 from tests.test_collection import _run, _setup, internet  # noqa: F401 — fixture reuse
@@ -79,8 +80,9 @@ def _mention(api, brand_id, title, body, url=None):
 
 
 def _analyze(api):
-    r = api.post("/api/v1/mentions/analyze")
-    assert r.status_code == 202, r.text
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        queue_backlog(db, uuid.UUID(api.tenant_id))
     drain()
     return {m["id"]: m for m in api.get("/api/v1/mentions").json()["items"]}
 
@@ -178,7 +180,7 @@ def test_refused_calls_are_taken_up_again(make_user, openai, owner_engine, body,
     assert all(done[i]["analysis"]["status"] == "done" for i in ids)
 
 
-def test_corrections_filters_and_permissions(make_user, openai):
+def test_corrections_filters_and_permissions(make_user, openai, platform_admin):
     owner = make_user(org="Org One")
     b = _brand(owner)
     neg = _mention(owner, b, "", "Djezzy khayeb bzaf")
@@ -188,6 +190,14 @@ def test_corrections_filters_and_permissions(make_user, openai):
     assert owner.get("/api/v1/mentions", params={"about_target": "no"}).json()["items"][0][
         "id"] == homonym
 
+    # The client's owner may set a mention aside, not correct its analysis.
+    for body in ({"sentiment": "mixed"}, {"about_target": "yes", "intents": ["question"]}):
+        assert owner.patch(f"/api/v1/mentions/{neg}/analysis", json=body).status_code == 403
+    assert owner.post("/api/v1/mentions/analyze").status_code == 403
+    assert owner.patch(f"/api/v1/mentions/{neg}/analysis",
+                       json={"about_target": "yes"}).status_code == 200
+    platform_admin(owner)
+    assert owner.post("/api/v1/mentions/analyze").status_code == 202
     r = owner.patch(f"/api/v1/mentions/{neg}/analysis",
                     json={"sentiment": "mixed", "intents": ["complaint", "question"]})
     assert r.status_code == 200
@@ -202,7 +212,7 @@ def test_corrections_filters_and_permissions(make_user, openai):
     viewer = join(owner, make_user(org="Org Two"), "viewer")
     assert viewer.patch(f"/api/v1/mentions/{neg}/analysis",
                         json={"sentiment": "positive"}).status_code == 403
-    other = make_user(org="Org Three")
+    other = platform_admin(make_user(org="Org Three"))
     assert other.patch(f"/api/v1/mentions/{neg}/analysis",
                        json={"sentiment": "positive"}).status_code == 404
 
@@ -222,8 +232,9 @@ def _corpus_count(owner_engine, status=None, split=None):
             {"st": status, "sp": split}).scalar_one()
 
 
-def test_corpus_only_with_opt_in_and_purged_on_opt_out(make_user, openai, owner_engine):
-    api = make_user()
+def test_corpus_only_with_opt_in_and_purged_on_opt_out(make_user, openai, owner_engine,
+                                                     platform_admin):
+    api = platform_admin(make_user())
     b = _brand(api)
     _mention(api, b, "", "Djezzy khayeb bzaf")
     _analyze(api)

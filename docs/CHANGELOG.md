@@ -8,6 +8,8 @@ No migration.
 - "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
 
 ### Changed
+- "Corriger l'analyse" and tags (buttons, filter, labels) are for the AynPulse team only, in Analytics and in Mentions; the API refuses them to clients. Clients can still set a mention aside or restore it.
+- The mention panel shows the author's name, not the network's internal identifier.
 - Analytics → Influence & topics: "Influenceurs" becomes "Qui anime la discussion", a ranking of the people and pages whose messages get the most reactions. It was empty on Facebook and YouTube, which give no follower count.
 - Client space in plain words (French, Arabic, English): webhooks are presented as a way to connect a CRM or another tool, chart help says what the chart shows in one or two sentences, and no formula, provider, error code, collection method or server setting is shown any more. Alert e-mails use the same words.
 - Removed from the client space: the webhook signature section (kept in `docs/API_DOCUMENTATION.md`), the verification and collection badges, filter and details of mentions, the "Verified on page" dashboard card, and raw errors of sources. "Analyse pending mentions" is for the AynPulse team only. `mentions.csv` loses its `published_at_source`, `method`, `verification` and `agreement` columns.

@@ -34,6 +34,6 @@ Permissions of one member (`membership_permissions`, migration 0051) are added t
 
 `/billing` and `/organization/plan` send clients the commercial scope only (`CLIENT_LIMITS` in `billing/entitlements.py`); `/sources` hides how a site is read.
 
-Not reachable by clients, owner included: `/admin/*` (audit log and queues included), `/browser/*`, `/ai/agents`, AI tasks other than replies to mentions, `/nlp/validation`, `/nlp/expressions`, `/nlp/corpus/*`. Replies are returned without agents, models, plans or checks.
+Not reachable by clients, owner included: correcting an analysis (sentiment, sarcasm, intents), tags (`/tags`, `/mentions/{id}/tags/*`) and `/mentions/analyze` (internal capability `nlp:manage`, in an organisation where the team member has an account), `/admin/*` (audit log and queues included), `/browser/*`, `/ai/agents`, AI tasks other than replies to mentions, `/nlp/validation`, `/nlp/expressions`, `/nlp/corpus/*`. Replies are returned without agents, models, plans or checks.
 
 Tests: `backend/tests/test_separation.py` (every route: without an account, by client role, with the ids of another client), `test_platform_roles.py` (every console route × every role), `test_rbac.py`, `frontend/src/lib/navigation.test.ts`.

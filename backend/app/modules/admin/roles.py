@@ -13,7 +13,7 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, get_auth
+from app.api.deps import AuthContext, get_auth, require
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.db.models import User, UserMfa
@@ -52,6 +52,24 @@ def active_capabilities(db: Session, user_id: uuid.UUID) -> frozenset[str]:
     """What this person may do right now; empty for clients and without two-step verification."""
     caps = role_capabilities(db.scalar(select(User.platform_role).where(User.id == user_id)))
     return frozenset() if caps and _mfa_missing(db, user_id) else caps
+
+
+def in_team(db: Session, ctx: AuthContext) -> bool:
+    """A member of the AynPulse team who may work on analyses, seen from a client's space."""
+    return "nlp:manage" in active_capabilities(db, ctx.user_id)
+
+
+def require_team(perm: str) -> Callable[..., AuthContext]:
+    """In a client's space, for the AynPulse team only: the member's permission and the internal
+    role are both needed. No client role gives it, owner included."""
+    allowed = require(perm)
+
+    def _dep(ctx: AuthContext = Depends(allowed), db: Session = Depends(get_db)) -> AuthContext:
+        if not in_team(db, ctx):
+            raise AppError("For the AynPulse team only", code="forbidden", status_code=403)
+        return ctx
+
+    return _dep
 
 
 def require_platform(cap: str) -> Callable[..., AuthContext]:

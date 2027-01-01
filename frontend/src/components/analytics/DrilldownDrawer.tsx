@@ -14,6 +14,7 @@ import { fmtNumber } from "@/lib/analytics/format";
 import type { DrilldownPage, Tag } from "@/lib/analytics/types";
 import { api, type Mention } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
+import { useStaffCan } from "@/lib/session";
 import { useOptionLabel } from "./labels";
 
 const PAGE = 20;
@@ -60,6 +61,11 @@ export function DrilldownDrawer({ filters, point, title, onChange, onClose }: {
   const tags = useTags();
   const chip = (k: DrillKey): string => {
     const v = point[k];
+    if (k === "source") {        // the author's name, never the identifier the network gives
+      const first = q.data?.items[0];
+      const name = String(v).startsWith("name:") ? String(v).slice(5) : first?.platform ? first.publisher : String(v);
+      return `${t("an.d.source")}: ${name ?? "…"}`;
+    }
     if (k === "tag") return `${t("an.d.tag")}: ${tags.data?.find((x) => x.id === v)?.name ?? "…"}`;
     if (k === "hashtag") return `${t("an.d.hashtag")}: #${String(v)}`;
     if (k === "emoji") return `${t("an.d.emoji")}: ${String(v)}`;
@@ -132,6 +138,7 @@ export function MentionRow({ m }: { m: Mention }) {
   const { t, fmtDate, locale } = useI18n();
   const label = useOptionLabel();
   const qc = useQueryClient();
+  const team = useTeam();
   const [correct, setCorrect] = useState(false);
   const channel = m.platform ?? (m.connector === "rss" ? "rss" : m.connector === "social" ? "social" : "web");
   const engagement = m.engagement
@@ -152,14 +159,14 @@ export function MentionRow({ m }: { m: Mention }) {
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <AnalysisBadges a={m.analysis} />
         {m.url && <a href={m.url} target="_blank" rel="noopener noreferrer" className="text-xs text-brand hover:underline">{t("an.open")}</a>}
-        {m.analysed && !correct && (
+        {team && m.analysed && !correct && (
           <button type="button" className="text-xs text-ink-mute hover:underline" onClick={() => setCorrect(true)}>{t("an.correct")}</button>
         )}
       </div>
       {correct && (
         <CorrectionForm id={m.id} a={m.analysis} onDone={() => { setCorrect(false); void qc.invalidateQueries({ queryKey: ["analytics"] }); }} />
       )}
-      <TagEditor mentionId={m.id} current={m.tags ?? []} />
+      {team && <TagEditor mentionId={m.id} current={m.tags ?? []} />}
     </li>
   );
 }
@@ -170,8 +177,14 @@ export const TAG_CLASS: Record<string, string> = {
   pink: "bg-pink-100 text-pink-800", teal: "bg-teal-100 text-teal-800",
 };
 
+/** Correcting an analysis and tags: the AynPulse team only, never the client (the API checks). */
+export function useTeam() {
+  return useStaffCan("nlp:manage");
+}
+
 export function useTags() {
-  return useQuery({ queryKey: ["tags"], queryFn: () => api.get<Tag[]>("/tags"), staleTime: 60_000 });
+  const enabled = useTeam();
+  return useQuery({ enabled, queryKey: ["tags"], queryFn: () => api.get<Tag[]>("/tags"), staleTime: 60_000 });
 }
 
 /** The mention's tags: remove one, add an existing one or create a new one. */

@@ -67,7 +67,7 @@ def test_what_each_role_is_refused(make_user):
     # Internal tools stay closed, even to the owner; nothing else is.
     internal = {x for x in every if re.search(
         r" /(browser/|ai/agents|nlp/(validation|expressions|corpus|benchmark)|connectors$)"
-        r"|/browser-check$", x)}
+        r"|/browser-check$|/tags(/\{tag_id\})?$|/mentions/analyze$", x)}
     assert refused["owner"] == internal, sorted(refused["owner"] ^ internal)
     # A reader changes nothing.
     assert allowed["viewer"] & unsafe == own, sorted((allowed["viewer"] & unsafe) ^ own)
@@ -131,7 +131,6 @@ def two_clients(make_user, owner_engine, monkeypatch, seller, hooks):  # noqa: F
             (f"{brand}/aliases", {"alias": "djezi"}),
             (f"{brand}/keywords", {"expression": "forfait"}),
             (f"{V}/webhooks", {"name": "Suivi", "url": "https://hooks.example.dz/in"}),
-            (f"{V}/tags", {"name": "Prioritaire"}),
             (f"{V}/analytics/events", {"label": "Lancement",
                                        "occurred_at": datetime.now(UTC).isoformat()}),
             (f"{V}/analytics/views", {"name": "Vue", "query": "period=7d"}),
@@ -139,6 +138,10 @@ def two_clients(make_user, owner_engine, monkeypatch, seller, hooks):  # noqa: F
         r = a.post(url, json=body)
         assert r.status_code in (200, 201), f"{url}: {r.text}"
     with owner_engine.begin() as c:
+        # Tags are written by the AynPulse team only.
+        c.execute(text("INSERT INTO mention_tags (id, tenant_id, name, color) "
+                       "VALUES (gen_random_uuid(), :t, 'Prioritaire', 'blue')"),
+                  {"t": a.tenant_id})
         if entry is None or a.post(f"{brand}/sectors",
                                    json={"catalog_id": entry[1]}).status_code >= 400:
             sid = c.execute(text("SELECT id FROM sector_catalog LIMIT 1")).scalar_one()
