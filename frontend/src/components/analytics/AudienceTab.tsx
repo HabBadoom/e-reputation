@@ -77,7 +77,7 @@ export function AudienceTab({ filters, onDrill }: {
     return {
       tooltip: { formatter: (p: { dataIndex: number; name: string }) => {
         const c = x.topics.find((k) => k.topic === p.name);
-        return c ? `${c.topic}<br/>${t("an.k.volume")} : ${n(c.volume)}<br/>NSS : ${c.nss === null ? t("an.reason.sample_too_small") : n(c.nss)}` : p.name;
+        return c ? `${c.topic}<br/>${t("an.k.volume")} : ${n(c.volume)}<br/>${t("an.k.nss")} : ${c.nss === null ? t("an.reason.sample_too_small") : n(c.nss)}` : p.name;
       } },
       series: [{ type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false },
                  width: "100%", height: "100%", top: 0, left: 0,
@@ -162,7 +162,7 @@ export function AudienceTab({ filters, onDrill }: {
     <div className="space-y-4" aria-busy={q.isFetching}>
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title={t("an.c20")} info={t("an.i.c20")} chart={r20} file="topics-treemap"
-                   data={{ columns: [t("an.col.topic"), t("an.k.volume"), t("an.s.positive"), t("an.s.negative"), "NSS"],
+                   data={{ columns: [t("an.col.topic"), t("an.k.volume"), t("an.s.positive"), t("an.s.negative"), t("an.k.nss")],
                            rows: x.topics.map((c) => [c.topic, c.volume, c.positive, c.negative, c.nss]) }}>
           {treemap ? (
             <EChart ref={r20} option={treemap} height={320} label={t("an.c20")}
@@ -241,7 +241,7 @@ export function AudienceTab({ filters, onDrill }: {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title={t("an.c24")} info={t("an.i.c24")} file="top-sources"
-                   data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.k.volume"), t("an.k.engagement"), "NSS"],
+                   data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.k.volume"), t("an.k.engagement"), t("an.k.nss")],
                            rows: x.sources.map((s) => [s.label, label("channel", s.channel), s.volume, s.engagement, s.nss]) }}>
           {x.sources.length ? (
             <table className="w-full text-sm">
@@ -250,7 +250,7 @@ export function AudienceTab({ filters, onDrill }: {
                   <th scope="col" className="pb-2 text-start font-medium">{t("an.col.source")}</th>
                   <th scope="col" className="pb-2 text-end font-medium">{t("an.k.volume")}</th>
                   <th scope="col" className="pb-2 text-end font-medium">{t("an.k.engagement")}</th>
-                  <th scope="col" className="pb-2 text-end font-medium">NSS</th>
+                  <th scope="col" className="pb-2 text-end font-medium">{t("an.k.nss")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">

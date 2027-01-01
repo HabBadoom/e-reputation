@@ -37,7 +37,7 @@ export function GeographyCard({ filters, onDrill }: { filters: PageFilters; onDr
       grid: { left: 8, right: 48, top: 8, bottom: 8, containLabel: true },
       tooltip: { formatter: (p: { dataIndex: number }) => {
         const r = rows[p.dataIndex];
-        return `${r.code} · ${name(r)}<br/>${t("an.k.volume")} : ${fmtNumber(r.count, locale)}<br/>NSS : ${r.nss === null ? t("an.reason.sample_too_small") : fmtNumber(r.nss, locale)}`;
+        return `${r.code} · ${name(r)}<br/>${t("an.k.volume")} : ${fmtNumber(r.count, locale)}<br/>${t("an.k.nss")} : ${r.nss === null ? t("an.reason.sample_too_small") : fmtNumber(r.nss, locale)}`;
       } },
       xAxis: { type: "value", minInterval: 1 },
       yAxis: { type: "category", inverse: true, data: rows.map((r) => `${r.code} ${name(r)}`) },
@@ -48,7 +48,7 @@ export function GeographyCard({ filters, onDrill }: { filters: PageFilters; onDr
   }, [rows, locale, t]);
   return (
     <ChartCard title={t("an.geo")} info={t("an.i.geo")} chart={ref} file="wilayas"
-               data={{ columns: ["Code", t("an.col.wilaya"), t("an.k.volume"), t("an.s.positive"), t("an.s.negative"), "NSS"],
+               data={{ columns: ["Code", t("an.col.wilaya"), t("an.k.volume"), t("an.s.positive"), t("an.s.negative"), t("an.k.nss")],
                        rows: (x?.wilayas ?? []).map((r) => [r.code, name(r), r.count, r.positive, r.negative, r.nss]) }}>
       {q.isLoading ? <ChartState kind="loading" height={300} />
         : option && x ? (

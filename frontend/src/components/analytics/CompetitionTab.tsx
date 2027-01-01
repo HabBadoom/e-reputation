@@ -95,10 +95,10 @@ export function CompetitionTab({ filters, onDrill }: {
       grid: { left: 52, right: 24, top: 24, bottom: 44 },
       tooltip: { trigger: "item", formatter: (p: { dataIndex: number }) => {
         const e = placed[p.dataIndex];
-        return `${e.entity}<br/>${t("an.k.volume")} : ${n(e.volume)}<br/>NSS : ${pos(e) > 0 ? "+" : ""}${n(pos(e))}<br/>${t("an.k.engagement")} : ${n(e.engagement)}<br/>${t("an.col.sample")} : ${n(e.analysed)}${e.analysed < MIN ? ` — ${t("an.lowSample")}` : ""}`;
+        return `${e.entity}<br/>${t("an.k.volume")} : ${n(e.volume)}<br/>${t("an.k.nss")} : ${pos(e) > 0 ? "+" : ""}${n(pos(e))}<br/>${t("an.k.engagement")} : ${n(e.engagement)}<br/>${t("an.col.sample")} : ${n(e.analysed)}${e.analysed < MIN ? ` — ${t("an.lowSample")}` : ""}`;
       } },
       xAxis: { type: "value", name: t("an.k.volume"), nameLocation: "middle", nameGap: 28, minInterval: 1, scale: true },
-      yAxis: { type: "value", name: "NSS", min: -100, max: 100, interval: 50 },
+      yAxis: { type: "value", name: t("an.k.nss"), nameTextStyle: { align: "left" }, min: -100, max: 100, interval: 50 },
       graphic: [
         corner(t("an.q.leaders"), { right: 32, top: 30 }), corner(t("an.q.fragile"), { right: 32, bottom: 52 }),
         corner(t("an.q.discreet"), { left: 60, top: 30 }), corner(t("an.q.behind"), { left: 60, bottom: 52 }),
@@ -209,7 +209,7 @@ export function CompetitionTab({ filters, onDrill }: {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title={t("an.c13")} info={t("an.i.c13")} chart={r13} file="positioning-matrix"
-                   data={{ columns: [t("an.col.entity"), t("an.k.volume"), "NSS", t("an.k.engagement"), t("an.col.sample")],
+                   data={{ columns: [t("an.col.entity"), t("an.k.volume"), t("an.k.nss"), t("an.k.engagement"), t("an.col.sample")],
                            rows: x.entities.map((e) => [e.entity, e.volume, e.nss, e.engagement, e.analysed]) }}>
           {matrix ? (
             <EChart ref={r13} option={matrix} height={340} label={t("an.c13")}
@@ -226,7 +226,7 @@ export function CompetitionTab({ filters, onDrill }: {
         </ChartCard>
 
         <ChartCard title={t("an.c14")} info={t("an.i.c14")} chart={r14} file="sentiment-by-competitor"
-                   data={{ columns: [t("an.col.entity"), ...MAIN.map((s) => label("sentiment", s)), t("an.col.others"), "NSS"],
+                   data={{ columns: [t("an.col.entity"), ...MAIN.map((s) => label("sentiment", s)), t("an.col.others"), t("an.k.nss")],
                            rows: x.entities.map((e) => [e.entity, e.positive, e.neutral, e.negative, e.other, e.nss]) }}>
           {sentBy ? (
             <EChart ref={r14} option={sentBy} height={300} label={t("an.c14")}

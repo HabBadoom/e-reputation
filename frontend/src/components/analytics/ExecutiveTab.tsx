@@ -123,7 +123,7 @@ export function ExecutiveTab({ filters, onDrill }: {
     return {
       grid: { left: 12, right: 12, top: 18, bottom: 22 },
       xAxis: { type: "value", min: -100, max: 100, interval: 50, axisLabel: { fontSize: 11 } },
-      yAxis: { type: "category", data: ["NSS"], show: false },
+      yAxis: { type: "category", data: [t("an.k.nss")], show: false },
       tooltip: { show: false },
       series: [{ type: "bar", barWidth: 18, data: [{ value: v, itemStyle: { color: v >= 0 ? COLORS.positive : COLORS.negative } }],
                  showBackground: true, backgroundStyle: { color: COLORS.track },
@@ -202,7 +202,7 @@ export function ExecutiveTab({ filters, onDrill }: {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <ChartCard title={t("an.c2")} info={t("an.i.presence")} chart={refs.presence} file="presence-score"
-                   data={{ columns: [t("an.col.entity"), t("an.k.presence"), t("an.k.volume"), t("an.k.engagement"), t("an.col.channels"), "NSS"],
+                   data={{ columns: [t("an.col.entity"), t("an.k.presence"), t("an.k.volume"), t("an.k.engagement"), t("an.col.channels"), t("an.k.nss")],
                            rows: x.presence.compared.map((c) => [c.entity, c.score, c.volume, c.engagement, c.channels, c.nss]) }}>
           {presence ? (
             <>
@@ -254,7 +254,7 @@ export function ExecutiveTab({ filters, onDrill }: {
         </ChartCard>
 
         <ChartCard title={t("an.c4")} info={t("an.i.nss")} chart={refs.nss} file="nss"
-                   data={{ columns: ["", "NSS", t("an.col.sample")], rows: [
+                   data={{ columns: ["", t("an.k.nss"), t("an.col.sample")], rows: [
                      [t("an.currentPeriod"), x.nss.value, x.nss.sample], [t("an.previousPeriod"), x.nss.previous, x.nss.previous_sample]] }}>
           {nss && x.nss.value !== null ? (
             <>
