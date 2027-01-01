@@ -18,9 +18,12 @@ def _brand(api):
     return r.json()["id"]
 
 
+FANS = "Page Djezzy fans"
+
+
 def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, parent=None,
          social=False, content="post", title="", engagement=None, scanner=None,
-         publisher="Page Djezzy fans", raw=None, geo="unknown", path=None):
+         publisher=FANS, raw=None, geo="unknown", path=None):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://{domain}/{path or uuid.uuid4().hex[:10]}"
     mid = uuid.uuid4()
@@ -37,7 +40,7 @@ def _add(api, brand_id, text, *, domain="x.dz", hours=2, duplicate_of=None, pare
                        platform="facebook" if social else None,
                        content_type=content if social else None,
                        author_external_id=publisher if social else None,
-                       publisher=publisher if social else None,
+                       publisher=publisher if social or publisher != FANS else None,
                        engagement=engagement, geo=geo,
                        raw={**(raw or {}), **({"scanner": scanner} if scanner else {})},
                        duplicate_of=duplicate_of, parent_mention_id=parent,

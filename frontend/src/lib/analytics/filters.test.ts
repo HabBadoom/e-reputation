@@ -20,7 +20,7 @@ describe("page filters in the URL", () => {
   });
 
   it("drops unknown values and invalid custom periods", () => {
-    const f = parseFilters(sp("tab=x&period=1y&channel=x&channel=facebook&channel=facebook&sentiment=bad"));
+    const f = parseFilters(sp("tab=x&period=1y&channel=nope&channel=facebook&channel=facebook&sentiment=bad"));
     expect(f.tab).toBe("executive");
     expect(f.period).toBe("30d");
     expect(f.channels).toEqual(["facebook"]);
