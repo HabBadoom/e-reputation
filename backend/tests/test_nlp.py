@@ -187,8 +187,8 @@ def test_corrections_filters_and_permissions(make_user, openai, staff, owner_eng
     homonym = _mention(owner, b, "", "Le club Djezzy FC gagne le match, mlih")
     _analyze(owner)
     assert owner.get("/api/v1/mentions", params={"sentiment": "negative"}).json()["total"] == 1
-    assert owner.get("/api/v1/mentions", params={"about_target": "no"}).json()["items"][0][
-        "id"] == homonym
+    # Judged not about the brand: left out of the figures, so out of the client's list too.
+    assert homonym not in {m["id"] for m in owner.get("/api/v1/mentions").json()["items"]}
 
     # Nobody in the client's organisation corrects, sets aside or restores: not even the owner.
     console = f"/api/v1/admin/tenants/{owner.tenant_id}"
@@ -216,8 +216,8 @@ def test_corrections_filters_and_permissions(make_user, openai, staff, owner_eng
                       json={"sentiment": "positive"}).status_code == 404
     # Set aside, then restored.
     assert team.patch(url, json={"about_target": "no"}).json()["set_aside"] is True
-    assert owner.get("/api/v1/mentions").json()["total"] == 1
-    assert team.get(f"{console}/mentions", params={"status": "set_aside"}).json()["total"] == 1
+    assert owner.get("/api/v1/mentions").json()["total"] == 0
+    assert team.get(f"{console}/mentions", params={"status": "set_aside"}).json()["total"] == 2
     assert team.patch(url, json={"about_target": "yes"}).json()["set_aside"] is False
     done = [x["action"] for x in audit_rows(owner_engine, owner.tenant_id)
             if x["actor_email"] == team.email]

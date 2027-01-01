@@ -129,7 +129,6 @@ function ProjectDetails({ project }: { project: MonitoringProject }) {
                 <p className="mt-1 text-xs text-ink-soft">
                   {t("run.collected", { n: Number(r.summary.mentions_collected ?? 0) })}
                   {" · "}{t("run.known", { n: Number(r.summary.already_known ?? 0) })}
-                  {" · "}{t("run.excluded", { n: Number(r.summary.excluded ?? 0) })}
                 </p>
               )}
               {runReason(r, t) && <p className="mt-1 text-xs text-ink-soft">{runReason(r, t)}</p>}

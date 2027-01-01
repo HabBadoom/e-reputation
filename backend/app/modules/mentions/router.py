@@ -100,18 +100,17 @@ def _base(ctx: AuthContext) -> Select:
 
 _sent = func.coalesce(MentionAnalysis.corrected_sentiment, MentionAnalysis.sentiment)
 _about = func.coalesce(MentionAnalysis.corrected_about_target, MentionAnalysis.about_target)
-# Set aside by relevance.py unless a human restored it, or hidden by a human. (The AI's own
-# "not about the brand" stays listed, labelled, as before; analytics leaves it out.)
+# Set aside by relevance.py unless a human restored it, hidden by a human, or judged not about
+# the brand by the AI: exactly what the figures leave out (analytics/filters.py, VISIBLE).
 _human = func.coalesce(MentionAnalysis.corrected_about_target, "")
-_visible = and_(or_(Mention.relevance == "ok", _human == "yes"), _human != "no")
+_visible = and_(or_(Mention.relevance == "ok", _human == "yes"),
+                func.coalesce(_about, "yes") != "no")
 
 
 def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification, domain,  # noqa: ANN001
               since, until, q, include_reposts, sentiment=None, language=None,
-              about_target=None, status="kept", zone=None) -> Select:
+              status="kept", zone=None) -> Select:
     stmt = _base(ctx)
-    if about_target == "no" and status == "kept":
-        status = "all"          # asking for "not about the brand" means the hidden ones
     if status == "kept":
         stmt = stmt.where(_visible)
     elif status == "set_aside":
@@ -124,8 +123,6 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
         stmt = stmt.where(or_(MentionAnalysis.language == language,
                               (MentionAnalysis.language.is_(None))
                               & (MentionAnalysis.heuristic_language == language)))
-    if about_target:
-        stmt = stmt.where(_about == about_target)
     if brand_id:
         stmt = stmt.where(Mention.brand_id == brand_id)
     if project_id:
@@ -171,10 +168,17 @@ def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None) -> Menti
 
 def _is_set_aside(m: Mention, a: MentionAnalysis | None) -> bool:
     human = a.corrected_about_target if a else None
-    return (m.relevance != "ok" and human != "yes") or human == "no"
+    about = (human or a.about_target) if a else None
+    return (m.relevance != "ok" and human != "yes") or about == "no"
+
+
+Status = Literal["kept", "set_aside", "all"]
 
 
 class Filters:
+    """What a client may ask for. Mentions set aside are for the AynPulse team only: the client
+    has no way to list, open or export them (decision of 2027-01-01)."""
+
     def __init__(self, brand_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None,
                  entity_type: Literal["brand", "product", "competitor"] | None = None,
                  verification: Verification | None = None,
@@ -186,12 +190,11 @@ class Filters:
                                     "UNCERTAIN"] | None = None,
                  language: Literal["ar-DZ", "ar", "fr", "en", "kab", "mixed", "other",
                                    "UNCERTAIN"] | None = None,
-                 about_target: Literal["yes", "no", "UNCERTAIN"] | None = None,
-                 status: Literal["kept", "set_aside", "all"] = "kept",
                  zone: list[Literal["dz", "unknown", "foreign"]] | None = Query(default=None)
                  ) -> None:
         self.args = (brand_id, project_id, entity_type, verification, domain, since, until, q,
-                     include_reposts, sentiment, language, about_target, status, zone)
+                     include_reposts, sentiment, language)
+        self.zone = zone
 
 
 @router.get("", response_model=MentionPage)
@@ -202,8 +205,8 @@ def list_mentions(ctx: AuthContext = Depends(require("mentions:read")),
     return page_of(db, filtered(ctx, f), limit, offset)
 
 
-def filtered(ctx: AuthContext, f: Filters) -> Select:
-    return _filtered(ctx, *f.args)
+def filtered(ctx: AuthContext, f: Filters, status: Status = "kept") -> Select:
+    return _filtered(ctx, *f.args, status=status, zone=f.zone)
 
 
 def page_of(db: Session, stmt: Select, limit: int, offset: int) -> MentionPage:
@@ -224,13 +227,13 @@ def _cell(v: object) -> str:
 @router.get("/export.csv")
 def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
                     db: Session = Depends(get_db), f: Filters = Depends()) -> Response:
-    rows = db.execute(_filtered(ctx, *f.args).order_by(Mention.collected_at.desc())
+    rows = db.execute(filtered(ctx, f).order_by(Mention.collected_at.desc())
                       .limit(5000)).all()
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["collected_at", "published_at", "brand", "entity_type",
                 "entity", "domain", "url", "title", "excerpt", "matched_terms",
-                "is_repost", "language", "sentiment", "sarcasm", "about_target",
+                "is_repost", "language", "sentiment", "sarcasm",
                 "intents", "corrected"])
     for m, bn, a in rows:
         e = effective(a)
@@ -241,7 +244,7 @@ def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
             v["url"], m.title, m.original_text, "; ".join(m.matched_terms or []),
             "yes" if m.duplicate_of else "no",
             (a.language or a.heuristic_language) if a else "", e.get("sentiment") or "",
-            e.get("sarcasm") or "", e.get("about_target") or "", "; ".join(e.get("intents") or []),
+            e.get("sarcasm") or "", "; ".join(e.get("intents") or []),
             "yes" if e.get("corrected") else "no")])
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"content-disposition": 'attachment; filename="mentions.csv"'})
@@ -250,7 +253,11 @@ def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
 @router.get("/{mention_id}", response_model=MentionDetail)
 def get_mention(mention_id: uuid.UUID, ctx: AuthContext = Depends(require("mentions:read")),
                 db: Session = Depends(get_db)) -> MentionDetail:
-    row = db.execute(_base(ctx).where(Mention.id == mention_id)).one_or_none()
+    return detail(db, _base(ctx).where(Mention.id == mention_id, _visible))
+
+
+def detail(db: Session, stmt: Select) -> MentionDetail:
+    row = db.execute(stmt).one_or_none()
     if row is None:
         raise NotFound("Mention not found")
     m, bn, a = row
@@ -323,7 +330,7 @@ def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request
            target_type="mention", target_id=m.id, meta={"fields": sorted(changes)},
            request=request)
     db.commit()
-    return get_mention(mention_id, ctx, db)
+    return detail(db, _base(ctx).where(Mention.id == mention_id))
 
 
 def analyze_backlog(request: Request, ctx: AuthContext, db: Session) -> dict[str, int]:

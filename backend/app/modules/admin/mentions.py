@@ -1,8 +1,9 @@
 """Mentions of one client, handled by the AynPulse team from the console.
 
 Correcting an analysis, setting a mention aside or restoring it, tags and the analysis backlog
-exist here only: no client role gives them (decision of 2027-01-01). The caller needs
-`nlp:manage`, not to be a member of the client's organisation. Opening the list and every change
+exist here only, and so does the list of what was set aside: no client role gives them
+(decision of 2027-01-01). The caller needs `nlp:manage`, not to be a member of the client's
+organisation. Opening the list and every change
 are written to that organisation's audit log.
 """
 
@@ -28,10 +29,10 @@ client = tenant_scope("nlp:manage")
 @router.get("/mentions", response_model=mentions.MentionPage)
 def list_mentions(request: Request, ctx: AuthContext = Depends(client),
                   db: Session = Depends(get_db), f: mentions.Filters = Depends(),
-                  tag: uuid.UUID | None = None,
+                  status: mentions.Status = "kept", tag: uuid.UUID | None = None,
                   limit: int = Query(default=25, ge=1, le=100),
                   offset: int = Query(default=0, ge=0, le=100_000)) -> mentions.MentionPage:
-    stmt = mentions.filtered(ctx, f)
+    stmt = mentions.filtered(ctx, f, status)
     if tag:
         stmt = stmt.where(Mention.id.in_(select(MentionTagLink.mention_id).where(
             MentionTagLink.tenant_id == ctx.tenant_id, MentionTagLink.tag_id == tag)))

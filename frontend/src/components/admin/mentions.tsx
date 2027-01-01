@@ -120,7 +120,7 @@ function Row({ m, base }: { m: Mention; base: string }) {
     mutationFn: (about: "yes" | "no") => api.patch(`${base}/mentions/${m.id}/analysis`, { about_target: about }),
     onSuccess: refresh,
   });
-  const reason = m.relevance !== "ok" ? m.relevance : "human";
+  const reason = m.relevance !== "ok" ? m.relevance : m.analysis.corrected ? "human" : "ai";
   return (
     <li className="space-y-2 p-5">
       <p className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">

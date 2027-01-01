@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, require
@@ -129,7 +129,14 @@ def summary(ctx: AuthContext = Depends(require("brands:read")),
         return [Count(key=str(k), count=c) for k, c in rows]
 
     week_ago = func.now() - text("interval '7 days'")
-    kept = Mention.relevance == "ok"     # set aside by relevance.py: not counted
+    # What was set aside (by a rule, the AI or a person) is not counted: same rule as the list.
+    about = func.coalesce(MentionAnalysis.corrected_about_target, MentionAnalysis.about_target)
+    restored = select(MentionAnalysis.mention_id).where(
+        MentionAnalysis.tenant_id == t, MentionAnalysis.corrected_about_target == "yes")
+    hidden = select(MentionAnalysis.mention_id).where(MentionAnalysis.tenant_id == t,
+                                                      about == "no")
+    kept = and_(or_(Mention.relevance == "ok", Mention.id.in_(restored)),
+                Mention.id.not_in(hidden))
     mention_stats = MentionStats(
         total=n(Mention, Mention.tenant_id == t, kept),
         last_7_days=n(Mention, Mention.tenant_id == t, kept, Mention.collected_at >= week_ago),
@@ -139,7 +146,7 @@ def summary(ctx: AuthContext = Depends(require("brands:read")),
         top_domains=grouped(Mention.domain, Mention.duplicate_of.is_(None), kept,
                             Mention.domain != INTERNAL_HOST, limit=5),
         by_entity=grouped(Mention.entity_type, kept),
-        by_method=_merge_methods(grouped(Mention.collection_method)),
+        by_method=_merge_methods(grouped(Mention.collection_method, kept)),
     )
     cov = db.execute(select(Source.coverage_status, func.count()).where(Source.tenant_id == t)
                      .group_by(Source.coverage_status)).all()
@@ -150,7 +157,6 @@ def summary(ctx: AuthContext = Depends(require("brands:read")),
         by_coverage=[Count(key=k, count=c) for k, c in cov],
     )
     sent = func.coalesce(MentionAnalysis.corrected_sentiment, MentionAnalysis.sentiment)
-    about = func.coalesce(MentionAnalysis.corrected_about_target, MentionAnalysis.about_target)
     analysed_q = (select(MentionAnalysis).join(Mention, Mention.id == MentionAnalysis.mention_id)
                   .where(MentionAnalysis.tenant_id == t, MentionAnalysis.status == "done",
                          Mention.duplicate_of.is_(None)))

@@ -9,7 +9,8 @@ No migration.
 
 ### Changed
 - Console: new page **Mentions des clients** (`nlp:manage`). The AynPulse team corrects an analysis, sets a mention aside or restores it, and manages tags for any client without being a member of its organisation; every change is audited.
-- These actions left the client space, for everyone, and the API no longer offers them there (`/mentions/{id}/analysis`, `/mentions/analyze`, writing `/tags`). Clients still see what was set aside and why.
+- These actions left the client space, for everyone, and the API no longer offers them there (`/mentions/{id}/analysis`, `/mentions/analyze`, writing `/tags`).
+- Mentions set aside are invisible to clients: no list, count or reason, and the API neither lists, opens nor exports them. Mentions the AI judged not about the brand, already out of the figures, left the client's list too; the team finds them under "Écartées" in the console.
 - The mention panel shows the author's name, not the network's internal identifier.
 - Analytics → Influence & topics: "Influenceurs" becomes "Qui anime la discussion", a ranking of the people and pages whose messages get the most reactions. It was empty on Facebook and YouTube, which give no follower count.
 - Client space in plain words (French, Arabic, English): webhooks are presented as a way to connect a CRM or another tool, chart help says what the chart shows in one or two sentences, and no formula, provider, error code, collection method or server setting is shown any more. Alert e-mails use the same words.

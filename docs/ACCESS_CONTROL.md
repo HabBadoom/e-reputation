@@ -15,7 +15,7 @@ Source: `backend/app/modules/admin/roles.py`. Routes ask for a capability; anyth
 | `audit:read`, `staff:manage` | yes | – | – | – |
 
 - `customers:read` gives identity, plan name and status, members and brands. Invoices, limits and billing details need `subscriptions:read`; AI budget and usage need that or `agents:manage`. Mentions are never part of it.
-- Correcting an analysis, setting a mention aside or restoring it, tags and the analysis backlog exist only in the console (**Mentions des clients**, `/admin/tenants/{id}/mentions…`, capability `nlp:manage`), without being a member of the client's organisation. Opening the list writes `platform.mentions_viewed` (once per 30 min), each correction `platform.mention_corrected`.
+- Correcting an analysis, setting a mention aside or restoring it, tags and the analysis backlog exist only in the console (**Mentions des clients**, `/admin/tenants/{id}/mentions…`, capability `nlp:manage`), without being a member of the client's organisation. So does the list of mentions set aside: `/mentions`, its detail and its export never return them. Opening the list writes `platform.mentions_viewed` (once per 30 min), each correction `platform.mention_corrected`.
 - Opening a client's sheet writes `platform.client_viewed` to the audit log (once per person and 30 min).
 - `super_admin` is given on the server only: `UPDATE users SET platform_role = 'super_admin' WHERE email = '…'` (the former `is_platform_admin = true` still works and means the same). The three other roles are given in **Équipe interne**.
 - The API's database role can change neither column (trigger). `admin_staff`, `admin_set_staff_role`, `admin_audit_logs` and `admin_jobs` check the role in the database too.

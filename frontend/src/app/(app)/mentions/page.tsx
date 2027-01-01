@@ -47,17 +47,6 @@ function Provenance({ id }: { id: string }) {
   );
 }
 
-function SetAside({ m }: { m: Mention }) {
-  const { t } = useI18n();
-  if (!m.set_aside) return null;
-  const reason = m.relevance !== "ok" ? m.relevance : "human";
-  return (
-    <span title={t(`relevance.${reason}.help`)}>
-      <Badge tone="warn">{t("relevance.setAside")} · {t(`relevance.${reason}`)}</Badge>
-    </span>
-  );
-}
-
 function MentionCard({ m }: { m: Mention }) {
   const { t, fmtNum } = useI18n();
   const canAi = useCan("ai:run");
@@ -94,7 +83,6 @@ function MentionCard({ m }: { m: Mention }) {
         {m.is_repost && <Badge tone="warn">{t("mentions.repost")}</Badge>}
         {m.geo !== "unknown" && <Badge tone={m.geo === "dz" ? "brand" : "neutral"}>{t(`zone.${m.geo}`)}</Badge>}
         <AnalysisBadges a={m.analysis} />
-        <SetAside m={m} />
         <span className="ms-auto flex gap-3">
           {canAi && (
             <button className="text-xs text-brand hover:underline" disabled={draft.isPending} onClick={() => draft.mutate()}>{t("ai.draftReply")}</button>
@@ -144,7 +132,7 @@ function Mentions() {
 
 function MentionList() {
   const { t } = useI18n();
-  const [f, setF] = useState({ brand_id: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", include_reposts: false });
+  const [f, setF] = useState({ brand_id: "", entity_type: "", sentiment: "", language: "", q: "", since: "", include_reposts: false });
   // Algeria by default; unchecking every zone shows all of them.
   const [zones, setZones] = useState<string[]>(["dz"]);
   const [offset, setOffset] = useState(0);
@@ -161,13 +149,6 @@ function MentionList() {
     queryFn: () => api.get<Page<Mention>>(`/mentions?${qs}&limit=${PAGE}&offset=${offset}`),
     placeholderData: keepPreviousData,
   });
-  // How many are set aside with the same filters: shown on the "Set aside" tab.
-  const asideQs = new URLSearchParams(params);
-  asideQs.set("status", "set_aside");
-  const aside = useQuery({
-    queryKey: ["mentions", "aside-count", asideQs.toString()],
-    queryFn: () => api.get<Page<Mention>>(`/mentions?${asideQs.toString()}&limit=1`),
-  });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setOffset(0);
     setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
@@ -180,17 +161,6 @@ function MentionList() {
         <div className="flex flex-wrap items-center gap-2">
           <a href={`/api/v1/mentions/export.csv?${qs}`} download><Button variant="ghost">{t("mentions.export")}</Button></a>
         </div>
-      </div>
-      <div role="tablist" aria-label={t("relevance.view")} className="flex flex-wrap gap-2 border-b border-line">
-        {(["kept", "set_aside", "all"] as const).map((v) => (
-          <button key={v} role="tab" aria-selected={f.status === v}
-                  onClick={() => { setOffset(0); setF({ ...f, status: v }); }}
-                  className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${f.status === v
-                    ? "border-brand text-brand" : "border-transparent text-ink-soft hover:text-ink"}`}>
-            {t(`relevance.view.${v}`)}
-            {v === "set_aside" && aside.data ? <span className="ms-1 tabular-nums">({aside.data.total})</span> : null}
-          </button>
-        ))}
       </div>
       <div className="card grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
         <input className="field sm:col-span-2" type="search" aria-label={t("mentions.search")} dir="auto" placeholder={t("mentions.search")}

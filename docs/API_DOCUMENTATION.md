@@ -65,7 +65,7 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | GET | `/monitoring-projects/{id}/runs` | `monitoring:read` | Latest runs with `summary` |
 | GET | `/monitoring-projects/{id}/query-plan` | `monitoring:read` | Exact terms/exclusions a run will search |
 | POST | `/onboarding/variants` | `brands:write` | `{name, context: brand\|competitor\|product}` → `{variants: [{alias, script, kind, origin: rules\|ai}], ai: used\|not_configured\|not_authorized\|quota_reached\|error}`; nothing saved; AI usage metered; 30 per hour |
-| GET | `/mentions` | `mentions:read` | Filters: `brand_id, project_id, entity_type, verification, domain, since, until, q, include_reposts, sentiment, language, about_target`; each item has an `analysis` block |
+| GET | `/mentions` | `mentions:read` | Filters: `brand_id, project_id, entity_type, verification, domain, since, until, q, include_reposts, sentiment, language`; each item has an `analysis` block. Mentions set aside are never returned (console: `/admin/tenants/{tenant_id}/mentions?status=set_aside`) |
 | GET | `/mentions/{id}` | `mentions:read` | Full provenance (canonical URL, connector, provider fields, source) |
 | GET | `/mentions/export.csv` | `mentions:read` | Same filters, max 5,000 rows, formula-neutralised |
 | GET / POST | `/sources` | `sources:read` / `sources:write` | POST `{kind: rss\|website, url, name?, category?, language?}` checks immediately; websites return discovered feeds |
