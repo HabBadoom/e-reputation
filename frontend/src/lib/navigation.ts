@@ -37,6 +37,7 @@ export const ADMIN_NAV: NavSection[] = [
   { id: "overview", title: "nav.sec.platform", items: [
     { href: "/admin", key: "nav.a.overview", exact: true },
     { href: "/admin/organizations", key: "nav.a.organizations", perm: "customers:read" },
+    { href: "/admin/mentions", key: "nav.a.mentions", perm: "nlp:manage" },
     { href: "/admin/subscriptions", key: "nav.a.subscriptions", perm: "subscriptions:read" },
   ] },
   { id: "technical", title: "nav.sec.technical", items: [

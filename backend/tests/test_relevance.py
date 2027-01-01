@@ -84,6 +84,11 @@ def _add(api, brand_id, name, text, *, domain="facebook.com", parent=None):
     return mid
 
 
+def _console(api, mention) -> str:
+    """Setting aside and restoring: the AynPulse team, from the console."""
+    return f"/api/v1/admin/tenants/{api.tenant_id}/mentions/{mention}/analysis"
+
+
 def _assess(api, brand_id):
     tenant = uuid.UUID(api.tenant_id)
     with session_scope() as db:
@@ -91,8 +96,8 @@ def _assess(api, brand_id):
         return assess(db, tenant, uuid.UUID(brand_id))
 
 
-def test_set_aside_and_restore(make_user):
-    api = make_user()
+def test_set_aside_and_restore(make_user, platform_admin):
+    api = platform_admin(make_user())
     b = _brand(api, "Afia")
     r = api.post(f"/api/v1/brands/{b}/keywords", json={"expression": "huile", "kind": "context"})
     assert r.status_code == 201, r.text
@@ -115,7 +120,7 @@ def test_set_aside_and_restore(make_user):
     assert total.json()["total"] == 1
 
     # A human restores one: it counts again, everywhere.
-    r = api.patch(f"/api/v1/mentions/{name}/analysis", json={"about_target": "yes"})
+    r = api.patch(_console(api, name), json={"about_target": "yes"})
     assert r.status_code == 200, r.text
     assert r.json()["set_aside"] is False
     kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
@@ -175,8 +180,8 @@ def test_foreign_is_the_reason_shown_first():
                         geo="foreign", country_only=True, checked=True) == "foreign"
 
 
-def test_comments_follow_their_post(make_user):
-    api = make_user()
+def test_comments_follow_their_post(make_user, platform_admin):
+    api = platform_admin(make_user())
     b = _brand(api, "Burn")
     post = _add(api, b, "Burn", "Burn 400 calories at home with this workout today",
                 domain="youtube.com")
@@ -186,14 +191,14 @@ def test_comments_follow_their_post(make_user):
     assert {m["id"]: m["relevance"] for m in aside["items"]} == {str(post): "foreign",
                                                                  str(comment): "parent"}
     # Restoring the post brings its comments back.
-    api.patch(f"/api/v1/mentions/{post}/analysis", json={"about_target": "yes"})
+    api.patch(_console(api, post), json={"about_target": "yes"})
     kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
     assert {m["id"] for m in kept["items"]} == {str(post), str(comment)}
 
 
-def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
+def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user, platform_admin):
     """0.27.2: English replies under a video a common word ("Burn") brought in."""
-    api = make_user()
+    api = platform_admin(make_user())
     b = _brand(api, "Burn")
     post_text = "Franchement Burn est devenue trop chère ce mois-ci, je ne sais pas pourquoi"
     english = "it's not the main route. it's a different route called pride if, you understand"
@@ -226,10 +231,10 @@ def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
         set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
         assert db.get(Mention, french).geo == "dz"
     # A person keeping the reply wins; a person hiding the comment takes its replies along.
-    api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": "yes"})
+    api.patch(_console(api, reply), json={"about_target": "yes"})
     assert _assess(api, b) == {"ok": 6, "foreign": 2}
-    api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": None})
-    api.patch(f"/api/v1/mentions/{comment}/analysis", json={"about_target": "no"})
+    api.patch(_console(api, reply), json={"about_target": None})
+    api.patch(_console(api, comment), json={"about_target": "no"})
     counts = _assess(api, b)
     assert counts.get("parent") == 1, counts
 

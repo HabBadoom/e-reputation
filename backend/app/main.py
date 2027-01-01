@@ -15,6 +15,7 @@ from app.core.logging import configure_logging, request_id_var, tenant_id_var
 from app.core.rate_limit import RedisLimiter, get_limiter
 from app.core.security import constant_time_eq
 from app.db.session import session_scope
+from app.modules.admin.mentions import router as admin_mentions_router
 from app.modules.admin.router import router as admin_router
 from app.modules.admin.supervision import router as supervision_router
 from app.modules.ai.router import router as ai_router
@@ -157,6 +158,7 @@ def create_app() -> FastAPI:
               reports_router,
               browser_router,
               ai_router, billing_router, admin_router, social_router,
+              admin_mentions_router,
               autonomy_admin_router, onboarding_router, sector_catalog_router,
               brand_assistant_router):
         v1.include_router(r)

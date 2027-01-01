@@ -43,6 +43,7 @@ CLIENT = ["/start", "/dashboard", "/brands", "/brands/{brand}", "/brands/assista
           "/account", "/print/analytics?brand={brand}&period=7d",
           "/print/one-page?report={onepage}"]
 CONSOLE = ["/admin", "/admin/organizations", "/admin/organizations/{client}",
+           "/admin/mentions?tenant={client}",
            "/admin/subscriptions", "/admin/connectors", "/admin/social", "/admin/collectors",
            "/admin/scanner", "/admin/agents", "/admin/queues", "/admin/nlp", "/admin/plans",
            "/admin/sectors", "/admin/team", "/admin/audit"]

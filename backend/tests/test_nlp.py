@@ -14,7 +14,7 @@ from app.db.models import Mention
 from app.db.session import session_scope, set_context
 from app.modules.mentions.router import queue_backlog
 from app.nlp import llm
-from tests.conftest import drain, join
+from tests.conftest import audit_rows, drain
 from tests.test_collection import _run, _setup, internet  # noqa: F401 — fixture reuse
 
 
@@ -180,7 +180,7 @@ def test_refused_calls_are_taken_up_again(make_user, openai, owner_engine, body,
     assert all(done[i]["analysis"]["status"] == "done" for i in ids)
 
 
-def test_corrections_filters_and_permissions(make_user, openai, platform_admin):
+def test_corrections_filters_and_permissions(make_user, openai, staff, owner_engine):
     owner = make_user(org="Org One")
     b = _brand(owner)
     neg = _mention(owner, b, "", "Djezzy khayeb bzaf")
@@ -190,31 +190,39 @@ def test_corrections_filters_and_permissions(make_user, openai, platform_admin):
     assert owner.get("/api/v1/mentions", params={"about_target": "no"}).json()["items"][0][
         "id"] == homonym
 
-    # The client's owner may set a mention aside, not correct its analysis.
-    for body in ({"sentiment": "mixed"}, {"about_target": "yes", "intents": ["question"]}):
-        assert owner.patch(f"/api/v1/mentions/{neg}/analysis", json=body).status_code == 403
-    assert owner.post("/api/v1/mentions/analyze").status_code == 403
-    assert owner.patch(f"/api/v1/mentions/{neg}/analysis",
-                       json={"about_target": "yes"}).status_code == 200
-    platform_admin(owner)
-    assert owner.post("/api/v1/mentions/analyze").status_code == 202
-    r = owner.patch(f"/api/v1/mentions/{neg}/analysis",
-                    json={"sentiment": "mixed", "intents": ["complaint", "question"]})
-    assert r.status_code == 200
+    # Nobody in the client's organisation corrects, sets aside or restores: not even the owner.
+    console = f"/api/v1/admin/tenants/{owner.tenant_id}"
+    url = f"{console}/mentions/{neg}/analysis"
+    for body in ({"sentiment": "mixed"}, {"about_target": "no"}):
+        assert owner.patch(f"/api/v1/mentions/{neg}/analysis", json=body).status_code in (404, 405)
+        assert owner.patch(url, json=body).status_code == 403
+    assert owner.get(f"{console}/mentions").status_code == 403
+
+    # The team does, from the console, without being a member of the organisation.
+    team = staff(make_user(org="AynPulse"), "technical_admin")
+    page = team.get(f"{console}/mentions", params={"status": "all"}).json()
+    assert {m["id"] for m in page["items"]} == {neg, homonym}
+    assert team.post(f"{console}/mentions/analyze").status_code == 202
+    r = team.patch(url, json={"sentiment": "mixed", "intents": ["complaint", "question"]})
+    assert r.status_code == 200, r.text
     d = r.json()
     assert d["analysis"]["sentiment"] == "mixed" and d["analysis"]["corrected"] is True
     assert all(x.get("sentiment") == "negative" for x in d["annotators"])   # AI output kept
-    assert owner.patch(f"/api/v1/mentions/{neg}/analysis",
-                       json={"intents": ["hack"]}).status_code == 422
-    assert owner.patch(f"/api/v1/mentions/{neg}/analysis",
-                       json={"sentiment": "UNCERTAIN"}).status_code == 422
-
-    viewer = join(owner, make_user(org="Org Two"), "viewer")
-    assert viewer.patch(f"/api/v1/mentions/{neg}/analysis",
-                        json={"sentiment": "positive"}).status_code == 403
-    other = platform_admin(make_user(org="Org Three"))
-    assert other.patch(f"/api/v1/mentions/{neg}/analysis",
-                       json={"sentiment": "positive"}).status_code == 404
+    assert team.patch(url, json={"intents": ["hack"]}).status_code == 422
+    assert team.patch(url, json={"sentiment": "UNCERTAIN"}).status_code == 422
+    # A mention is only found under its own organisation.
+    other = make_user(org="Org Three")
+    assert team.patch(f"/api/v1/admin/tenants/{other.tenant_id}/mentions/{neg}/analysis",
+                      json={"sentiment": "positive"}).status_code == 404
+    # Set aside, then restored.
+    assert team.patch(url, json={"about_target": "no"}).json()["set_aside"] is True
+    assert owner.get("/api/v1/mentions").json()["total"] == 1
+    assert team.get(f"{console}/mentions", params={"status": "set_aside"}).json()["total"] == 1
+    assert team.patch(url, json={"about_target": "yes"}).json()["set_aside"] is False
+    done = [x["action"] for x in audit_rows(owner_engine, owner.tenant_id)
+            if x["actor_email"] == team.email]
+    assert done.count("platform.mentions_viewed") == 1
+    assert done.count("platform.mention_corrected") == 3
 
     stats = owner.get("/api/v1/dashboard/summary").json()["sentiment_stats"]
     assert stats["analysed"] == 2 and stats["about_brand"] == 1     # homonym excluded
@@ -246,7 +254,8 @@ def test_corpus_only_with_opt_in_and_purged_on_opt_out(make_user, openai, owner_
     _analyze(api)
     # only the new mention is analysed now (the first was already done before the opt-in)
     assert _corpus_count(owner_engine) == 1
-    api.patch(f"/api/v1/mentions/{mid}/analysis", json={"sentiment": "neutral"})
+    api.patch(f"/api/v1/admin/tenants/{api.tenant_id}/mentions/{mid}/analysis",
+              json={"sentiment": "neutral"})
     assert _corpus_count(owner_engine, status="tenant_corrected", split="train") == 1
 
     api.patch("/api/v1/organization", json={"nlp_corpus_opt_in": False})

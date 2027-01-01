@@ -3,14 +3,14 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, Suspense, useState } from "react";
-import { AnalysisBadges, AnalysisDetails, CorrectionForm, langLabel, SENTIMENTS } from "@/components/analysis";
+import { AnalysisBadges, AnalysisDetails, langLabel, SENTIMENTS } from "@/components/analysis";
 import { MultiSelect } from "@/components/analytics/FilterBar";
 import { useI18n } from "@/components/providers";
 import { RepliesView, ReplyPanel, usePendingReplies } from "@/components/replies";
 import { Badge, Button, ErrorBanner, Spinner } from "@/components/ui";
 import { api, type Brand, type Mention, type MentionDetail, type Page } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
-import { useCan, useStaffCan } from "@/lib/session";
+import { useCan } from "@/lib/session";
 
 const PAGE = 25;
 function MentionDate({ m }: { m: Mention }) {
@@ -49,33 +49,17 @@ function Provenance({ id }: { id: string }) {
 
 function SetAside({ m }: { m: Mention }) {
   const { t } = useI18n();
-  const canCorrect = useCan("nlp:correct");
-  const qc = useQueryClient();
-  const decide = useMutation({
-    mutationFn: (about: "yes" | "no") => api.patch(`/mentions/${m.id}/analysis`, { about_target: about }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["mentions"] }),
-  });
+  if (!m.set_aside) return null;
   const reason = m.relevance !== "ok" ? m.relevance : "human";
   return (
-    <>
-      {m.set_aside && (
-        <span title={t(`relevance.${reason}.help`)}>
-          <Badge tone="warn">{t("relevance.setAside")} · {t(`relevance.${reason}`)}</Badge>
-        </span>
-      )}
-      {canCorrect && (
-        <button className="text-xs text-brand hover:underline" disabled={decide.isPending}
-                onClick={() => decide.mutate(m.set_aside ? "yes" : "no")}>
-          {t(m.set_aside ? "relevance.restore" : "relevance.dismiss")}
-        </button>
-      )}
-    </>
+    <span title={t(`relevance.${reason}.help`)}>
+      <Badge tone="warn">{t("relevance.setAside")} · {t(`relevance.${reason}`)}</Badge>
+    </span>
   );
 }
 
 function MentionCard({ m }: { m: Mention }) {
   const { t, fmtNum } = useI18n();
-  const canCorrect = useStaffCan("nlp:manage");       // AynPulse team only
   const canAi = useCan("ai:run");
   const qc = useQueryClient();
   const draft = useMutation({
@@ -83,7 +67,6 @@ function MentionCard({ m }: { m: Mention }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-tasks"] }),
   });
   const [open, setOpen] = useState(false);
-  const [correcting, setCorrecting] = useState(false);
   return (
     <li className="p-5">
       <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
@@ -116,15 +99,11 @@ function MentionCard({ m }: { m: Mention }) {
           {canAi && (
             <button className="text-xs text-brand hover:underline" disabled={draft.isPending} onClick={() => draft.mutate()}>{t("ai.draftReply")}</button>
           )}
-          {canCorrect && m.analysis.status === "done" && (
-            <button className="text-xs text-brand hover:underline" onClick={() => setCorrecting(!correcting)}>{t("nlp.correct")}</button>
-          )}
           <button className="text-xs text-brand hover:underline" onClick={() => setOpen(!open)}>
             {t(open ? "monitoring.hide" : "mentions.provenance")}
           </button>
         </span>
       </div>
-      {correcting && <CorrectionForm id={m.id} a={m.analysis} onDone={() => setCorrecting(false)} />}
       <ErrorBanner error={draft.error} />
       {draft.data && <ReplyPanel taskId={draft.data.id} />}
       {open && <Provenance id={m.id} />}
@@ -168,12 +147,6 @@ function MentionList() {
   const [f, setF] = useState({ brand_id: "", entity_type: "", sentiment: "", language: "", q: "", since: "", status: "kept", include_reposts: false });
   // Algeria by default; unchecking every zone shows all of them.
   const [zones, setZones] = useState<string[]>(["dz"]);
-  const canAnalyse = useStaffCan("nlp:manage");      // running the analysis: AynPulse team only
-  const qc = useQueryClient();
-  const backlog = useMutation({
-    mutationFn: () => api.post<{ queued: number }>("/mentions/analyze"),
-    onSuccess: () => setTimeout(() => qc.invalidateQueries({ queryKey: ["mentions"] }), 5000),
-  });
   const [offset, setOffset] = useState(0);
   const brands = useQuery({ queryKey: ["brands", "all"], queryFn: () => api.get<Page<Brand>>("/brands?limit=100") });
   const params = new URLSearchParams();
@@ -205,8 +178,6 @@ function MentionList() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t("mentions.title")}</h1>
         <div className="flex flex-wrap items-center gap-2">
-          {backlog.data && <span className="text-xs text-ink-mute">{t("nlp.queued", { n: backlog.data.queued })}</span>}
-          {canAnalyse && <Button variant="ghost" onClick={() => backlog.mutate()} disabled={backlog.isPending}>{t("nlp.analyzeBacklog")}</Button>}
           <a href={`/api/v1/mentions/export.csv?${qs}`} download><Button variant="ghost">{t("mentions.export")}</Button></a>
         </div>
       </div>

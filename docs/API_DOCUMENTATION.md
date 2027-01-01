@@ -72,8 +72,8 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | POST | `/sources/{id}/check` | `sources:write` | Reachability, robots.txt, feed validity, feed discovery |
 | PATCH / DELETE | `/sources/{id}` | `sources:write` | Enable/disable, rename, categorise |
 | GET | `/connectors` | `sources:read` | Capabilities, limitations, configured?, compliance status |
-| PATCH | `/mentions/{id}/analysis` | `nlp:correct` | `{sentiment?, sarcasm?, about_target?, intents?}`; stored beside the AI output. Clients: `about_target` only; the rest needs the internal capability `nlp:manage` |
-| POST | `/mentions/analyze` | `nlp:correct` + AynPulse team (`nlp:manage`) | Queue analysis of pending/failed/blocked mentions (max 500) |
+| PATCH | `/admin/tenants/{tenant_id}/mentions/{id}/analysis` | `nlp:manage` (console) | `{sentiment?, sarcasm?, about_target?, intents?}`; stored beside the AI output. `about_target` sets the mention aside or restores it |
+| POST | `/admin/tenants/{tenant_id}/mentions/analyze` | `nlp:manage` (console) | Queue analysis of pending/failed/blocked mentions (max 500) |
 | GET | `/nlp/status` | authenticated | Per-task validation (latest benchmark vs thresholds) |
 | GET | `/nlp/expressions` | authenticated | Seed Darija expression dictionary |
 | GET | `/nlp/corpus/stats`, `/nlp/corpus/queue` | platform admin | Corpus counts; gold items awaiting verification |

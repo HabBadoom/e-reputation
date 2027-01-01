@@ -30,6 +30,8 @@ def _capability(method: str, path: str) -> str:
         return "agents:manage"
     if p.endswith("/pdf"):
         return "subscriptions:read"
+    if re.search(r"^/tenants/\{tenant_id\}/(mentions|tags)(/|$)", p):
+        return "nlp:manage"
     if re.search(r"/(subscription|requests|billing-account|limits|invoices)(/|$)", p):
         return "subscriptions:write"
     return "social:manage"

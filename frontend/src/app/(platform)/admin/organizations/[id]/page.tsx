@@ -496,6 +496,7 @@ export default function TenantAdminPage() {
   const money = useStaffCan("subscriptions:read");
   const technical = useStaffCan("agents:manage");
   const social = useStaffCan("social:manage");
+  const mentions = useStaffCan("nlp:manage");
   const q = useQuery({ queryKey: ["admin", "tenant", id], queryFn: () => api.get<AdminTenantDetail>(`/admin/tenants/${id}`) });
   if (q.error) return <ErrorBanner error={q.error} />;
   if (!q.data) return <Spinner />;
@@ -507,6 +508,7 @@ export default function TenantAdminPage() {
         <Link href="/admin/organizations" className="text-sm text-brand hover:underline"><span className="flip-rtl inline-block">←</span> {t("nav.a.organizations")}</Link>
         <h1 className="mt-1 text-xl font-semibold">{d.name}</h1>
         <p className="text-sm text-ink-mute"><bdi><code>{d.slug}</code></bdi> · <bdi>{fmtDay(d.created_at, locale)}</bdi></p>
+        {mentions && <p className="mt-1 text-sm"><Link className="text-brand hover:underline" href={`/admin/mentions?tenant=${d.id}`}>{t("adm.m.open")}</Link></p>}
       </div>
       {edit ? <DetailsCard d={d} key={`details-${d.name}-${d.status}`} /> : <SummaryCard d={d} />}
       {money && <RequestsCard d={d} />}

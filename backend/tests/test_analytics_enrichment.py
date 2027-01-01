@@ -85,26 +85,31 @@ def test_tags_filter_and_drilldown(make_user, platform_admin):
     b = _brand(api)
     m1 = _mention(api, b, "un")
     _mention(api, b, "deux")
-    assert api.post("/api/v1/tags", json={"name": "Client"}).status_code == 403
+    console = f"/api/v1/admin/tenants/{api.tenant_id}"
+    assert api.post("/api/v1/tags", json={"name": "Client"}).status_code in (404, 405)
+    assert api.post(f"{console}/tags", json={"name": "Client"}).status_code == 403
     assert api.get("/api/v1/tags").status_code == 403          # AynPulse team only
     platform_admin(api)
-    r = api.post("/api/v1/tags", json={"name": "  À traiter ", "color": "red"})
+    r = api.post(f"{console}/tags", json={"name": "  À traiter ", "color": "red"})
     assert r.status_code == 201 and r.json()["name"] == "À traiter"
     tag = r.json()["id"]
-    assert api.post("/api/v1/tags", json={"name": "à TRAITER"}).status_code == 409
-    assert api.post("/api/v1/tags", json={"name": "x", "color": "neon"}).status_code == 422
-    assert api.put(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 204
-    assert api.put(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 204    # idempotent
+    assert api.post(f"{console}/tags", json={"name": "à TRAITER"}).status_code == 409
+    assert api.post(f"{console}/tags", json={"name": "x", "color": "neon"}).status_code == 422
+    assert api.put(f"{console}/mentions/{m1}/tags/{tag}").status_code == 204
+    assert api.put(f"{console}/mentions/{m1}/tags/{tag}").status_code == 204    # idempotent
     assert api.get("/api/v1/tags").json()[0]["mentions"] == 1
     assert _get(api, E, period="7d", tag=[tag])["kpis"]["volume"]["value"] == 1
     d = _get(api, D, period="7d", d_tag=tag)
     assert d["total"] == 1 and d["items"][0]["tags"][0]["name"] == "À traiter"
     other = platform_admin(make_user())
-    assert other.put(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 404
+    assert other.put(f"/api/v1/admin/tenants/{other.tenant_id}/mentions/{m1}/tags/{tag}"
+                     ).status_code == 404
+    listed = other.get(f"{console}/mentions", params={"tag": tag}).json()
+    assert listed["total"] == 1 and listed["items"][0]["tags"][0]["name"] == "À traiter"
     assert other.get("/api/v1/tags").json() == []
-    assert api.delete(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 204
+    assert api.delete(f"{console}/mentions/{m1}/tags/{tag}").status_code == 204
     assert _get(api, D, period="7d", d_tag=tag)["total"] == 0
-    assert api.delete(f"/api/v1/tags/{tag}").status_code == 204
+    assert api.delete(f"{console}/tags/{tag}").status_code == 204
     assert api.get("/api/v1/tags").json() == []
 
 

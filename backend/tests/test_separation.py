@@ -67,7 +67,7 @@ def test_what_each_role_is_refused(make_user):
     # Internal tools stay closed, even to the owner; nothing else is.
     internal = {x for x in every if re.search(
         r" /(browser/|ai/agents|nlp/(validation|expressions|corpus|benchmark)|connectors$)"
-        r"|/browser-check$|/tags(/\{tag_id\})?$|/mentions/analyze$", x)}
+        r"|/browser-check$|/tags$", x)}
     assert refused["owner"] == internal, sorted(refused["owner"] ^ internal)
     # A reader changes nothing.
     assert allowed["viewer"] & unsafe == own, sorted((allowed["viewer"] & unsafe) ^ own)

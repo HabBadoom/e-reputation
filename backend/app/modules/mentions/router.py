@@ -21,7 +21,6 @@ from app.core.rate_limit import get_limiter
 from app.db.models import Brand, Mention, MentionAnalysis, MonitoringProject, Source
 from app.db.session import get_db
 from app.jobs.queue import enqueue
-from app.modules.admin.roles import in_team, require_team
 from app.modules.audit.service import record
 from app.modules.mentions.present import SOCIAL_VERIFICATIONS, client_view
 from app.nlp.prompts import INTENTS
@@ -200,7 +199,14 @@ def list_mentions(ctx: AuthContext = Depends(require("mentions:read")),
                   db: Session = Depends(get_db), f: Filters = Depends(),
                   limit: int = Query(default=25, ge=1, le=100),
                   offset: int = Query(default=0, ge=0, le=100_000)) -> MentionPage:
-    stmt = _filtered(ctx, *f.args)
+    return page_of(db, filtered(ctx, f), limit, offset)
+
+
+def filtered(ctx: AuthContext, f: Filters) -> Select:
+    return _filtered(ctx, *f.args)
+
+
+def page_of(db: Session, stmt: Select, limit: int, offset: int) -> MentionPage:
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.execute(stmt.order_by(
         func.coalesce(Mention.published_at, Mention.collected_at).desc(), Mention.id)
@@ -268,17 +274,13 @@ class CorrectionIn(BaseModel):
     intents: list[str] | None = Field(default=None, max_length=10)
 
 
-@router.patch("/{mention_id}/analysis", response_model=MentionDetail)
 def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request,
-                     ctx: AuthContext = Depends(require("nlp:correct")),
-                     db: Session = Depends(get_db)) -> MentionDetail:
+                     ctx: AuthContext, db: Session) -> MentionDetail:
     """Human correction. Stored beside the AI output (never overwrites it); feeds the training
     corpus if the organization opted in. Never feeds the gold test set.
 
-    A client may only set a mention aside or restore it (`about_target`); the rest is for the
-    AynPulse team."""
-    if body.model_fields_set - {"about_target"} and not in_team(db, ctx):
-        raise AppError("For the AynPulse team only", code="forbidden", status_code=403)
+    `about_target` sets a mention aside or restores it. AynPulse team only: reached from the
+    console (`app/modules/admin/mentions.py`), never from the client's space."""
     row = db.execute(_base(ctx).where(Mention.id == mention_id)).one_or_none()
     if row is None:
         raise NotFound("Mention not found")
@@ -316,24 +318,26 @@ def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request
     labels = {k: eff[k] for k in ("sentiment", "sarcasm", "about_target", "intents")}
     db.execute(text("SELECT corpus_add_correction(:m, CAST(:l AS jsonb))"),
                {"m": m.id, "l": json.dumps(labels)})
-    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="mention.corrected",
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.mention_corrected",
            target_type="mention", target_id=m.id, meta={"fields": sorted(changes)},
            request=request)
     db.commit()
     return get_mention(mention_id, ctx, db)
 
 
-@router.post("/analyze", status_code=202)
-def analyze_backlog(ctx: AuthContext = Depends(require_team("nlp:correct")),
-                    db: Session = Depends(get_db)) -> dict:
-    """Queue analysis for mentions that have none yet, or whose analysis failed/was blocked."""
+def analyze_backlog(request: Request, ctx: AuthContext, db: Session) -> dict[str, int]:
     get_limiter().hit(f"nlp:backlog:{ctx.tenant_id}", 6, 3600)
     queued = queue_backlog(db, ctx.tenant_id)
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.analysis_queued", target_type="tenant", target_id=ctx.tenant_id,
+           meta={"queued": queued}, request=request)
     db.commit()
     return {"queued": queued}
 
 
 def queue_backlog(db: Session, tenant_id: uuid.UUID) -> int:
+    """Mentions without an analysis, or whose analysis failed or was blocked (500 at most)."""
     ids = [str(i) for i in db.scalars(
         select(Mention.id).outerjoin(MentionAnalysis, MentionAnalysis.mention_id == Mention.id)
         .where(Mention.tenant_id == tenant_id,

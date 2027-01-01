@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type Analysis, type MentionDetail, type Sentiment } from "@/lib/api";
 import { hasMessage } from "@/lib/i18n";
@@ -55,9 +55,9 @@ export function AnalysisDetails({ a }: { a: Analysis }) {
   return <p className="text-xs"><span className="text-ink-mute">{t("nlp.translation")}: </span>{a.translation_fr}</p>;
 }
 
-export function CorrectionForm({ id, a, onDone }: { id: string; a: Analysis; onDone: () => void }) {
+/** Console only: `url` is the analysis of a client's mention under /admin. */
+export function CorrectionForm({ url, a, onSaved, onDone }: { url: string; a: Analysis; onSaved: () => void; onDone: () => void }) {
   const { t } = useI18n();
-  const qc = useQueryClient();
   const [f, setF] = useState({
     sentiment: a.sentiment && a.sentiment !== "UNCERTAIN" ? a.sentiment : "neutral",
     about_target: a.about_target === "no" ? "no" : "yes",
@@ -65,8 +65,8 @@ export function CorrectionForm({ id, a, onDone }: { id: string; a: Analysis; onD
     intents: a.intents ?? [],
   });
   const m = useMutation({
-    mutationFn: () => api.patch<MentionDetail>(`/mentions/${id}/analysis`, f),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["mentions"] }); qc.invalidateQueries({ queryKey: ["mention", id] }); onDone(); },
+    mutationFn: () => api.patch<MentionDetail>(url, f),
+    onSuccess: () => { onSaved(); onDone(); },
   });
   const toggle = (i: string) => setF({ ...f, intents: f.intents.includes(i) ? f.intents.filter((x) => x !== i) : [...f.intents, i] });
   return (

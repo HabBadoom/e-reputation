@@ -148,15 +148,16 @@ def _limits_out(db: Session, tenant_id: uuid.UUID, sub: Subscription) -> list[di
              "effective": applied.get(k), "used": used.get(k)} for k in KEYS]
 
 
-def _record_view(db: Session, ctx: AuthContext, tenant_id: uuid.UUID, request: Request) -> None:
+def record_view(db: Session, ctx: AuthContext, tenant_id: uuid.UUID, request: Request, *,
+                action: str = "platform.client_viewed") -> None:
     """Once per person and half hour: the page reloads the sheet after each change."""
     seen = db.scalar(select(AuditLog.id).where(
         AuditLog.tenant_id == tenant_id, AuditLog.actor_user_id == ctx.user_id,
-        AuditLog.action == "platform.client_viewed",
+        AuditLog.action == action,
         AuditLog.created_at > datetime.now(UTC) - timedelta(minutes=30)).limit(1))
     if seen is None:
         record(db, tenant_id=tenant_id, actor_user_id=ctx.user_id,
-               action="platform.client_viewed", target_type="tenant", target_id=tenant_id,
+               action=action, target_type="tenant", target_id=tenant_id,
                request=request)
         db.flush()
 
@@ -208,7 +209,7 @@ def tenant_detail(tenant_id: uuid.UUID, request: Request,
                          .order_by(PlanChangeRequest.created_at.desc()).limit(20))]
         if money else [],
     }
-    _record_view(db, ctx, tenant_id, request)
+    record_view(db, ctx, tenant_id, request)
     _leave(db, ctx)
     db.commit()
     return out
