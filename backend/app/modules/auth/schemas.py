@@ -66,6 +66,8 @@ class MeOut(BaseModel):
     email_verified: bool
     mfa_enabled: bool
     is_platform_admin: bool
+    platform_role: str | None
+    platform_capabilities: list[str]
     tenant: TenantSummary
     permissions: list[str]
     tenants: list[TenantSummary]

@@ -1,5 +1,148 @@
 # Changelog
 
+## Unreleased — PDF reports with the AynPulse identity
+
+Migration 0054: re-checks the zone of every brand's mentions in the background (no schema change).
+
+### Removed
+- "Limites des données" and "Méthodologie" in the daily to custom reports (PDF, HTML, Excel, CSV), and the recommendations that only spoke of the collection. The methodology stays in docs/REPUTATION_METHODOLOGY.md.
+
+### Changed
+- Analytics → Crisis: "Propagation des sujets" shows the whole chain of a story, one story at a time: first publication, relays by time step (exact copies and close texts, articles and posts), comments, reactions and shares of each.
+- "Publications les plus commentées" counts the comments the network or the Scanner reports; it only counted comments collected one by one and was often empty. Internal Scanner addresses are never sent.
+- Both keep the posts whose text names no country when the story they relay, or a comment under them, is Algerian; the default zone filter used to drop them.
+- Analytics → Crisis: new card "D'un média à l'autre" (where stories start, which media relay them), and the chain of a story can be read by medium or by date. A post that shares the link of an article is attached to it, and the article's site is named.
+- Country editions of a site ("kw.opensooq.com") are foreign even when their menu lists Algeria; they are one publisher, not relays of each other; search engines are not relays.
+- A post read several times by the Scanner is listed once in "Publications les plus commentées"; "facebook.com" is no longer shown as an author.
+- In both spread cards, a video or post found by a web search counts for its network (YouTube, Facebook…), not for the press. Switching between "by medium" and "by date" no longer leaves the previous lines on the drawing.
+- That rule now holds everywhere (`app/collection/networks.py`): channel filter and charts, posts and articles, authors, press review, reports, mention list. Past periods included, no data changed; totals are the same.
+- Word cloud, "Tendances": when collection does not cover the previous period yet, the days collected are cut in two halves and compared (two days at least) instead of showing nothing; the dates compared are written under the cloud. A word also rises when its share of the mentions grows.
+- Mentions without a publication date show the day they were found ("repérée le …") instead of "Date de publication inconnue"; the details give both dates when known.
+- Clients are no longer told that an analysis was corrected (label, API, export): they see the result only. The label stays in the console.
+- Console: new page **Mentions des clients** (`nlp:manage`). The AynPulse team corrects an analysis, sets a mention aside or restores it, and manages tags for any client without being a member of its organisation; every change is audited.
+- These actions left the client space, for everyone, and the API no longer offers them there (`/mentions/{id}/analysis`, `/mentions/analyze`, writing `/tags`).
+- Mentions set aside are invisible to clients: no list, count or reason, and the API neither lists, opens nor exports them. Mentions the AI judged not about the brand, already out of the figures, left the client's list too; the team finds them under "Écartées" in the console.
+- The mention panel shows the author's name, not the network's internal identifier.
+- Analytics → Influence & topics: "Influenceurs" becomes "Qui anime la discussion", a ranking of the people and pages whose messages get the most reactions. It was empty on Facebook and YouTube, which give no follower count.
+- Client space in plain words (French, Arabic, English): webhooks are presented as a way to connect a CRM or another tool, chart help says what the chart shows in one or two sentences, and no formula, provider, error code, collection method or server setting is shown any more. Alert e-mails use the same words.
+- Removed from the client space: the webhook signature section (kept in `docs/API_DOCUMENTATION.md`), the verification and collection badges, filter and details of mentions, the "Verified on page" dashboard card, and raw errors of sources. "Analyse pending mentions" is for the AynPulse team only. `mentions.csv` loses its `published_at_source`, `method`, `verification` and `agreement` columns.
+
+### Fixed
+- Choosing the only sector of a brand (or all of them) in Reports or Analytics no longer drops the mentions of the brand itself. With one sector out of several, one-page reports compare its products with the competitors instead of "aucun concurrent suivi", and say so in the header.
+- One-page sentences slightly over their length are no longer cut.
+- One-page reports no longer show internal evidence codes ("[F12]"). They also had whole insights, summaries and recommendations dropped, the code being taken for an invented figure. Prompts `onepage-marketing-v2` and `onepage-sales-v3`.
+- Arabic quotes are no longer slanted.
+- When the page was too long, One-Page PDFs could lose all their risks and then say "nothing to report" under a page listing risks. At least one risk and one opportunity now stay, and an empty block is hidden.
+- When the AI provider refuses calls (too many in a minute, or no credit left), mentions wait and are analysed later instead of being left aside for good, and one-page reports wait up to 2.5 minutes before going without AI. The two causes are told apart in the logs and by `scripts/ai-status.sh`, which makes one tiny test call. Clients no longer see the provider's error on a mention.
+
+### Added
+- One-page reports without AI: a "Recommandations" block, one fixed recommendation per signal, the risks first. The signals are titled "Insights".
+- The analysis of mentions leaves 2 % of the monthly AI calls (50 at most) for the reports and insights, so that a month of heavy collection no longer leaves the reports without AI. `scripts/ai-status.sh` and the log line `ai_text_skipped` tell operators why an AI text is missing.
+- With a history too short to compare, one-page reports state levels ("79 % of the conversation") instead of changes against an incomplete period.
+
+### Changed
+- The three families of PDF reports (Analytics, One-Page Marketing and Sales, daily to custom reports) share one design: navy band with the AynPulse logo, volt line, Space Grotesk and IBM Plex, colours of the interface. Analytics and the daily to custom reports carry the logo and the page number at the foot of every page. The Analytics report is no longer white label; the client's name stays in the header.
+- `backend/app/reports/identity.py` holds the logo (outlines), the embedded fonts and the footer; nothing is fetched when printing.
+
+### Fixed
+- Crisis severity is translated in the reports, which no longer mention an internal documentation file.
+
+## Unreleased — Client / administration separation, sprint 7: final tests and hardening
+
+No migration.
+
+### Removed
+- "Couverture" in the client space: menu, page, button on the projects and its API route. `/coverage` leads to `/monitoring`; the console keeps the coverage of each client. The set-up assistant now ends on "Surveillance".
+
+### Security
+- Chart tooltips wrote names read on the internet (authors, hashtags, topics) as HTML: a crafted name could have run a script in the browser of a person hovering the chart. Every tooltip is now escaped.
+- Partial Content-Security-Policy on the client space, the console and the Scanner; patched `postcss` inside Next.js.
+
+### Fixed
+- "Noms suivis" on the brand sheet and in the brand assistant always read 0 since sprint 5.
+- Alerts on phones: the buttons no longer squeeze the text; alert counter readable in dark theme.
+- Word cloud and Scanner colours readable in both themes; sector field named for screen readers; printable analytics no longer redraws because of the server's clock.
+
+### Tests
+- `test_separation.py`: every API route without an account, by client role, and by the owner of another organisation using real ids; lists and analytics searched for the other client's data.
+- Interface check extended to "Influence & thèmes", the printable reports, the brand assistant, alerts, e-mail links and the Scanner. CI job `audit`.
+
+## Unreleased — Client space: change or stop the subscription
+
+Migration 0053: **back up the database before deploying**.
+
+### Added
+- **Conditions de l'abonnement**: buttons "Modifier mon abonnement" (opens the plans) and "Arrêter mon abonnement" (form: reason, optional comment, then the request). Owner and billing manager only. The request can be withdrawn while the team has not answered.
+- Console, client sheet: stop requests with their reason. Approving keeps the access until the end of the current period or trial (at once if there is none); "Arrêt prévu" can also be set or cleared by hand. On that date collection stops and data stays readable.
+- The five plans created by migration 0009 are now active, so clients see them. Until prices and limits are set in the console they read "price on request" and "details on request".
+
+### Changed
+- Mentions per month and monitoring frequency are no longer sent to or shown to clients (subscription, plans, settings). The console keeps them and the limits still apply.
+- The plans are folded behind a "Voir les offres" button; the texts on manual invoicing are gone.
+
+## Unreleased — Client / administration separation, sprint 6: finishing
+
+No migration.
+
+### Changed
+- Times on 24 hours, numbers in the interface language ("56,6", "17 500"), singular and plural ("1 anomalie détectée") in French and English.
+- Charts follow the width of the screen on phones; chart axis names and hour labels no longer overlap.
+- Mentions filters: the date no longer sits under the zone, lists are wide enough to read; the zone button has the height of the other fields.
+- Light theme: darker greens, reds, oranges and greys, readable on every background (contrast 4.5:1).
+- Fields that only had a placeholder have a name for screen readers; spelling types and monitoring languages are translated.
+- A report that is a file only says so instead of "being prepared"; closed sector groups have no empty strip.
+
+### Tests
+- CI job **interface** (`backend/tests/test_ui.py`): the real application in Chromium, sign-in per role, then every page in three languages, two themes and three widths. It fails on: page wider than the screen, controls on top of each other, unreadable contrast, unnamed controls, untranslated client text, browser crash, server error. Screenshots are kept 14 days as an artifact.
+
+## Unreleased — Client / administration separation, sprint 5: subscription and invoices
+
+Migration 0052: **back up the database before deploying**.
+
+### Added
+- **Mon abonnement**: plan, status, customer since, current period, renewal date, contract amount, billing frequency, included services, amount to be paid, invoices (paid, pending, overdue, cancelled, with PDF), payment history, conditions. Information the team has not entered reads "Non renseigné".
+- Console, client sheet: contract amount excluding tax and conditions shown to the client; internal notes are labelled as such. An invoice prepared from the subscription uses the contract amount, otherwise the plan's price. Changing plan clears the contract amount.
+
+### Changed
+- Clients no longer receive AI calls, tokens, searches, browser visits, webhooks or per-network counters, from `/billing`, `/organization/plan` or limit messages: only brands, members, projects, mentions, reports, monitoring frequency and retention. The console still shows everything.
+- Sources: rendering mode, browser test, anti-bot checks, connector and technical errors are for the AynPulse team; clients get a plain reason.
+
+## Unreleased — Client / administration separation, sprint 4: roles and security
+
+Migrations 0050 and 0051: **back up the database before deploying**.
+
+### Added
+- Internal roles: super administrator, platform manager, technical administrator, support (`docs/ACCESS_CONTROL.md`). Current platform administrators become super administrators. Console menu and pages follow the role.
+- Console pages: **Équipe interne** (give or remove an internal role), **Files d'attente** (read only). The audit log covers every organisation, with filters.
+- Client role **Responsable facturation** (subscription and invoices only) and permissions per member (Équipe → Droits).
+- Opening a client's sheet from the console is written to the audit log.
+
+### Changed
+- Closed to clients, owner included: `/browser`, `/ai/agents`, AI tasks other than replies, `/nlp/expressions`, corpus; `/nlp/status` returns only which labels are validated. Replies to mentions are unchanged, without the agents' internals.
+- `/audit-logs` is replaced by `/admin/audit-logs`; permission `audit:read` removed; "recent activity" leaves the client dashboard. Existing logs are kept.
+- The language console (corpus, benchmark) now requires two-step verification like the rest of the console.
+- A page outside the person's rights says so instead of showing an error.
+
+## Unreleased — Client / administration separation, sprint 3: administration console
+
+### Changed
+- The administration console has its own space at `/admin`, with its own frame and menu (three groups); the client workspace no longer contains any administration page. Shared frame: `components/shell.tsx`; menus: `lib/navigation.ts`.
+- The former tabs are pages: `/admin` (figures, pending requests), `/admin/organizations`, `/admin/subscriptions`, `/admin/connectors`, `/admin/social`, `/admin/scanner`, `/admin/plans`, `/admin/sectors`. Technical pages moved: `/browser` → `/admin/collectors`, `/ai-agents` → `/admin/agents`, `/nlp` → `/admin/nlp`, `/audit` → `/admin/audit`, `/admin/tenants/{id}` → `/admin/organizations/{id}`. Former addresses redirect.
+- A client opening `/admin…` sees "Accès réservé"; an administrator without two-step verification is told to turn it on. A console page is drawn only once the API has accepted the account.
+- After signing in, administrators land on `/admin`, clients on `/dashboard` (a requested page still comes first).
+- Audit, agents and browser missions still show one organisation at a time; the page says which.
+- Test: every `/api/v1/admin` route answers 403 to a client. **Still open to clients until sprint 4**: the APIs `/browser`, `/ai`, `/nlp/status`, `/nlp/expressions`, `/audit-logs`.
+
+## Unreleased — Client / administration separation, sprint 2: client navigation
+
+Branch `feature/aynpulse-client-admin-separation`. One domain name, two accesses (decision 2026-12-28).
+
+### Changed
+- Client menu in sections: Pilotage, Monitoring, Intelligence, Mon organisation, Compte personnel (`frontend/src/lib/navigation.ts`, one definition for the side bar and the phone drawer, tested).
+- "Facturation" is now **Mon abonnement**, at `/subscription`; `/billing` redirects there (API paths unchanged). E-mails and links updated.
+- Audit log, browsers, AI agents and language (NLP) leave the client menu. Platform administrators find them under "Administration". Pages, APIs and data are unchanged. **Hiding is not protection**: the pages still open by address and their APIs still answer clients until sprints 3 and 4.
+- AI replies to mentions stay with clients, inside Mentions: the draft opens under the mention, and a **Réponses** view lists what waits for approval and previous requests. Same API and permissions as before.
+
 ## 0.35.1 — Phone navigation (2026-12-26)
 
 ### Fixed

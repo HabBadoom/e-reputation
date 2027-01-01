@@ -48,7 +48,8 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | POST | `/brands/{id}/aliases` | `brands:write` | `script` auto-guessed if omitted |
 | DELETE | `/brands/{id}/aliases/{alias_id}` | `brands:write` | |
 | GET | `/dashboard/summary` | `brands:read` | Real counts; unbuilt capabilities flagged `available: false` |
-| GET | `/audit-logs` | `audit:read` | |
+| GET | `/admin/audit-logs`, `/admin/jobs`, `/admin/staff` | internal role | see `ACCESS_CONTROL.md` |
+| GET, PUT | `/members/{id}/permissions` | `members:manage` | permissions of one member |
 | GET / DELETE | `/auth/sessions` | authenticated | List own sessions; DELETE = sign out all others |
 | DELETE | `/auth/sessions/{id}` | authenticated | Sign out one session (immediate) |
 | GET | `/organization/plan` | `tenant:read` | Plan, limits (`null` = unlimited) and usage |
@@ -63,17 +64,16 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | POST | `/monitoring-projects/{id}/runs` | `monitoring:write` | 202, queues a manual run; 409 if one is queued/running |
 | GET | `/monitoring-projects/{id}/runs` | `monitoring:read` | Latest runs with `summary` |
 | GET | `/monitoring-projects/{id}/query-plan` | `monitoring:read` | Exact terms/exclusions a run will search |
-| GET | `/monitoring-projects/{id}/coverage` | `monitoring:read` | The client's view: per network (`web`, `rss`, `facebook`, `instagram`, `youtube`, `tiktok`, `linkedin`, `reddit`) `status` (`active` when the platform collects there or mentions arrived in 30 days, else `no_source`), sources, mentions 30 d (all collection methods, Scanner deliveries included), last success; `not_reachable[]`. No provider, agent or review state |
 | POST | `/onboarding/variants` | `brands:write` | `{name, context: brand\|competitor\|product}` → `{variants: [{alias, script, kind, origin: rules\|ai}], ai: used\|not_configured\|not_authorized\|quota_reached\|error}`; nothing saved; AI usage metered; 30 per hour |
-| GET | `/mentions` | `mentions:read` | Filters: `brand_id, project_id, entity_type, verification, domain, since, until, q, include_reposts, sentiment, language, about_target`; each item has an `analysis` block |
+| GET | `/mentions` | `mentions:read` | Filters: `brand_id, project_id, entity_type, verification, domain, since, until, q, include_reposts, sentiment, language`; each item has an `analysis` block. Mentions set aside are never returned (console: `/admin/tenants/{tenant_id}/mentions?status=set_aside`) |
 | GET | `/mentions/{id}` | `mentions:read` | Full provenance (canonical URL, connector, provider fields, source) |
 | GET | `/mentions/export.csv` | `mentions:read` | Same filters, max 5,000 rows, formula-neutralised |
 | GET / POST | `/sources` | `sources:read` / `sources:write` | POST `{kind: rss\|website, url, name?, category?, language?}` checks immediately; websites return discovered feeds |
 | POST | `/sources/{id}/check` | `sources:write` | Reachability, robots.txt, feed validity, feed discovery |
 | PATCH / DELETE | `/sources/{id}` | `sources:write` | Enable/disable, rename, categorise |
 | GET | `/connectors` | `sources:read` | Capabilities, limitations, configured?, compliance status |
-| PATCH | `/mentions/{id}/analysis` | `nlp:correct` | `{sentiment?, sarcasm?, about_target?, intents?}`; stored beside the AI output |
-| POST | `/mentions/analyze` | `nlp:correct` | Queue analysis of pending/failed/blocked mentions (max 500) |
+| PATCH | `/admin/tenants/{tenant_id}/mentions/{id}/analysis` | `nlp:manage` (console) | `{sentiment?, sarcasm?, about_target?, intents?}`; stored beside the AI output. `about_target` sets the mention aside or restores it |
+| POST | `/admin/tenants/{tenant_id}/mentions/analyze` | `nlp:manage` (console) | Queue analysis of pending/failed/blocked mentions (max 500) |
 | GET | `/nlp/status` | authenticated | Per-task validation (latest benchmark vs thresholds) |
 | GET | `/nlp/expressions` | authenticated | Seed Darija expression dictionary |
 | GET | `/nlp/corpus/stats`, `/nlp/corpus/queue` | platform admin | Corpus counts; gold items awaiting verification |
@@ -108,6 +108,7 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | GET | `/billing` | `billing:read` | Plan, status, limits, usage (counters + this month), public plans with prices, pending request, issued invoices, billing details and what is missing |
 | PUT | `/billing/account` | `billing:manage` | Billing details (RC, NIF, NIS, article d'imposition…) |
 | POST / DELETE | `/billing/plan-request` | `billing:manage` | `{plan_key, billing_interval: month\|year, message?}`; 409 if one is pending; notifies `REPINTEL_PLATFORM_NOTIFY_EMAILS` |
+| POST | `/billing/cancel-request` | `billing:manage` | `{reason, message?}`; replaces a pending change; 409 if a stop is already pending or planned; access stays until the period ends once approved |
 | GET | `/billing/invoices/{id}/pdf` | `billing:read` | Issued / paid / void invoices only |
 | GET | `/admin/stats`, `/admin/tenants`, `/admin/tenants/{id}` | platform admin + MFA | Platform figures; organisations with plan, usage, open invoices; one organisation's subscription, billing details, usage, invoices, requests |
 | PATCH | `/admin/tenants/{id}/subscription` | 〃 | `{plan_key?, status?, trial_ends_at?, current_period_start?, current_period_end?, billing_interval?, currency?, notes?}`; audited in the organisation; closes matching requests |
@@ -125,7 +126,7 @@ Clients never see how a mention was collected (decision 2026-12-03): every socia
 | POST | `/admin/tenants/{tid}/suggestions/{sid}/dismiss` | platform admin | 409 `already_decided` |
 | GET | `/admin/tenants/{tid}/monitoring-projects` | platform admin | Projects with their automation settings (`auto_social`, `facebook_discovery`, `discovery_at`) |
 | PATCH | `/admin/tenants/{tid}/monitoring-projects/{pid}/automation` | platform admin | `{auto_social?, facebook_discovery?: auto\|suggest\|off}` |
-| GET | `/admin/tenants/{tid}/monitoring-projects/{pid}/coverage` | platform admin | Agents' view: client fields + provider, automatic sources, pending candidates, Scanner share, provider note |
+| GET | `/admin/tenants/{tid}/monitoring-projects/{pid}/coverage` | platform admin | Per network: `status`, sources, mentions 30 d, last success, provider, automatic sources, pending candidates, Scanner share, provider note |
 | POST | `/admin/tenants/{tid}/monitoring-projects/{pid}/discover` | platform admin | Discovery now + automatic searches update; `{status, queries, results, new, seen_again, auto_added[], reason, auto_sources_created}`; 3 per day per project |
 | GET | `/admin/tenants/{tid}/social-sources?project_id=` | platform admin | Social sources of the organisation with last sync, usage per platform vs caps, provider status. Clients have no social-source route (decision 2026-12-03) |
 | POST | `/admin/tenants/{tid}/social-sources` | platform admin | `{project_id, kind, url? \| query?, name?, match_mode: terms\|brand, frequency_minutes?}`; kinds: `facebook_page`, `facebook_group`, `instagram_profile` (`instagram.com/name` or `@name`), `instagram_hashtag`, `youtube_channel`, `youtube_search`, `tiktok_profile`, `tiktok_hashtag`, `tiktok_search`, `linkedin_company`, `reddit_community`, `reddit_search`; addresses validated and normalised; 409 if the project already follows it |
@@ -197,7 +198,7 @@ def verify(secret: str, headers, body: bytes) -> bool:
 ## Upgrades and the client sheet (0.25.0)
 
 - A `plan_limit_reached` error (HTTP 402) is shown with a "Choisir une offre supérieure" button that
-  leads to `/billing#plans`; the owner or an administrator (`billing:manage`) sends
+  leads to `/subscription#plans`; the owner or an administrator (`billing:manage`) sends
   `POST /api/v1/billing/plan-request`. The account keeps working with its current plan meanwhile.
 - `POST /api/v1/admin/tenants/{id}/requests/{rid}` `{"status": "done"}` now **applies** the requested
   plan and billing interval (a trial, expired or cancelled subscription becomes active);

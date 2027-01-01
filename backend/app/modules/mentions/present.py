@@ -12,6 +12,7 @@ administrators see the full provenance in the console.
 
 from typing import Any
 
+from app.collection.networks import network_of
 from app.connectors.social import PLATFORM_DOMAINS
 from app.db.models import Mention
 
@@ -46,8 +47,8 @@ def client_view(m: Mention) -> dict[str, Any]:
                 "verification_status": m.verification_status,
                 "connector": WEB_CONNECTORS.get(m.connector, "web"), "connector_version": "",
                 "url": m.url, "domain": m.domain, "canonical_url": m.canonical_url,
-                "platform": m.platform, "published_at_source": m.published_at_source,
-                "raw": m.raw or {}}
+                "platform": m.platform or network_of(m.domain),
+                "published_at_source": m.published_at_source, "raw": m.raw or {}}
     if not is_scanner(m):
         return {"collection_method": "social", "verification_status": "social_record",
                 "connector": "social", "connector_version": "", "url": m.url,

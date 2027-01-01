@@ -18,6 +18,11 @@ def test_geo_signals():
     assert geo_of(domain="facebook.com", text="Afia rani nchri men hna") == "dz"      # Darija
     assert geo_of(domain="facebook.com", text="زيت عافية", wilayas=["31"]) == "dz"
     assert geo_of(domain="people.com", text="Patti LaBelle sings at the gala") == "foreign"
+    # A country edition is from that country, even when its menu lists Algeria.
+    for site in ("kw.opensooq.com", "jo.opensooq.com", "ps.opensooq.com"):
+        assert geo_of(domain=site, text="سيارات فيات للبيع - السوق المفتوح الجزائر") == "foreign"
+    assert geo_of(domain="dz.opensooq.com", text="سيارات فيات للبيع") == "dz"
+    assert geo_of(domain="facebook.com", text="سيارات فيات للبيع في الأردن") == "foreign"
     assert geo_of(domain="lemonde.fr", text="La Belle au bois dormant") == "foreign"
     assert geo_of(domain="x.com", text="Afia Schwarzenegger à Accra, Ghana") == "foreign"
     assert geo_of(domain="facebook.com", text="Afia est une belle fille") == "unknown"
@@ -84,6 +89,16 @@ def _add(api, brand_id, name, text, *, domain="facebook.com", parent=None):
     return mid
 
 
+def _console(api, mention) -> str:
+    """Setting aside and restoring: the AynPulse team, from the console."""
+    return f"/api/v1/admin/tenants/{api.tenant_id}/mentions/{mention}/analysis"
+
+
+def _all(api) -> str:
+    """Every mention, set aside or not: the console's list."""
+    return f"/api/v1/admin/tenants/{api.tenant_id}/mentions"
+
+
 def _assess(api, brand_id):
     tenant = uuid.UUID(api.tenant_id)
     with session_scope() as db:
@@ -91,8 +106,8 @@ def _assess(api, brand_id):
         return assess(db, tenant, uuid.UUID(brand_id))
 
 
-def test_set_aside_and_restore(make_user):
-    api = make_user()
+def test_set_aside_and_restore(make_user, platform_admin):
+    api = platform_admin(make_user())
     b = _brand(api, "Afia")
     r = api.post(f"/api/v1/brands/{b}/keywords", json={"expression": "huile", "kind": "context"})
     assert r.status_code == 201, r.text
@@ -106,7 +121,7 @@ def test_set_aside_and_restore(make_user):
     kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
     assert [m["id"] for m in kept["items"]] == [str(good)]
     assert kept["items"][0]["geo"] == "dz" and not kept["items"][0]["set_aside"]
-    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    aside = api.get(_all(api), params={"brand_id": b, "status": "set_aside"}).json()
     reasons = {m["id"]: m["relevance"] for m in aside["items"]}
     assert reasons == {str(name): "no_context", str(abroad): "foreign",
                        str(near): "term_not_found"}
@@ -114,8 +129,18 @@ def test_set_aside_and_restore(make_user):
     total = api.get("/api/v1/analytics/drilldown", params={"period": "7d", "brand_id": b})
     assert total.json()["total"] == 1
 
+    # The client has no way to see them: not in the list, one by one, or in the export.
+    for status in ("set_aside", "all"):
+        r = api.get("/api/v1/mentions", params={"brand_id": b, "status": status}).json()
+        assert [m["id"] for m in r["items"]] == [str(good)]
+    assert api.get("/api/v1/mentions", params={"about_target": "no"}).json()["total"] == 1
+    assert api.get(f"/api/v1/mentions/{good}").status_code == 200
+    assert api.get(f"/api/v1/mentions/{abroad}").status_code == 404
+    export = api.get("/api/v1/mentions/export.csv", params={"status": "all"}).text
+    assert "Oran" in export and "Ghana" not in export
+
     # A human restores one: it counts again, everywhere.
-    r = api.patch(f"/api/v1/mentions/{name}/analysis", json={"about_target": "yes"})
+    r = api.patch(_console(api, name), json={"about_target": "yes"})
     assert r.status_code == 200, r.text
     assert r.json()["set_aside"] is False
     kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
@@ -129,8 +154,8 @@ def test_set_aside_and_restore(make_user):
     assert dz["total"] == 1
 
 
-def test_competitors_share_the_brand_context(make_user):
-    api = make_user()
+def test_competitors_share_the_brand_context(make_user, platform_admin):
+    api = platform_admin(make_user())
     b = _brand(api, "Cevital")
     api.post(f"/api/v1/brands/{b}/keywords", json={"expression": "huile", "kind": "context"})
     assert api.post(f"/api/v1/brands/{b}/competitors", json={"name": "Afia"}).status_code == 201
@@ -144,7 +169,7 @@ def test_competitors_share_the_brand_context(make_user):
             db.get(Mention, mid).entity_type = "competitor"
         ids[key] = str(mid)
     _assess(api, b)
-    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    aside = api.get(_all(api), params={"brand_id": b, "status": "set_aside"}).json()
     assert {m["id"]: m["relevance"] for m in aside["items"]} == {ids["name"]: "no_context"}
 
 
@@ -175,25 +200,25 @@ def test_foreign_is_the_reason_shown_first():
                         geo="foreign", country_only=True, checked=True) == "foreign"
 
 
-def test_comments_follow_their_post(make_user):
-    api = make_user()
+def test_comments_follow_their_post(make_user, platform_admin):
+    api = platform_admin(make_user())
     b = _brand(api, "Burn")
     post = _add(api, b, "Burn", "Burn 400 calories at home with this workout today",
                 domain="youtube.com")
     comment = _add(api, b, "Burn", "Nice", domain="youtube.com", parent=post)
     assert _assess(api, b) == {"foreign": 1, "parent": 1}
-    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    aside = api.get(_all(api), params={"brand_id": b, "status": "set_aside"}).json()
     assert {m["id"]: m["relevance"] for m in aside["items"]} == {str(post): "foreign",
                                                                  str(comment): "parent"}
     # Restoring the post brings its comments back.
-    api.patch(f"/api/v1/mentions/{post}/analysis", json={"about_target": "yes"})
+    api.patch(_console(api, post), json={"about_target": "yes"})
     kept = api.get("/api/v1/mentions", params={"brand_id": b}).json()
     assert {m["id"] for m in kept["items"]} == {str(post), str(comment)}
 
 
-def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
+def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user, platform_admin):
     """0.27.2: English replies under a video a common word ("Burn") brought in."""
-    api = make_user()
+    api = platform_admin(make_user())
     b = _brand(api, "Burn")
     post_text = "Franchement Burn est devenue trop chère ce mois-ci, je ne sais pas pourquoi"
     english = "it's not the main route. it's a different route called pride if, you understand"
@@ -214,22 +239,22 @@ def test_foreign_threads_under_a_doubtful_post_are_set_aside(make_user):
     flag = _add(api, b, "Burn", "Mash'Allah the AWAKEN of this giant country \U0001F1E9\U0001F1FF",
                 domain="youtube.com", parent=algerian)
     assert _assess(api, b) == {"ok": 5, "foreign": 3}
-    aside = api.get("/api/v1/mentions", params={"brand_id": b, "status": "set_aside"}).json()
+    aside = api.get(_all(api), params={"brand_id": b, "status": "set_aside"}).json()
     assert {m["id"] for m in aside["items"]} == {str(reply), str(under_dz), str(moroccan)}
     kept = {m["id"] for m in api.get("/api/v1/mentions", params={"brand_id": b}).json()["items"]}
     assert {str(post), str(comment), str(algerian), str(french), str(flag)} <= kept
     def total(*zones: str) -> int:
         q = [("brand_id", b), ("status", "all")] + [("zone", z) for z in zones]
-        return api.get("/api/v1/mentions", params=q).json()["total"]
+        return api.get(_all(api), params=q).json()["total"]
     assert total("dz", "foreign") == total("dz") + total("foreign") > total("dz") > 0
     with session_scope() as db:      # under an Algerian post, naming Germany is not foreign
         set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
         assert db.get(Mention, french).geo == "dz"
     # A person keeping the reply wins; a person hiding the comment takes its replies along.
-    api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": "yes"})
+    api.patch(_console(api, reply), json={"about_target": "yes"})
     assert _assess(api, b) == {"ok": 6, "foreign": 2}
-    api.patch(f"/api/v1/mentions/{reply}/analysis", json={"about_target": None})
-    api.patch(f"/api/v1/mentions/{comment}/analysis", json={"about_target": "no"})
+    api.patch(_console(api, reply), json={"about_target": None})
+    api.patch(_console(api, comment), json={"about_target": "no"})
     counts = _assess(api, b)
     assert counts.get("parent") == 1, counts
 

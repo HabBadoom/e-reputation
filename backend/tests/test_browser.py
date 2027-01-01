@@ -114,6 +114,13 @@ def run_browser(rounds: int = 1) -> BrowserWorker:
     return w
 
 
+@pytest.fixture
+def make_user(make_user, platform_admin):
+    """Everyone here is also on the AynPulse team: these pages belong to the console. What a
+    client gets is tested in test_platform_roles."""
+    return lambda **kw: platform_admin(make_user(**kw))
+
+
 def _project(api, site, urls):
     site["serper"][:] = [{"title": f"Djezzy {i}", "link": u, "snippet": f"Djezzy panne réseau {i}",
                           "position": i} for i, u in enumerate(urls)]
@@ -267,10 +274,6 @@ def test_missions_permissions_isolation_and_fleet(make_user, site, owner_engine)
     src = next(x for x in owner.get("/api/v1/sources").json()["items"] if x["id"] == sid)
     assert src["coverage_status"] == "AVAILABLE"
 
-    assert owner.get("/api/v1/browser/fleet").status_code == 403
-    with owner_engine.begin() as c:
-        c.execute(text("UPDATE users SET is_platform_admin = true WHERE email = :e"),
-                  {"e": owner.email})
     fleet = owner.get("/api/v1/browser/fleet").json()
     me = next(x for x in fleet["workers"] if x["id"] == str(w.id))
     assert me["max_contexts"] == get_settings().browser_worker_max_contexts

@@ -20,7 +20,9 @@ def _brand(api):
     return r.json()["id"]
 
 
-def _mention(api, brand_id, text, *, views=None, followers=None, hours=2):
+def _mention(api, brand_id, text, *, views=None, followers=None, hours=2,
+             publisher="Compte Test", engagement=None, content="post", parent=None, scanner=None,
+             platform="tiktok"):
     tenant = uuid.UUID(api.tenant_id)
     url = f"https://x.dz/{uuid.uuid4().hex[:10]}"
     with session_scope() as db:
@@ -31,8 +33,11 @@ def _mention(api, brand_id, text, *, views=None, followers=None, hours=2):
                     published_at=NOW - timedelta(hours=hours), published_at_source="page_metadata",
                     collection_method="third_party_provider", connector="apify",
                     connector_version="1", verification_status="provider_record",
-                    platform="tiktok", content_type="post",
-                    engagement={"likes": 3, **({"views": views} if views is not None else {})},
+                    platform=platform, content_type=content, publisher=publisher,
+                    parent_mention_id=uuid.UUID(parent) if parent else None,
+                    raw={"scanner": scanner} if scanner else {},
+                    engagement=engagement if engagement is not None else {
+                        "likes": 3, **({"views": views} if views is not None else {})},
                     author_followers=followers,
                     content_hash=hashlib.sha256(url.encode()).hexdigest())
         db.add(m)
@@ -75,28 +80,36 @@ def test_reach_stays_unavailable_without_views_or_followers(make_user):
     assert k["available"] is False and k["reason"] == "not_collected_yet"
 
 
-def test_tags_filter_and_drilldown(make_user):
+def test_tags_filter_and_drilldown(make_user, platform_admin):
     api = make_user()
     b = _brand(api)
     m1 = _mention(api, b, "un")
     _mention(api, b, "deux")
-    r = api.post("/api/v1/tags", json={"name": "  À traiter ", "color": "red"})
+    console = f"/api/v1/admin/tenants/{api.tenant_id}"
+    assert api.post("/api/v1/tags", json={"name": "Client"}).status_code in (404, 405)
+    assert api.post(f"{console}/tags", json={"name": "Client"}).status_code == 403
+    assert api.get("/api/v1/tags").status_code == 403          # AynPulse team only
+    platform_admin(api)
+    r = api.post(f"{console}/tags", json={"name": "  À traiter ", "color": "red"})
     assert r.status_code == 201 and r.json()["name"] == "À traiter"
     tag = r.json()["id"]
-    assert api.post("/api/v1/tags", json={"name": "à TRAITER"}).status_code == 409
-    assert api.post("/api/v1/tags", json={"name": "x", "color": "neon"}).status_code == 422
-    assert api.put(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 204
-    assert api.put(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 204    # idempotent
+    assert api.post(f"{console}/tags", json={"name": "à TRAITER"}).status_code == 409
+    assert api.post(f"{console}/tags", json={"name": "x", "color": "neon"}).status_code == 422
+    assert api.put(f"{console}/mentions/{m1}/tags/{tag}").status_code == 204
+    assert api.put(f"{console}/mentions/{m1}/tags/{tag}").status_code == 204    # idempotent
     assert api.get("/api/v1/tags").json()[0]["mentions"] == 1
     assert _get(api, E, period="7d", tag=[tag])["kpis"]["volume"]["value"] == 1
     d = _get(api, D, period="7d", d_tag=tag)
     assert d["total"] == 1 and d["items"][0]["tags"][0]["name"] == "À traiter"
-    other = make_user()
-    assert other.put(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 404
+    other = platform_admin(make_user())
+    assert other.put(f"/api/v1/admin/tenants/{other.tenant_id}/mentions/{m1}/tags/{tag}"
+                     ).status_code == 404
+    listed = other.get(f"{console}/mentions", params={"tag": tag}).json()
+    assert listed["total"] == 1 and listed["items"][0]["tags"][0]["name"] == "À traiter"
     assert other.get("/api/v1/tags").json() == []
-    assert api.delete(f"/api/v1/mentions/{m1}/tags/{tag}").status_code == 204
+    assert api.delete(f"{console}/mentions/{m1}/tags/{tag}").status_code == 204
     assert _get(api, D, period="7d", d_tag=tag)["total"] == 0
-    assert api.delete(f"/api/v1/tags/{tag}").status_code == 204
+    assert api.delete(f"{console}/tags/{tag}").status_code == 204
     assert api.get("/api/v1/tags").json() == []
 
 
@@ -136,3 +149,28 @@ def test_audience_hashtags_and_influencers(make_user):
     assert len(inf) == 1 and inf[0]["followers"] == 10_000 and inf[0]["mentions"] == 2
     assert inf[0]["rate"] == round(3 / 10_000, 5) and inf[0]["sentiment"] == "negative"
     assert _get(api, D, period="7d", d_source=inf[0]["source"])["total"] == 2
+
+
+def test_who_drives_the_discussion_without_followers(make_user):
+    """Facebook and YouTube give no follower count: people are ranked by what they start."""
+    api = make_user()
+    b = _brand(api)
+    post = _mention(api, b, "Djezzy en panne", publisher="Amine B.", engagement={"reactions": 5})
+    for i in range(3):          # comments read under the post, that the network did not count
+        _mention(api, b, f"Pareil chez moi {i}", publisher=f"Passant {i}", engagement={},
+                 content="comment", parent=post)
+    for name, times in (("Lina", 3), ("Omar", 2)):     # nobody answers Omar: left out
+        for i in range(times):
+            _mention(api, b, f"Djezzy trop cher {name} {i}", publisher=name, engagement={},
+                     content="comment")
+    _mention(api, b, "Djezzy lent", publisher="WarmBlueberry9058", engagement={"reactions": 50},
+             platform="facebook")           # an anonymous member of a group
+    _mention(api, b, "Vu au Scanner", publisher="Groupe Oran", engagement={},
+             scanner={"reactions": 20, "comments": 4, "shares": None, "entry_id": "e1"})
+    for name in ("Djezzy Algérie", "Participant anonyme", None):
+        _mention(api, b, f"Djezzy {name}", publisher=name, engagement={"reactions": 900})
+    inf = _get(api, "/api/v1/analytics/audience", period="7d")["influencers"]
+    assert [(i["label"], i["engagement"], i["mentions"]) for i in inf] == [
+        ("Groupe Oran", 24, 1), ("Amine B.", 8, 1), ("Lina", 0, 3)]
+    assert inf[0]["followers"] is None and inf[0]["rate"] is None
+    assert _get(api, D, period="7d", d_source=inf[2]["source"])["total"] == 3

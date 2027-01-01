@@ -1,9 +1,10 @@
 import pytest
 
 from app.modules.brands.scripts import guess_script
+from tests.conftest import audit_rows
 
 
-def test_brand_crud_with_multiscript_aliases(make_user):
+def test_brand_crud_with_multiscript_aliases(make_user, owner_engine):
     api = make_user()
     r = api.post("/api/v1/brands", json={
         "name": "  Mobilis  ", "website": "https://www.mobilis.dz", "aliases": [
@@ -31,7 +32,7 @@ def test_brand_crud_with_multiscript_aliases(make_user):
     assert api.delete(f"/api/v1/brands/{b['id']}").status_code == 204
     assert api.get(f"/api/v1/brands/{b['id']}").status_code == 404
 
-    actions = [e["action"] for e in api.get("/api/v1/audit-logs").json()["items"]]
+    actions = [e["action"] for e in audit_rows(owner_engine, api.tenant_id)]
     assert {"brand.created", "brand.updated", "brand.deleted"} <= set(actions)
 
 

@@ -33,7 +33,7 @@ export function fmtChange(change: number | null | undefined, locale: Locale): st
 /** Label of a timeline bucket in the analytics timezone. */
 export function fmtBucket(iso: string, granularity: "hour" | "day", locale: Locale, timeZone: string): string {
   const opts: Intl.DateTimeFormatOptions = granularity === "hour"
-    ? { hour: "2-digit", minute: "2-digit", timeZone }
+    ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }
     : { day: "numeric", month: "short", timeZone };
   return new Intl.DateTimeFormat(intlLocale(locale), opts).format(new Date(iso));
 }

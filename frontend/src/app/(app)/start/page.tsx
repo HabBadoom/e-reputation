@@ -75,7 +75,7 @@ export default function StartPage() {
       }
       return project;
     },
-    onSuccess: (p) => router.push(`/coverage?project=${p.id}`),
+    onSuccess: () => router.push("/monitoring"),
     onSettled: () => setProgress(""),
   });
 

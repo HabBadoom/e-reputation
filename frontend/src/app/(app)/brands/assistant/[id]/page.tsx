@@ -44,15 +44,14 @@ function Spellings({ items, onChange, editable }: {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {items.map((s, i) => (
-        <span key={`${s.alias}-${i}`} className="flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs" dir="auto"
-              title={`${s.script} · ${s.kind}`}>
+        <span key={`${s.alias}-${i}`} className="flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs" dir="auto">
           {s.alias}
           {editable && <button aria-label={t("common.delete")} className="opacity-60 hover:opacity-100"
                                onClick={() => onChange(items.filter((_, j) => j !== i))}>×</button>}
         </span>
       ))}
       {editable && (
-        <input className="field w-36 py-0.5 text-xs" dir="auto" placeholder={t("ba.addSpelling")} value={v}
+        <input className="field w-36 py-0.5 text-xs" dir="auto" placeholder={t("ba.addSpelling")} aria-label={t("ba.addSpelling")} value={v}
                onChange={(e) => setV(e.target.value)}
                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} onBlur={add} />
       )}
@@ -167,7 +166,7 @@ function Words({ title, help, items, onChange, editable }: {
         ))}
       </ul>
       {editable && (
-        <input className="field mt-3 max-w-xs" dir="auto" placeholder={t("ba.addWord")} value={v}
+        <input className="field mt-3 max-w-xs" dir="auto" placeholder={t("ba.addWord")} aria-label={t("ba.addWord")} value={v}
                onChange={(e) => setV(e.target.value)}
                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} onBlur={add} />
       )}
@@ -276,9 +275,7 @@ export default function DraftPage() {
 
       {p && (
         <>
-          {p.search && (p.search.state === "ok"
-            ? <p className="text-sm text-ink-soft">{t("ba.searchOk", { queries: p.search.queries, results: p.search.results })}</p>
-            : <Card><p className="text-sm text-signal-warn">{t("ba.searchOff", { reason: p.search.state })}</p></Card>)}
+          {p.search && p.search.state !== "ok" && <Card><p className="text-sm text-signal-warn">{t("ba.searchOff")}</p></Card>}
           <Card title={t("ba.parent")}>
             <p className="mb-2 font-medium" dir="auto">{p.parent.name}</p>
             <Spellings items={p.parent.aliases} editable={editable}
@@ -322,7 +319,7 @@ export default function DraftPage() {
                 )}
                 {canApprove && d.status === "submitted" && (
                   <div className="space-y-2">
-                    <textarea className="field min-h-16" dir="auto" placeholder={t("ba.notePlaceholder")} value={note}
+                    <textarea className="field min-h-16" dir="auto" placeholder={t("ba.notePlaceholder")} aria-label={t("ba.notePlaceholder")} value={note}
                               onChange={(e) => setNote(e.target.value)} />
                     <div className="flex flex-wrap gap-3">
                       <Button disabled={approve.isPending} onClick={() => approve.mutate()}>{t("ba.approve")}</Button>

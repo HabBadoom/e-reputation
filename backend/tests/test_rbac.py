@@ -1,3 +1,6 @@
+import re
+import uuid
+
 from tests.conftest import join
 
 
@@ -10,7 +13,7 @@ def test_viewer_analyst_admin_permissions(make_user):
     assert viewer.get("/api/v1/brands").status_code == 200
     assert viewer.post("/api/v1/brands", json={"name": "X"}).status_code == 403
     assert viewer.patch(f"/api/v1/brands/{brand['id']}", json={"name": "Y"}).status_code == 403
-    assert viewer.get("/api/v1/audit-logs").status_code == 403
+    assert owner.get("/api/v1/audit-logs").status_code == 404      # console only
     assert viewer.post("/api/v1/invitations", json={"email": "z@example.dz"}).status_code == 403
 
     assert analyst.post("/api/v1/brands", json={"name": "Ifri"}).status_code == 201
@@ -67,3 +70,20 @@ def test_role_change_takes_effect_without_new_token(make_user):
                if m["email"] == member.email)
     owner.patch(f"/api/v1/members/{mid}", json={"role": "viewer"})
     assert member.post("/api/v1/brands", json={"name": "After"}).status_code == 403
+
+
+def test_every_admin_route_refuses_clients(make_user):
+    """The console is separated by the API, not by its menu: each /admin route, present or
+    future, answers 403 to a client, even the owner of the organisation."""
+    from app.main import app
+    owner = make_user()
+    checked = 0
+    for path, operations in app.openapi()["paths"].items():
+        if not path.startswith("/api/v1/admin"):
+            continue
+        url = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), path)
+        for method in operations:
+            r = owner.c.request(method.upper(), url, headers=owner._h())
+            assert r.status_code == 403, f"{method} {path}: {r.status_code}"
+            checked += 1
+    assert checked >= 40

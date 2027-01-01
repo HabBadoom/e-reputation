@@ -6,17 +6,17 @@
   color-scheme: light;
   /* Light: Talkwalker-like cool greys and navy ink; emerald for text on white, volt (fluo
      green) as the signature in the navigation and highlights. Channels: "R G B". */
-  --c-ink: 11 18 32; --c-ink-soft: 59 70 88; --c-ink-mute: 107 118 134;
+  --c-ink: 11 18 32; --c-ink-soft: 59 70 88; --c-ink-mute: 89 100 117;
   --c-paper: 244 246 249; --c-paper-raised: 255 255 255; --c-paper-sunk: 234 238 243;
   --c-line: 221 227 234;
-  --c-brand: 4 138 79; --c-brand-strong: 3 102 59; --c-brand-tint: 229 250 238;
+  --c-brand: 3 120 68; --c-brand-strong: 3 92 53; --c-brand-tint: 229 250 238;
   --c-on-brand: 255 255 255;
   --c-nav: 11 18 32; --c-nav-line: 30 41 59; --c-nav-text: 168 179 196; --c-nav-hover: 22 32 50;
-  --c-pos: 22 140 82; --c-neg: 207 52 52; --c-warn: 196 122 10; --c-info: 37 99 235;
+  --c-pos: 14 112 64; --c-neg: 185 34 34; --c-warn: 140 80 4; --c-info: 29 78 216;
 }
 html.dark {
   color-scheme: dark;
-  --c-ink: 230 237 245; --c-ink-soft: 169 180 196; --c-ink-mute: 123 135 152;
+  --c-ink: 230 237 245; --c-ink-soft: 169 180 196; --c-ink-mute: 140 152 170;
   --c-paper: 8 12 22; --c-paper-raised: 15 22 36; --c-paper-sunk: 22 31 48;
   --c-line: 33 44 64;
   --c-brand: 182 255 59; --c-brand-strong: 212 255 122; --c-brand-tint: 31 48 22;

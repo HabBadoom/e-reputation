@@ -8,6 +8,7 @@ import { KeywordsCard, NamedListCard, SectorsCard } from "@/components/catalog";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import { api, type Brand } from "@/lib/api";
+import { hasMessage, type MessageKey } from "@/lib/i18n";
 import { useCan } from "@/lib/session";
 
 const SCRIPTS = ["latin", "arabic", "arabizi", "tifinagh", "other"] as const;
@@ -35,7 +36,7 @@ function ResponseToneCard({ b, canWrite }: { b: Brand; canWrite: boolean }) {
           </label>
           <label className="block"><span className="label">{t("brands.guidelines")}</span>
             <textarea className="field min-h-24" dir="auto" maxLength={2000} value={guide} onChange={(e) => setGuide(e.target.value)}
-                      placeholder={t("brands.guidelinesPlaceholder")} />
+                      placeholder={t("brands.guidelinesPlaceholder")} aria-label={t("brands.guidelinesPlaceholder")} />
           </label>
         </fieldset>
         <div className="flex items-center gap-3">
@@ -81,6 +82,7 @@ export default function BrandDetail() {
   const canDelete = useCan("brands:delete");
   const key = ["brand", id];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<Brand>(`/brands/${id}`) });
+  const label = (of: "script" | "kind", v: string) => (hasMessage(`alias.${of}.${v}`) ? t(`alias.${of}.${v}` as MessageKey) : v);
   const [form, setForm] = useState({ name: "", website: "", description: "", status: "active" as Brand["status"] });
   const [alias, setAlias] = useState({ alias: "", script: "", kind: "alias" });
 
@@ -133,8 +135,8 @@ export default function BrandDetail() {
           {b.aliases.map((a) => (
             <li key={a.id} className="flex items-center gap-2 rounded border border-line px-2 py-1 text-sm">
               <span dir="auto">{a.alias}</span>
-              <Badge>{a.script}</Badge>
-              {a.kind !== "alias" && <Badge tone="warn">{a.kind}</Badge>}
+              <Badge>{label("script", a.script)}</Badge>
+              {a.kind !== "alias" && <Badge tone="warn">{label("kind", a.kind)}</Badge>}
               {canWrite && (
                 <button aria-label={t("common.delete")} className="text-ink-mute hover:text-signal-neg"
                         onClick={() => delAlias.mutate(a.id)}>×</button>
@@ -150,13 +152,13 @@ export default function BrandDetail() {
             </div>
             <label><span className="label">{t("brands.script")}</span>
               <select className="field" value={alias.script} onChange={(e) => setAlias({ ...alias, script: e.target.value })}>
-                <option value="">auto</option>
-                {SCRIPTS.map((s) => <option key={s} value={s}>{s}</option>)}
+                <option value="">{t("alias.script.auto")}</option>
+                {SCRIPTS.map((s) => <option key={s} value={s}>{label("script", s)}</option>)}
               </select>
             </label>
             <label><span className="label">{t("brands.kind")}</span>
               <select className="field" value={alias.kind} onChange={(e) => setAlias({ ...alias, kind: e.target.value })}>
-                {KINDS.map((s) => <option key={s} value={s}>{s}</option>)}
+                {KINDS.map((s) => <option key={s} value={s}>{label("kind", s)}</option>)}
               </select>
             </label>
             <Button type="submit" disabled={addAlias.isPending}>{t("common.add")}</Button>

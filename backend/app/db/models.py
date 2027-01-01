@@ -67,6 +67,8 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_platform_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Internal role of an AynPulse team member (0050); NULL for clients.
+    platform_role: Mapped[str | None] = mapped_column(String(30))
     created_at: Mapped[datetime] = _created()
 
 
@@ -136,6 +138,19 @@ class Membership(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     role_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("roles.id"))
     status: Mapped[str] = mapped_column(String(20), default="active")
+    created_at: Mapped[datetime] = _created()
+
+
+class MembershipPermission(Base):
+    """What an organization gives ("allow") or withdraws ("deny") for one member (0051)."""
+
+    __tablename__ = "membership_permissions"
+    membership_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    permission_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("permissions.id"),
+                                                     primary_key=True)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    effect: Mapped[str] = mapped_column(String(10))
+    granted_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     created_at: Mapped[datetime] = _created()
 
 
@@ -252,7 +267,11 @@ class Subscription(Base):
     billing_interval: Mapped[str | None] = mapped_column(String(10))
     currency: Mapped[str | None] = mapped_column(String(3))
     canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # planned stop
     notes: Mapped[str] = mapped_column(Text, default="")
+    # 0052: agreed with this client, excluding tax, per billing period (NULL: the plan's price).
+    contract_amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    terms: Mapped[str] = mapped_column(Text, default="")      # shown to the client; notes is not
     # 0034: the operator's per-client limits ({key: n or None}); absent keys follow the plan.
     limit_overrides: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = _created()
@@ -1090,6 +1109,8 @@ class PlanChangeRequest(Base):
     plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id"))
     billing_interval: Mapped[str] = mapped_column(String(10))
     message: Mapped[str] = mapped_column(String(1000), default="")
+    kind: Mapped[str] = mapped_column(String(10), default="change")      # change | cancel
+    reason: Mapped[str | None] = mapped_column(String(30))               # cancel only
     status: Mapped[str] = mapped_column(String(10), default="pending")
     requested_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())
     handled_by: Mapped[uuid.UUID | None] = mapped_column(_user_fk())

@@ -7,11 +7,10 @@ import type { MessageKey } from "@/lib/i18n";
 import { useI18n } from "@/components/providers";
 import { Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import { api, type Organization, type PlanUsage } from "@/lib/api";
-import { frequencyLabel } from "@/lib/format";
 import { LOCALES } from "@/lib/i18n";
 import { useCan } from "@/lib/session";
 
-const USAGE_KEYS = ["max_brands", "max_monitoring_projects", "max_members", "max_browser_missions_per_day"] as const;
+const USAGE_KEYS = ["max_brands", "max_monitoring_projects", "max_members"] as const;
 
 function PlanCard() {
   const { t, fmtDate } = useI18n();
@@ -19,7 +18,6 @@ function PlanCard() {
   const q = useQuery({ queryKey: ["plan"], queryFn: () => api.get<PlanUsage>("/organization/plan") });
   if (!q.data) return <ErrorBanner error={q.error} />;
   const p = q.data;
-  const freq = p.limits.min_frequency_minutes;
   return (
     <Card title={t("plan.title")}>
       <p className="mb-4 flex flex-wrap items-center gap-2 text-sm">
@@ -47,13 +45,9 @@ function PlanCard() {
             </li>
           );
         })}
-        <li className="flex justify-between text-sm">
-          <span>{t("plan.min_frequency_minutes")}</span>
-          <span className="text-ink-soft">{freq ? frequencyLabel(freq, t) : t("plan.unlimited")}</span>
-        </li>
       </ul>
       <p className="mt-4 text-xs text-ink-mute">
-        {canBilling ? <Link href="/billing" className="text-brand hover:underline">{t("plan.manage")}</Link> : t("plan.contact")}
+        {canBilling ? <Link href="/subscription" className="text-brand hover:underline">{t("plan.manage")}</Link> : t("plan.contact")}
       </p>
     </Card>
   );

@@ -316,6 +316,7 @@ def test_reports_generate_and_download(make_user, fmt):
     else:
         html = d.text
         assert 'dir="rtl"' in html and "<script" not in html
+        assert 'aria-label="AynPulse"' in html and "@font-face" not in html
         assert d.headers["content-security-policy"].startswith("default-src 'none'")
 
     viewer = join(api, make_user(), "viewer")
@@ -338,6 +339,15 @@ def test_pdf_report(make_user):
     assert rep["status"] == "ready", rep
     d = api.get(f"/api/v1/reports/{rid}/download")
     assert d.content[:5] == b"%PDF-" and d.headers["content-type"] == "application/pdf"
+
+
+def test_report_identity_loads_nothing():
+    """Logo, fonts and footer are inline: the PDF is printed without any network."""
+    from app.reports.identity import font_faces, footer, logo
+    faces, foot = font_faces(), footer("Client <b>")
+    assert faces.count("data:font/woff2;base64,") == 5 and "http" not in faces
+    assert "<text" not in logo(24) and logo(11, on_dark=False) in foot
+    assert "Client &lt;b&gt;" in foot and "totalPages" in foot
 
 
 def test_report_period_validation(make_user):

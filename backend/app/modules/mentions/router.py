@@ -100,18 +100,17 @@ def _base(ctx: AuthContext) -> Select:
 
 _sent = func.coalesce(MentionAnalysis.corrected_sentiment, MentionAnalysis.sentiment)
 _about = func.coalesce(MentionAnalysis.corrected_about_target, MentionAnalysis.about_target)
-# Set aside by relevance.py unless a human restored it, or hidden by a human. (The AI's own
-# "not about the brand" stays listed, labelled, as before; analytics leaves it out.)
+# Set aside by relevance.py unless a human restored it, hidden by a human, or judged not about
+# the brand by the AI: exactly what the figures leave out (analytics/filters.py, VISIBLE).
 _human = func.coalesce(MentionAnalysis.corrected_about_target, "")
-_visible = and_(or_(Mention.relevance == "ok", _human == "yes"), _human != "no")
+_visible = and_(or_(Mention.relevance == "ok", _human == "yes"),
+                func.coalesce(_about, "yes") != "no")
 
 
 def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification, domain,  # noqa: ANN001
               since, until, q, include_reposts, sentiment=None, language=None,
-              about_target=None, status="kept", zone=None) -> Select:
+              status="kept", zone=None) -> Select:
     stmt = _base(ctx)
-    if about_target == "no" and status == "kept":
-        status = "all"          # asking for "not about the brand" means the hidden ones
     if status == "kept":
         stmt = stmt.where(_visible)
     elif status == "set_aside":
@@ -124,8 +123,6 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
         stmt = stmt.where(or_(MentionAnalysis.language == language,
                               (MentionAnalysis.language.is_(None))
                               & (MentionAnalysis.heuristic_language == language)))
-    if about_target:
-        stmt = stmt.where(_about == about_target)
     if brand_id:
         stmt = stmt.where(Mention.brand_id == brand_id)
     if project_id:
@@ -150,8 +147,14 @@ def _filtered(ctx: AuthContext, brand_id, project_id, entity_type, verification,
     return stmt
 
 
-def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None) -> MentionOut:
+def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None, *,
+         team: bool = False) -> MentionOut:
+    """`team`: for the console. A client is never told that the AynPulse team corrected or
+    restored something: it only sees the result (decision of 2027-01-01)."""
     v = client_view(m)
+    labels = effective(a)
+    if not team:
+        labels.pop("corrected", None)
     return MentionOut(
         id=m.id, brand_id=m.brand_id, brand_name=brand_name, project_id=m.project_id,
         entity_type=m.entity_type, entity_name=m.entity_name, url=v["url"], domain=v["domain"],
@@ -162,19 +165,27 @@ def _out(m: Mention, brand_name: str, a: MentionAnalysis | None = None) -> Menti
         collection_method=v["collection_method"], verification_status=v["verification_status"],
         is_repost=m.duplicate_of is not None,
         language=(a.language or a.heuristic_language) if a else None,
-        analysed=bool(a and a.status == "done"), analysis=effective(a),
+        analysed=bool(a and a.status == "done"), analysis=labels,
         connector=v["connector"], platform=v["platform"], content_type=m.content_type,
         parent_mention_id=m.parent_mention_id, engagement=m.engagement,
-        author_url=m.author_url, geo=m.geo, relevance=m.relevance,
+        author_url=m.author_url, geo=m.geo,
+        relevance=m.relevance if team else "ok",
         set_aside=_is_set_aside(m, a))
 
 
 def _is_set_aside(m: Mention, a: MentionAnalysis | None) -> bool:
     human = a.corrected_about_target if a else None
-    return (m.relevance != "ok" and human != "yes") or human == "no"
+    about = (human or a.about_target) if a else None
+    return (m.relevance != "ok" and human != "yes") or about == "no"
+
+
+Status = Literal["kept", "set_aside", "all"]
 
 
 class Filters:
+    """What a client may ask for. Mentions set aside are for the AynPulse team only: the client
+    has no way to list, open or export them (decision of 2027-01-01)."""
+
     def __init__(self, brand_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None,
                  entity_type: Literal["brand", "product", "competitor"] | None = None,
                  verification: Verification | None = None,
@@ -186,12 +197,11 @@ class Filters:
                                     "UNCERTAIN"] | None = None,
                  language: Literal["ar-DZ", "ar", "fr", "en", "kab", "mixed", "other",
                                    "UNCERTAIN"] | None = None,
-                 about_target: Literal["yes", "no", "UNCERTAIN"] | None = None,
-                 status: Literal["kept", "set_aside", "all"] = "kept",
                  zone: list[Literal["dz", "unknown", "foreign"]] | None = Query(default=None)
                  ) -> None:
         self.args = (brand_id, project_id, entity_type, verification, domain, since, until, q,
-                     include_reposts, sentiment, language, about_target, status, zone)
+                     include_reposts, sentiment, language)
+        self.zone = zone
 
 
 @router.get("", response_model=MentionPage)
@@ -199,13 +209,21 @@ def list_mentions(ctx: AuthContext = Depends(require("mentions:read")),
                   db: Session = Depends(get_db), f: Filters = Depends(),
                   limit: int = Query(default=25, ge=1, le=100),
                   offset: int = Query(default=0, ge=0, le=100_000)) -> MentionPage:
-    stmt = _filtered(ctx, *f.args)
+    return page_of(db, filtered(ctx, f), limit, offset)
+
+
+def filtered(ctx: AuthContext, f: Filters, status: Status = "kept") -> Select:
+    return _filtered(ctx, *f.args, status=status, zone=f.zone)
+
+
+def page_of(db: Session, stmt: Select, limit: int, offset: int, *,
+            team: bool = False) -> MentionPage:
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.execute(stmt.order_by(
         func.coalesce(Mention.published_at, Mention.collected_at).desc(), Mention.id)
         .limit(limit).offset(offset)).all()
-    return MentionPage(items=[_out(m, bn, a) for m, bn, a in rows], total=total, limit=limit,
-                       offset=offset)
+    return MentionPage(items=[_out(m, bn, a, team=team) for m, bn, a in rows], total=total,
+                       limit=limit, offset=offset)
 
 
 def _cell(v: object) -> str:
@@ -217,26 +235,24 @@ def _cell(v: object) -> str:
 @router.get("/export.csv")
 def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
                     db: Session = Depends(get_db), f: Filters = Depends()) -> Response:
-    rows = db.execute(_filtered(ctx, *f.args).order_by(Mention.collected_at.desc())
+    rows = db.execute(filtered(ctx, f).order_by(Mention.collected_at.desc())
                       .limit(5000)).all()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["collected_at", "published_at", "published_at_source", "brand", "entity_type",
-                "entity", "domain", "url", "title", "excerpt", "matched_terms", "method",
-                "verification", "is_repost", "language", "sentiment", "sarcasm", "about_target",
-                "intents", "agreement", "corrected"])
+    w.writerow(["collected_at", "published_at", "brand", "entity_type",
+                "entity", "domain", "url", "title", "excerpt", "matched_terms",
+                "is_repost", "language", "sentiment", "sarcasm",
+                "intents"])
     for m, bn, a in rows:
         e = effective(a)
         v = client_view(m)
         w.writerow([_cell(x) for x in (
             m.collected_at.isoformat(), m.published_at.isoformat() if m.published_at else "",
-            v["published_at_source"] or "", bn, m.entity_type, m.entity_name, v["domain"],
+            bn, m.entity_type, m.entity_name, v["domain"],
             v["url"], m.title, m.original_text, "; ".join(m.matched_terms or []),
-            v["collection_method"], v["verification_status"], "yes" if m.duplicate_of else "no",
+            "yes" if m.duplicate_of else "no",
             (a.language or a.heuristic_language) if a else "", e.get("sentiment") or "",
-            e.get("sarcasm") or "", e.get("about_target") or "", "; ".join(e.get("intents") or []),
-            e.get("agreement") if e.get("agreement") is not None else "",
-            "yes" if e.get("corrected") else "no")])
+            e.get("sarcasm") or "", "; ".join(e.get("intents") or []))])
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"content-disposition": 'attachment; filename="mentions.csv"'})
 
@@ -244,7 +260,11 @@ def export_mentions(ctx: AuthContext = Depends(require("mentions:read")),
 @router.get("/{mention_id}", response_model=MentionDetail)
 def get_mention(mention_id: uuid.UUID, ctx: AuthContext = Depends(require("mentions:read")),
                 db: Session = Depends(get_db)) -> MentionDetail:
-    row = db.execute(_base(ctx).where(Mention.id == mention_id)).one_or_none()
+    return detail(db, _base(ctx).where(Mention.id == mention_id, _visible))
+
+
+def detail(db: Session, stmt: Select, *, team: bool = False) -> MentionDetail:
+    row = db.execute(stmt).one_or_none()
     if row is None:
         raise NotFound("Mention not found")
     m, bn, a = row
@@ -252,13 +272,15 @@ def get_mention(mention_id: uuid.UUID, ctx: AuthContext = Depends(require("menti
     proj = db.get(MonitoringProject, m.project_id) if m.project_id else None
     v = client_view(m)
     return MentionDetail(
-        **_out(m, bn, a).model_dump(), snippet=m.snippet, canonical_url=v["canonical_url"],
+        **_out(m, bn, a, team=team).model_dump(), snippet=m.snippet,
+        canonical_url=v["canonical_url"],
         connector_version=v["connector_version"],
         content_hash=m.content_hash, duplicate_of=m.duplicate_of,
         source={"id": str(src.id), "kind": src.kind, "domain": src.domain, "name": src.name,
                 "coverage_status": src.coverage_status} if src else None,
         project_name=proj.name if proj else None, provider_fields=v["raw"],
-        annotators=list(a.annotators or []) if a else [], models=dict(a.models or {}) if a else {})
+        annotators=list(a.annotators or []) if a and team else [],
+        models=dict(a.models or {}) if a and team else {})
 
 
 class CorrectionIn(BaseModel):
@@ -268,12 +290,13 @@ class CorrectionIn(BaseModel):
     intents: list[str] | None = Field(default=None, max_length=10)
 
 
-@router.patch("/{mention_id}/analysis", response_model=MentionDetail)
 def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request,
-                     ctx: AuthContext = Depends(require("nlp:correct")),
-                     db: Session = Depends(get_db)) -> MentionDetail:
+                     ctx: AuthContext, db: Session) -> MentionDetail:
     """Human correction. Stored beside the AI output (never overwrites it); feeds the training
-    corpus if the organization opted in. Never feeds the gold test set."""
+    corpus if the organization opted in. Never feeds the gold test set.
+
+    `about_target` sets a mention aside or restores it. AynPulse team only: reached from the
+    console (`app/modules/admin/mentions.py`), never from the client's space."""
     row = db.execute(_base(ctx).where(Mention.id == mention_id)).one_or_none()
     if row is None:
         raise NotFound("Mention not found")
@@ -311,28 +334,35 @@ def correct_analysis(mention_id: uuid.UUID, body: CorrectionIn, request: Request
     labels = {k: eff[k] for k in ("sentiment", "sarcasm", "about_target", "intents")}
     db.execute(text("SELECT corpus_add_correction(:m, CAST(:l AS jsonb))"),
                {"m": m.id, "l": json.dumps(labels)})
-    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="mention.corrected",
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.mention_corrected",
            target_type="mention", target_id=m.id, meta={"fields": sorted(changes)},
            request=request)
     db.commit()
-    return get_mention(mention_id, ctx, db)
+    return detail(db, _base(ctx).where(Mention.id == mention_id), team=True)
 
 
-@router.post("/analyze", status_code=202)
-def analyze_backlog(ctx: AuthContext = Depends(require("nlp:correct")),
-                    db: Session = Depends(get_db)) -> dict:
-    """Queue analysis for mentions that have none yet, or whose analysis failed/was blocked."""
+def analyze_backlog(request: Request, ctx: AuthContext, db: Session) -> dict[str, int]:
     get_limiter().hit(f"nlp:backlog:{ctx.tenant_id}", 6, 3600)
+    queued = queue_backlog(db, ctx.tenant_id)
+    record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+           action="platform.analysis_queued", target_type="tenant", target_id=ctx.tenant_id,
+           meta={"queued": queued}, request=request)
+    db.commit()
+    return {"queued": queued}
+
+
+def queue_backlog(db: Session, tenant_id: uuid.UUID) -> int:
+    """Mentions without an analysis, or whose analysis failed or was blocked (500 at most)."""
     ids = [str(i) for i in db.scalars(
         select(Mention.id).outerjoin(MentionAnalysis, MentionAnalysis.mention_id == Mention.id)
-        .where(Mention.tenant_id == ctx.tenant_id,
+        .where(Mention.tenant_id == tenant_id,
                or_(MentionAnalysis.mention_id.is_(None),
                    MentionAnalysis.status.in_(["pending", "failed", "not_configured",
                                                "blocked_by_policy"])))
         .order_by(Mention.collected_at.desc()).limit(500))]
     size = get_settings().nlp_batch_size
     for i in range(0, len(ids), size):
-        enqueue(db, "nlp.analyze", {"mention_ids": ids[i:i + size]}, tenant_id=ctx.tenant_id,
+        enqueue(db, "nlp.analyze", {"mention_ids": ids[i:i + size]}, tenant_id=tenant_id,
                 max_attempts=3)
-    db.commit()
-    return {"queued": len(ids)}
+    return len(ids)

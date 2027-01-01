@@ -11,6 +11,7 @@ interface I18n {
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
   setLocale: (l: Locale) => void;
   fmtDate: (iso: string) => string;
+  fmtNum: (n: number) => string;
 }
 const I18nCtx = createContext<I18n | null>(null);
 
@@ -46,7 +47,8 @@ export function Providers({ locale, children }: { locale: Locale; children: Reac
     t: (k, v) => translate(locale, k, v),
     setLocale,
     fmtDate: (iso) =>
-      new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)),
+      new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }).format(new Date(iso)),
+    fmtNum: (n) => new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 2 }).format(n),
   };
   return (
     <I18nCtx.Provider value={value}>

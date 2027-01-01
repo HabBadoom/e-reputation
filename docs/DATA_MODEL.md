@@ -62,6 +62,9 @@ Conventions: UUIDv4 primary keys, `timestamptz` everywhere, CHECK constraints fo
 | `language_annotations` | platform (admin-only RLS) | corpus/gold set; `auto_labels` vs human `labels`; `status`, `split` (gold_test/gold_dev/train); origin tenant (cascade + purge on opt-out) |
 | `language_evaluation_runs` | platform | benchmark runs: models, prompt/analysis versions, metrics |
 | `dialect_expressions` | platform, read-only | seed lexicon (`seed_unvalidated`) |
+| `users.platform_role` (0050) | — | internal role; protected by trigger, kept consistent with `is_platform_admin` |
+| `subscriptions.contract_amount_minor`, `.terms` (0052) | tenant, written by the team | agreed amount excl. tax per period; conditions shown to the client (`notes` is internal) |
+| `membership_permissions` (0051) | tenant | per-member allow / deny on top of the role |
 | `users.is_platform_admin`, `tenants.nlp_corpus_opt_in` | — | flag protected by trigger; opt-in per organization |
 
 ## Milestone 5 tables
@@ -140,7 +143,7 @@ Daily sentiment and reputation figures are computed on demand from `mentions` + 
 | `invoices` | tenant | draft → issued → paid / void; number `PREFIX-YEAR-00001` assigned at issue (gapless, `invoice_counters`); seller and buyer snapshots; subtotal, VAT, stamp duty, total, amount in words; immutable once issued |
 | `invoice_lines` | tenant | composite FK to the invoice; immutable once issued |
 | `usage_events` | tenant | metric (`mentions_collected`, `search_queries`, `ai_calls`, `ai_tokens`, `browser_missions`, `reports_generated`, `agent_tasks`, `emails_sent`), quantity, reference; recorded in the same transaction as the work; monthly sums in Algiers time (`usage_this_month`) |
-| `plan_change_requests` | tenant | one pending at a time; done / declined / cancelled |
+| `plan_change_requests` | tenant | `kind` change or cancel (with `reason`); one pending at a time; done / declined / cancelled |
 | `connector_policies` + | global | `review_notes`; review recorded by platform admins |
 
 ## Scanner tables (migration 0010)

@@ -60,7 +60,7 @@ Pre-authentication lookups (login by email, refresh token, invitation token) use
 - Prompt injection: untrusted text passed as escaped JSON in a `<data>` frame, explicit system rule, no tools, strict output schema re-validated server-side (tested: frame can't be broken, out-of-schema labels rejected).
 - OpenAI calls gated by `connector_policies('openai')` (blocked in production until approved); only excerpt/title/brand are sent.
 - Corpus: readable only by platform admins (RLS via `app_is_platform_admin()`); tenant contributions only through `corpus_add*` functions that enforce the opt-in; opt-out purges; tenant corrections never enter the gold test split.
-- `users.is_platform_admin` cannot be set or changed by the app role (trigger, tested).
+- `users.is_platform_admin` and `users.platform_role` cannot be set or changed by the app role (trigger, tested). Roles and capabilities: `ACCESS_CONTROL.md`.
 
 ## Alerts, webhooks and reports (Milestone 5)
 
@@ -103,7 +103,9 @@ Roles `owner (100) > admin (80) > analyst (50) > viewer (10)`; permissions are r
 ## Other controls
 
 - Structured error envelope; unhandled exceptions are logged with traceback and returned as a generic 500 with `request_id`.
-- Security headers on API and frontend (`nosniff`, `DENY` framing, referrer policy, HSTS in production).
+- Security headers on API and frontend (`nosniff`, `DENY` framing, referrer policy, HSTS in production). Web pages also send a partial Content-Security-Policy (no framing, plug-ins, foreign `<base>` or form target); scripts are not restricted.
+- Chart tooltips are HTML: every formatter goes through `safeTooltips` (`frontend/src/lib/analytics/tooltip.ts`), because names come from the internet.
+- CI job `audit`: known vulnerabilities of the installed npm and Python packages, reported without blocking.
 - OpenAPI docs disabled in production.
 - Secrets only via environment; startup fails if `REPINTEL_JWT_SECRET` is shorter than 32 chars.
 - Containers run as non-root.

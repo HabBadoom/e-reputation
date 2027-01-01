@@ -173,7 +173,7 @@ def trial_expired_email(to_email: str, name: str, locale: str, org: str) -> Emai
     lang = locale if locale in _TRIAL else "fr"
     subject, greet, body, cta = _TRIAL[lang]
     greet, body = greet.format(name=name), body.format(org=org)
-    link = f"{s.app_base_url.rstrip('/')}/billing"
+    link = f"{s.app_base_url.rstrip('/')}/subscription"
     d = "rtl" if lang == "ar" else "ltr"
     html = (f'<!doctype html><html lang="{lang}" dir="{d}"><body style="font-family:Arial,'
             f'sans-serif;color:#0f1f1c"><p>{escape(greet)}</p><p>{escape(body)}</p>'

@@ -77,6 +77,17 @@ def test_console_shows_budget_and_requeues_when_there_is_room(make_user, platfor
     assert other.post(f"/api/v1/admin/tenants/{other.tenant_id}/ai-requeue").status_code == 403
 
 
+def test_analysis_leaves_calls_for_the_reports(make_user, custom_plan):
+    assert [budget.reserve(x) for x in (None, 0, 40, 100, 3000, 100_000)] == [0, 0, 0, 2, 50, 50]
+    api = make_user()
+    custom_plan(api, max_ai_calls_per_month=1000)            # 20 kept for the reports
+    _blocked(api, 3)
+    _usage(api, 1000 - 20 - budget.cost_per_mention())       # room for one mention
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        assert budget.requeue(db, uuid.UUID(api.tenant_id)) == 1
+
+
 def test_daily_requeue_and_operator_alerts(make_user, custom_plan, owner_engine, monkeypatch):
     monkeypatch.setattr(get_settings(), "platform_notify_emails", ["ops@aynpulse.example"])
     api = make_user()

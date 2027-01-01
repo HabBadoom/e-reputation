@@ -225,6 +225,41 @@ def custom_plan(owner_engine):
             c.execute(text("DELETE FROM plans WHERE key = :k"), {"k": key})
 
 
+def audit_rows(owner_engine, tenant_id) -> list[dict]:
+    """The organization's audit log, newest first (clients have no route to it)."""
+    with owner_engine.begin() as c:
+        return [dict(r._mapping) for r in c.execute(text(
+            "SELECT a.action, a.metadata, u.email AS actor_email FROM audit_logs a "
+            "LEFT JOIN users u ON u.id = a.actor_user_id WHERE a.tenant_id = :t "
+            "ORDER BY a.created_at DESC"), {"t": tenant_id})]
+
+
+def month_usage(api: Api) -> dict[str, int]:
+    """Metered usage of the month (clients have no route to the internal counters)."""
+    import uuid
+
+    from app.billing.usage import month_summary
+    from app.db.session import session_scope, set_context
+    me = api.get("/api/v1/auth/me").json()
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=uuid.UUID(me["user_id"]))
+        return month_summary(db)
+
+
+@pytest.fixture
+def staff(owner_engine, monkeypatch):
+    """`staff(api, "support")` gives the user an internal role (an operator action)."""
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "admin_require_mfa", False)
+
+    def _make(api: Api, role: str | None) -> Api:
+        with owner_engine.begin() as c:
+            c.execute(text("UPDATE users SET platform_role = :r WHERE email = :e"),
+                      {"r": role, "e": api.email})
+        return api
+    return _make
+
+
 @pytest.fixture
 def platform_admin(owner_engine, monkeypatch):
     """`platform_admin(api)` flags the user as a platform administrator (an operator action).

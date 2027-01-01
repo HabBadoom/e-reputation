@@ -29,16 +29,18 @@ from app.modules.analytics.share import _Ctx
 
 TEMPLATES = ("marketing", "sales")
 LISTS = ("insights", "weak_signals", "opportunities", "risks", "recommendations", "objections")
-PROMPTS = {"marketing": "onepage-marketing-v1", "sales": "onepage-sales-v2"}
+PROMPTS = {"marketing": "onepage-marketing-v2", "sales": "onepage-sales-v3"}
 FRICTIONS = ("complaint", "support_dissatisfaction", "boycott_intent")
 SALES_INTENTS = ("purchase_intent", "question", "comparison", *FRICTIONS)
 PERIODS = {"30d": 30, "90d": 90}
 MAX_DAYS = 366
 LANGS = {"fr": "French", "en": "English", "ar": "Modern Standard Arabic"}
 # Field limits of the answer (characters) and list sizes.
-LIMITS = {"verdict": 140, "summary": 130, "title": 70, "text": 200, "so_what": 120,
-          "ws_title": 60, "ws_text": 130, "or_title": 60, "or_text": 120, "action": 110,
-          "why": 110, "area": 40}
+# What is kept: a little over what the prompts ask for (FORMAT), so that a sentence slightly too
+# long is not cut in the middle.
+LIMITS = {"verdict": 190, "summary": 170, "title": 70, "text": 250, "so_what": 160,
+          "ws_title": 60, "ws_text": 180, "or_title": 60, "or_text": 180, "action": 150,
+          "why": 140, "area": 40}
 SIZES = {"marketing": {"insights": 5, "weak_signals": 3, "opportunities": 3, "risks": 3,
                        "recommendations": 5, "objections": 0},
          "sales": {"insights": 4, "weak_signals": 2, "opportunities": 3, "risks": 3,
@@ -97,8 +99,17 @@ def _params(query: str, start: datetime, end: datetime, brand_id: uuid.UUID) -> 
 
 # --- checks -----------------------------------------------------------------------------------
 
+# Evidence identifiers ("[F2, F16]", "(F3)", "[12]") belong to the lists, never to the text.
+_CODES = re.compile(r"\s*(?:\[\s*F?\d+(?:\s*[,;]\s*F?\d+)*\s*\]"
+                    r"|\(\s*F\d+(?:\s*[,;]\s*F?\d+)*\s*\))")
 _SENTENCE = re.compile(r"[.!?؟…](?=\s|$)")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def prose(value: Any, limit: int) -> str:
+    """A text of the AI as the reader sees it. Cleaned before its numbers are checked: the "16"
+    of "[F16]" is no figure and must not have the whole item dropped."""
+    return fit(_CODES.sub("", str(value or "")), limit)
 
 
 def fit(value: Any, limit: int) -> str:
@@ -183,6 +194,9 @@ RÈGLES
   est indispensable, et seulement s'il figure dans `facts`.
 - Chaque insight, signal, opportunité, risque et recommandation cite ses preuves : au moins
   un identifiant de `facts`, ou au moins deux identifiants de `sample`.
+- Les identifiants vont seulement dans les champs `facts` et `mentions`. N'écris jamais
+  « [F2] » ni un numéro de mention dans un texte destiné au lecteur.
+- Un titre ne répète pas le nom de sa rubrique (« Conquête : », « Risque : »).
 - Si une cause n'est pas dite dans les mentions, n'en propose pas.
 - Si `comparison_available` vaut false, ne parle d'aucune évolution.
 - Si les données sont minces, écris moins d'éléments. Une liste vide est acceptable.
@@ -332,7 +346,7 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
             if not isinstance(x, dict):
                 continue
             ev = evidence(x)
-            texts = {k: fit(x.get(k), lim) for k, lim in fields.items()}
+            texts = {k: prose(x.get(k), lim) for k, lim in fields.items()}
             if ev is None or about_rivals_only(key, ev[1]) or not all(texts.values()) \
                     or not all(numbers_ok(t, allowed) for t in texts.values()):
                 continue
@@ -342,8 +356,8 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
                 break
         return out
 
-    verdict = fit(raw.get("verdict"), LIMITS["verdict"])
-    summary = [t for t in (fit(s, LIMITS["summary"]) for s in (raw.get("summary") or [])[:3])
+    verdict = prose(raw.get("verdict"), LIMITS["verdict"])
+    summary = [t for t in (prose(s, LIMITS["summary"]) for s in (raw.get("summary") or [])[:3])
                if t and numbers_ok(t, allowed)]
     recs = []
     for r in items("recommendations", {"action": LIMITS["action"], "why": LIMITS["why"],
@@ -357,8 +371,8 @@ def check_answer(raw: dict, template: str, facts: list[dict], n_sample: int,
         q = x.get("quote_id") if isinstance(x, dict) else None
         if not isinstance(q, int) or not 0 <= q < n_sample or q in rivals:
             continue
-        texts = {"title": fit(x.get("title"), LIMITS["ws_title"]),
-                 "text": fit(x.get("text"), LIMITS["ws_text"])}
+        texts = {"title": prose(x.get("title"), LIMITS["ws_title"]),
+                 "text": prose(x.get("text"), LIMITS["ws_text"])}
         if not all(texts.values()) or not all(numbers_ok(t, allowed) for t in texts.values()):
             continue
         ms = [m for m in dict.fromkeys([q, *(x.get("mentions") or [])])
@@ -424,7 +438,7 @@ def _sales(db: Session, ctx: Any, p: ex.Params, f: af.AnalyticsFilters, prev_sta
          else None,
          "drill": {"entity_types": ["product"],
                    "sentiments": ["positive", "neutral", "negative", "mixed"]}},
-        {**sov_kpi, "id": "F5"},
+        {**{k: v for k, v in sov_kpi.items() if k != "own"}, "id": "F5"},
     ]
     facts: list[tuple[str, Any]] = []
     by_type = sorted(af.breakdown(db, f, "demand").items(), key=lambda kv: -kv[1])
@@ -452,7 +466,8 @@ def _sales(db: Session, ctx: Any, p: ex.Params, f: af.AnalyticsFilters, prev_sta
             {"key": e.entity, "label": e.entity, "v": e.volume,
              "w": e.volume / max([x.volume for x in comp.entities] + [1]),
              "strong": e.is_brand, "note": e.matrix_nss,
-             "drill": {"entity": e.entity, "entity_types": ["brand", "competitor"]}}
+             "drill": sov_kpi["own"] if sov_kpi["own"] and e.is_brand else {
+                 "entity": e.entity, "entity_types": ["brand", "competitor"]}}
             for e in comp.entities[:6]] if len(comp.entities) > 1 else []},
     ]
     facts += [(f"demand:{k}", v) for k, v in by_type]
@@ -461,6 +476,64 @@ def _sales(db: Session, ctx: Any, p: ex.Params, f: af.AnalyticsFilters, prev_sta
     facts += [(f"competitor_mentions:{e.entity}", e.volume) for e in comp.entities[:6]]
     facts += [(f"competitor_frictions:{k}", v) for k, v in conquest]
     return kpis, {"panels": panels}, facts
+
+
+def absolute(candidates: list[dict]) -> list[dict]:
+    """The signals said without the previous period, when the history is too short to compare:
+    levels instead of changes, and nothing that is only a change."""
+    out = []
+    for c in candidates:
+        k, p = c["kind"], c["params"]
+        if k in ("volume_up", "volume_down", "competitor_rising"):
+            continue
+        if k in ("nss_up", "nss_down"):
+            v = p["nss"]
+            tone = "opportunity" if v >= 10 else "risk" if v <= -10 else "info"
+            c = {**c, "kind": "nss_level", "tone": tone, "params": {"nss": v}, "drill": None}
+        elif k in ("sov_up", "sov_down"):
+            c = {**c, "kind": "sov_level", "params": {"pct": p["pct"]},
+                 "tone": "opportunity" if p["pct"] >= 50 else "info"}
+        elif k == "topic_rising":
+            c = {**c, "kind": "topic_main", "score": ins._impact(c["mentions"], 1.0, c["tone"]),  # noqa: SLF001
+                 "params": {x: p[x] for x in ("topic", "n", "neg_pct")}}
+        elif k in ("complaints", "purchase", "recommendations"):
+            c = {**c, "kind": f"{k}_level", "params": {"n": p["n"]}}
+        out.append(c)
+    return out
+
+
+def with_products(db: Session, f: af.AnalyticsFilters, comp: ex.CompetitionTab,
+                  name: str) -> ex.CompetitionTab:
+    """One line of business out of several: the brand's products stand for the brand facing the
+    competitors of that line."""
+    from app.analytics import metrics as mx
+    s = af.breakdown(db, f, "sentiment")
+    volume = sum(s.values())
+    if not volume:
+        return comp
+    rivals = [e for e in comp.entities if not e.is_brand]
+    share = mx.share_of_voice({name: volume, **{e.entity: e.volume for e in rivals}})
+    n = mx.analysed(s)
+    pos, neg = s.get("positive", 0), s.get("negative", 0)
+    mine = ex.EntityRow(
+        entity=name, is_brand=True, volume=volume, engagement=0, sov_volume=share[name],
+        sov_engagement=0.0, positive=pos, neutral=s.get("neutral", 0), negative=neg,
+        other=volume - pos - neg - s.get("neutral", 0), analysed=n,
+        nss=mx.nss(pos, neg, n, get_settings().reputation_min_sample),
+        matrix_nss=mx.nss(pos, neg, n, 1))
+    return comp.model_copy(update={"entities": [mine, *(
+        e.model_copy(update={"sov_volume": share[e.entity]}) for e in rivals)]})
+
+
+def sector_names(db: Session, p: ex.Params, lang: str) -> list[str]:
+    from app.db.models import Sector, SectorCatalog
+    out = []
+    for sid in dict.fromkeys(p.sectors):
+        row = db.get(Sector, sid)
+        ref = db.get(SectorCatalog, row.catalog_id) if row and row.catalog_id else None
+        if row:
+            out.append((getattr(ref, f"name_{lang}", None) if ref else None) or row.name)
+    return out
 
 
 def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str, query: str,
@@ -480,6 +553,11 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
     comp = ex.competition_tab(ctx=ctx, db=db, p=p)
     comp_prev = ex.competition_tab(ctx=ctx, db=db, p=_params(query, start - span, start,
                                                              brand_id))
+    products_only = bool(p.sectors) and name not in f.entities
+    if products_only:
+        comp = with_products(db, f, comp, name)
+        comp_prev = with_products(db, f.shifted(start - span, start), comp_prev, name)
+    own = {"entity_types": ["product"]}
     began = _first_collected(db, tenant_id, brand_id)
     comparable = began is not None and began <= start - span
 
@@ -498,7 +576,7 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
          "reason": None if sov is not None else "no_competitor", "sample": None,
          "coverage": None, "previous": sov_prev,
          "change": ((sov - sov_prev) / sov_prev) if sov is not None and sov_prev else None,
-         "drill": {"entity_types": ["brand", "competitor"]}},
+         "drill": {"entity_types": ["product" if products_only else "brand", "competitor"]}},
         _kpi("engagement", kp["engagement"], comparable, {}, "F4"),
         _kpi("reach", kp["reach"], comparable, {}, "F5"),
     ]
@@ -511,15 +589,20 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         "sentiment": sentiment,
         "channels": [{"key": k, "v": v} for k, v in channels],
         "sov": [{"entity": e.entity, "is_brand": e.is_brand, "v": e.volume,
-                 "pct": e.sov_volume} for e in comp.entities[:6]]
+                 "pct": e.sov_volume,
+                 "drill": own if products_only and e.is_brand else {
+                     "entity": e.entity, "entity_types": ["brand", "competitor"]}}
+                for e in comp.entities[:6]]
         if rivals else [],
     }
     extra_facts: list[tuple[str, Any]] = []
     if template == "sales":
         kpis, visuals, extra_facts = _sales(db, ctx, p, f, start - span, start, comparable,
-                                            kpis[2], comp, lang)
+                                            {**kpis[2], "own": own if products_only else None},
+                                            comp, lang)
     total = x.kpis["volume"].value or 0
-    ranked = ins.rank(int(total), ins.signals(db, f, name)[1])
+    found = ins.signals(db, f, name)[1]
+    ranked = ins.rank(int(total), found if comparable else absolute(found))
     themes, crises = watch.scan(db, f, ex._excluded_words(db, f), ex._merged_topics)  # noqa: SLF001
 
     facts: list[dict] = [{"id": k["id"], "label": k["label"], "value": k["value"],
@@ -542,9 +625,7 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
     for c in ranked:
         facts.append({"id": f"F{len(facts) + 1}", "label": f"signal:{c['kind']}",
                       "value": c["mentions"], "previous": None, "change": None,
-                      "details": c["params"] if comparable or c["kind"] in (
-                          "topic_negative", "topic_positive", "threats", "viral",
-                          "channel_negative", "competitor_better") else {}})
+                      "details": c["params"]})
     for t in themes[:8]:
         facts.append({"id": f"F{len(facts) + 1}", "label": f"theme:{t.status}:{t.label}",
                       "value": t.count, "previous": t.previous if comparable else None,
@@ -560,6 +641,7 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         "period": {"start": first.isoformat(), "end": last.isoformat(),
                    "timezone": s.analytics_timezone},
         "query": query, "comparison_available": comparable,
+        "sectors": sector_names(db, p, lang), "products_only": products_only,
         "kpis": kpis, "visuals": visuals, "analysed": analysed,
         "min_sample": s.reputation_min_sample, "total": total,
         "insufficient": analysed < s.reputation_min_sample,
@@ -607,7 +689,8 @@ def build(db: Session, tenant_id: uuid.UUID, brand_id: uuid.UUID, template: str,
         raw = ins.ask_ai(db, tenant_id, system=f"{SYSTEM_BASE}\n\n{SYSTEMS[template]}",
                          payload=payload, schema=SCHEMAS[template],
                          schema_name=f"onepage_{template}", prompt=prompt,
-                         daily_key=f"reports:onepage:{tenant_id}", per_day=20)
+                         daily_key=f"reports:onepage:{tenant_id}", per_day=20,
+                         patience=150)
         if raw is None:
             return data
         names = [name] + [e.entity for e in comp.entities]

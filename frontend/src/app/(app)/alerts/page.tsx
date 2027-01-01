@@ -69,7 +69,8 @@ function Feed() {
             return (
               <li key={a.id} className={`card p-4 ${a.status === "open" ? "" : "opacity-75"}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1 space-y-1">
+                  {/* Phone: the buttons go below the text instead of squeezing it. */}
+                  <div className="min-w-0 flex-1 basis-64 space-y-1">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                       <SeverityBadge s={a.severity} /> {title}
                     </p>
@@ -294,7 +295,7 @@ function Webhooks() {
   const rotate = useMutation({ mutationFn: (id: string) => api.post<Webhook>(`/webhooks/${id}/rotate-secret`), onSuccess: (h) => setSecret(h.secret ?? null) });
   const test = useMutation({
     mutationFn: (id: string) => api.post<{ ok: boolean; status: number | null; detail: string }>(`/webhooks/${id}/test`),
-    onSuccess: (r, id) => { setTested({ ...tested, [id]: r.ok ? t("hook.testOk", { s: r.status ?? "" }) : t("hook.testFail", { d: r.detail }) }); refresh(); },
+    onSuccess: (r, id) => { setTested({ ...tested, [id]: r.ok ? t("hook.testOk") : t("hook.testFail") }); refresh(); },
   });
   const patch = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.patch(`/webhooks/${id}`, { enabled }), onSuccess: refresh });
   const del = useMutation({ mutationFn: (id: string) => api.del(`/webhooks/${id}`), onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["alert-rules"] }); } });
@@ -329,8 +330,8 @@ function Webhooks() {
                   <p className="font-semibold">{h.name} {!h.enabled && <Badge>{t("rule.disabled")}</Badge>}</p>
                   <p className="truncate font-mono text-xs text-ink-soft" dir="ltr">{h.url}</p>
                   <p className="mt-1 text-xs text-ink-mute">
-                    {h.last_delivery_at ? t("hook.last", { d: fmtDate(h.last_delivery_at), s: h.last_status ?? "—" }) : t("hook.never")}
-                    {h.last_error && <span className="ms-2 text-signal-neg">{h.last_error}</span>}
+                    {h.last_delivery_at ? t("hook.last", { d: fmtDate(h.last_delivery_at) }) : t("hook.never")}
+                    {h.last_error && <span className="ms-2 text-signal-neg">{t("hook.lastFailed")}</span>}
                   </p>
                   {tested[h.id] && <p className="mt-1 text-xs">{tested[h.id]}</p>}
                 </div>
@@ -345,13 +346,6 @@ function Webhooks() {
           ))}
         </ul>
       )}
-      <details className="text-sm text-ink-soft">
-        <summary className="cursor-pointer font-medium">{t("hook.verifyTitle")}</summary>
-        <p className="mt-2">{t("hook.verifyBody")}</p>
-        <pre className="mt-2 overflow-x-auto rounded bg-paper-sunk p-3 font-mono text-xs" dir="ltr">{`signature = "sha256=" + HMAC_SHA256(secret, timestamp + "." + raw_body).hex()
-compare with header X-RepIntel-Signature (constant time)
-reject if |now - X-RepIntel-Timestamp| > 300 s`}</pre>
-      </details>
     </div>
   );
 }

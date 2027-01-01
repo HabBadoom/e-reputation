@@ -22,6 +22,7 @@ from app.core.logging import tenant_id_var
 from app.core.security import constant_time_eq, decode_access_token
 from app.db.models import Membership, Permission, RefreshToken, Role, RolePermission, User
 from app.db.session import get_db, set_context
+from app.modules.tenancy import permissions as member_permissions
 
 ACCESS_COOKIE = "ri_access"
 REFRESH_COOKIE = "ri_refresh"
@@ -83,6 +84,12 @@ def permissions_for_role(db: Session, role_id: uuid.UUID) -> frozenset[str]:
     return frozenset(keys)
 
 
+def permissions_for_member(db: Session, membership: Membership) -> frozenset[str]:
+    """The role's permissions plus what was given to, or withdrawn from, this member."""
+    return member_permissions.apply(permissions_for_role(db, membership.role_id),
+                                    member_permissions.overrides(db, membership.id))
+
+
 def get_auth(request: Request, db: Session = Depends(get_db)) -> AuthContext:
     token, via_cookie = _extract_token(request)
     claims = decode_access_token(token)
@@ -113,7 +120,7 @@ def get_auth(request: Request, db: Session = Depends(get_db)) -> AuthContext:
         membership_id=membership.id,
         role_key=role.key,
         role_rank=role.rank,
-        permissions=permissions_for_role(db, role.id),
+        permissions=permissions_for_member(db, membership),
         via_cookie=via_cookie,
     )
 

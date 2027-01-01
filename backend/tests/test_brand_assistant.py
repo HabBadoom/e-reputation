@@ -6,7 +6,7 @@ from pydantic import SecretStr
 from app.brand_assistant.service import build_proposal, clean_spellings
 from app.core.config import get_settings
 from app.nlp.llm import LLMResult
-from tests.conftest import drain
+from tests.conftest import drain, month_usage
 
 ANSWER = {
     "parent_spellings": [{"alias": "سيفيتال", "script": "arabic", "kind": "transliteration"},
@@ -178,7 +178,7 @@ def test_only_admins_approve_and_limits_hold(make_user, ai, custom_plan):
     # One run a day on this plan; the monthly AI quota is not used.
     r = owner.post("/api/v1/brand-assistant/drafts", json={"name": "Autre"})
     assert r.status_code == 402
-    usage = owner.get("/api/v1/billing").json()["usage_month"]
+    usage = month_usage(owner)
     assert usage.get("ai_calls", 0) == 0
 
 

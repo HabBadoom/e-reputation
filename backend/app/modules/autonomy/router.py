@@ -1,9 +1,9 @@
-"""Autonomous monitoring: what the client sees (coverage) and what the platform agents do.
+"""Autonomous monitoring: what the platform agents do for each client.
 
 Product-owner decision (2026-12-03): the client chooses nothing. Discovery, the review of
 Facebook Pages and Instagram accounts, automation settings and source management belong to the
-platform's agents (administration console). The client sees one search: the coverage of each
-project, per network, whatever collected it (Apify, YouTube API, Scanner, web search).
+platform's agents (administration console), and so does the coverage of each project, per
+network (removed from the client space on 2026-12-30).
 """
 
 import uuid
@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, require
+from app.api.deps import AuthContext
 from app.connectors.apify import ApifyConnector
 from app.connectors.serper import SerperConnector
 from app.connectors.youtube import YouTubeConnector
@@ -23,19 +23,18 @@ from app.core.errors import Conflict, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import Mention, MonitoringProject, Source, SourceSuggestion
 from app.db.session import get_db
-from app.modules.admin.router import require_platform_admin
+from app.modules.admin.roles import require_platform
 from app.modules.admin.scope import platform_tenant
 from app.modules.audit.service import record
 from app.social import auto
 
-router = APIRouter(tags=["coverage"])
 admin_router = APIRouter(prefix="/admin", tags=["admin-social"])
 
 
 # ------------------------------------------------------------------------------ coverage
 class ChannelOut(BaseModel):
     key: str                 # web, rss, facebook, instagram, youtube, tiktok, linkedin, reddit
-    status: str              # client: active | no_source; agents: + not_configured | blocked
+    status: str              # active | no_source | not_configured | blocked
     sources: int
     mentions_30d: int
     last_success_at: datetime | None
@@ -47,13 +46,6 @@ class AdminChannelOut(ChannelOut):
     pending_suggestions: int
     scanner_30d: int         # of mentions_30d, delivered by Scanner
     note: str
-
-
-class CoverageOut(BaseModel):
-    project_id: uuid.UUID
-    languages: list[str]
-    channels: list[ChannelOut]
-    not_reachable: list[str]
 
 
 class AdminCoverageOut(BaseModel):
@@ -141,25 +133,6 @@ def _coverage(db: Session, p: MonitoringProject) -> AdminCoverageOut:
                             not_reachable=NOT_REACHABLE)
 
 
-def client_coverage(c: AdminCoverageOut) -> CoverageOut:
-    """One search for the client: a network counts as covered when mentions arrive from it,
-    whoever collected them; providers, agents and review states are not shown."""
-    chans = []
-    for ch in c.channels:
-        status = "active" if ch.status == "active" or ch.mentions_30d else "no_source"
-        chans.append(ChannelOut(key=ch.key, status=status, sources=ch.sources,
-                                mentions_30d=ch.mentions_30d,
-                                last_success_at=ch.last_success_at))
-    return CoverageOut(project_id=c.project_id, languages=c.languages, channels=chans,
-                       not_reachable=c.not_reachable)
-
-
-@router.get("/monitoring-projects/{project_id}/coverage", response_model=CoverageOut)
-def coverage(project_id: uuid.UUID, ctx: AuthContext = Depends(require("monitoring:read")),
-             db: Session = Depends(get_db)) -> CoverageOut:
-    return client_coverage(_coverage(db, _project(db, ctx.tenant_id, project_id)))
-
-
 # --------------------------------------------------------------------- platform agents
 class SuggestionOut(BaseModel):
     id: uuid.UUID
@@ -206,7 +179,7 @@ def _admin_project(p: MonitoringProject) -> AdminProjectOut:
 
 
 @admin_router.get("/social/suggestions", response_model=list[SuggestionOut])
-def review_queue(ctx: AuthContext = Depends(require_platform_admin),
+def review_queue(ctx: AuthContext = Depends(require_platform("social:manage")),
                  db: Session = Depends(get_db),
                  status: Literal["pending", "accepted", "dismissed"] = "pending",
                  limit: int = Query(default=100, ge=1, le=500)) -> list[SuggestionOut]:

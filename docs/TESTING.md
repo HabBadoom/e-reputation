@@ -84,3 +84,7 @@ make test
 ## Planned
 
 Integration tests for queues/connectors (M2–3), NLP benchmark `ALGERIAN_NLP_BENCHMARK` (M4), browser tests (M6), prompt-injection and hallucination-resistance evals (M7), Playwright E2E from registration to dashboard (M3, once mentions exist).
+
+## Interface check (`backend/tests/test_ui.py`)
+
+Runs in the CI job `interface` against a real database, API and front end; skipped unless `UI_BASE_URL` is set. It signs in through the login page as owner, analyst, viewer, billing manager, support, super administrator and a team member without two-step verification, checks where each one lands and what is refused, then opens every page, the printable reports and the Scanner (French, Arabic, English; light, dark; 1280, 1040 and 390 px). `UI_STRICT=1` makes blocking findings fail the job; every finding is printed as a `UI|` line. A commit message containing `[screens]` prints contact sheets in the log (`scripts/ui-sheets.py`).

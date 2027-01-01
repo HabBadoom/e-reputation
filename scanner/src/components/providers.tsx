@@ -46,7 +46,7 @@ export function Providers({ locale, children }: { locale: Locale; children: Reac
     t: (k, v) => translate(locale, k, v),
     setLocale,
     fmtDate: (iso) =>
-      new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)),
+      new Intl.DateTimeFormat(intlLocale, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }).format(new Date(iso)),
   };
   return (
     <I18nCtx.Provider value={value}>

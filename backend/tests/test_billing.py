@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app.billing.maintenance import run_daily
 from app.core.config import get_settings
-from tests.conftest import drain, join, outbox, sent_emails
+from tests.conftest import drain, join, month_usage, outbox, sent_emails
 from tests.test_collection import _run, _setup, internet  # noqa: F401 — fixture reuse
 from tests.test_intelligence import hooks  # noqa: F401 — fixture reuse
 from tests.test_nlp import _analyze, _brand, _mention, openai  # noqa: F401 — fixture reuse
@@ -63,11 +63,11 @@ def test_billing_permissions(make_user, client):
     r = owner.get("/api/v1/billing")
     assert r.status_code == 200
     body = r.json()
-    assert body["provider"] == "manual" and body["plan"]["active"] is True
+    assert body["plan"]["active"] is True
     # The organisation's name is prefilled as legal name; legal identifiers are not invented.
     assert body["account"]["legal_name"] == "Org"
     assert set(body["missing_fields"]) == {"address", "rc", "nif", "nis", "article_imposition"}
-    assert body["usage_month"]["mentions_collected"] == 0 and body["invoices"] == []
+    assert "usage_month" not in body and body["invoices"] == []
 
 
 # ----------------------------------------------------------------------- invoices
@@ -272,7 +272,7 @@ def test_monthly_report_quota(make_user, custom_plan):
     assert r.status_code == 402 and r.json()["error"]["code"] == "plan_limit_reached"
     usage = api.get("/api/v1/billing").json()
     assert usage["usage"]["max_reports_per_month"] == 1
-    assert usage["usage_month"]["reports_generated"] == 1
+    assert month_usage(api)["reports_generated"] == 1
 
 
 def test_webhook_limit(make_user, custom_plan, hooks):  # noqa: F811
@@ -297,7 +297,7 @@ def test_ai_quota_stops_analysis_without_inventing(make_user, custom_plan, opena
     pending = next(m for m in (out[first], out[second]) if m["analysis"]["status"] == "pending")
     assert pending["analysis"]["sentiment"] is None and pending["analysed"] is False
     assert len(openai["calls"]) == 3
-    month = api.get("/api/v1/billing").json()["usage_month"]
+    month = month_usage(api)
     assert month["ai_calls"] == 3 and month["ai_tokens"] == 45
 
 
@@ -309,7 +309,7 @@ def test_mention_quota_caps_collection(make_user, custom_plan, internet):  # noq
     assert run["status"] == "completed", run
     assert run["summary"]["mention_quota_reached"] is True
     assert run["summary"]["mentions_collected"] == 2
-    month = api.get("/api/v1/billing").json()["usage_month"]
+    month = month_usage(api)
     assert month["mentions_collected"] == 2 and month["search_queries"] > 0
     assert _run(api, pid)["summary"]["mentions_collected"] == 0
 
@@ -396,7 +396,7 @@ def test_client_sheet(make_user, platform_admin, custom_plan):
                   json={"overrides": {"max_brands": 3, "max_webhooks": None}})
     assert r.status_code == 200
     limits = customer.get("/api/v1/billing").json()["plan"]["limits"]
-    assert limits["max_brands"] == 3 and limits["max_webhooks"] is None
+    assert limits["max_brands"] == 3 and "max_webhooks" not in limits
     assert customer.post("/api/v1/brands", json={"name": "Deux"}).status_code == 201
     d = admin.get(f"/api/v1/admin/tenants/{tid}").json()
     row = next(x for x in d["limits"] if x["key"] == "max_brands")

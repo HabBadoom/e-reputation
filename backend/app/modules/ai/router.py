@@ -15,11 +15,12 @@ from app.agents.orchestrator import PLAYBOOKS, finalize
 from app.agents.policy import ACTIONS, ResponseParams, execute
 from app.api.deps import AuthContext, require
 from app.billing import usage
-from app.core.errors import AppError, NotFound
+from app.core.errors import AppError, Forbidden, NotFound
 from app.core.rate_limit import get_limiter
 from app.db.models import AgentRun, AiAction, AiTask, ApprovalRequest, Brand, Mention
 from app.db.session import get_db
 from app.jobs.queue import enqueue
+from app.modules.admin.roles import active_capabilities, require_platform
 from app.modules.audit.service import record
 from app.modules.billing.entitlements import ensure_active, plan_info
 
@@ -121,6 +122,32 @@ class Decision(BaseModel):
     reply: str | None = Field(default=None, min_length=1, max_length=800)   # edited draft
 
 
+# Clients use the AI for one thing here: replies to mentions. Agents, plans, tools, models and
+# checks are shown in the console only.
+CLIENT_TASKS = ("respond_to_mention",)
+REPLY_TASKS = ("respond_to_mention", "crisis_response")
+REPLY_ACTION = "use_response"
+CLIENT_RATIONALE = ("mention_url", "mention_title", "edited_by_human")
+
+
+def _is_operator(db: Session, ctx: AuthContext) -> bool:
+    return "agents:manage" in active_capabilities(db, ctx.user_id)
+
+
+def _client_task(t: TaskOut) -> TaskOut:
+    return t.model_copy(update={"plan": [], "result": {}, "error": None})
+
+
+def _client_action(a: ActionOut) -> ActionOut:
+    return a.model_copy(update={
+        "compliance": {}, "error": None,
+        "rationale": {k: v for k, v in a.rationale.items() if k in CLIENT_RATIONALE}})
+
+
+def _reply_task():  # noqa: ANN202
+    return func.coalesce(AiTask.resolved_kind, AiTask.kind).in_(REPLY_TASKS)
+
+
 def _task_out(t: AiTask) -> TaskOut:
     return TaskOut(**{k: getattr(t, k) for k in TaskOut.model_fields})
 
@@ -145,7 +172,7 @@ def _expire(db: Session, tenant_id: uuid.UUID) -> None:
 
 
 @router.get("/agents")
-def agent_catalog(_: AuthContext = Depends(require("ai:read"))) -> dict[str, Any]:
+def agent_catalog(_: AuthContext = Depends(require_platform("agents:manage"))) -> dict[str, Any]:
     """What each agent does, its tools, timeout and version; playbooks; action policy."""
     return {
         "agents": [{"name": a.name, "version": a.version, "responsibility": a.responsibility,
@@ -161,6 +188,8 @@ def agent_catalog(_: AuthContext = Depends(require("ai:read"))) -> dict[str, Any
 @router.post("/tasks", response_model=TaskOut, status_code=202)
 def create_task(body: TaskIn, request: Request, ctx: AuthContext = Depends(require("ai:run")),
                 db: Session = Depends(get_db)) -> TaskOut:
+    if body.kind not in CLIENT_TASKS and not _is_operator(db, ctx):
+        raise Forbidden("This task is reserved to the AynPulse team")
     get_limiter().hit(f"ai:tasks:{ctx.tenant_id}", 60, 3600)
     ensure_active(db, ctx.tenant_id)
     if body.brand_id and db.scalar(select(Brand.id).where(
@@ -201,10 +230,15 @@ def create_task(body: TaskIn, request: Request, ctx: AuthContext = Depends(requi
 def list_tasks(ctx: AuthContext = Depends(require("ai:read")), db: Session = Depends(get_db),
                limit: int = Query(default=30, ge=1, le=100),
                offset: int = Query(default=0, ge=0)) -> TaskPage:
+    operator = _is_operator(db, ctx)
     stmt = select(AiTask).where(AiTask.tenant_id == ctx.tenant_id)
+    if not operator:
+        stmt = stmt.where(_reply_task())
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(AiTask.created_at.desc()).limit(limit).offset(offset))
-    return TaskPage(items=[_task_out(t) for t in rows], total=total, limit=limit, offset=offset)
+    items = [_task_out(t) for t in rows]
+    return TaskPage(items=items if operator else [_client_task(t) for t in items], total=total,
+                    limit=limit, offset=offset)
 
 
 def _get_task(db: Session, ctx: AuthContext, task_id: uuid.UUID) -> AiTask:
@@ -220,6 +254,9 @@ def get_task(task_id: uuid.UUID, ctx: AuthContext = Depends(require("ai:read")),
              db: Session = Depends(get_db)) -> TaskDetail:
     _expire(db, ctx.tenant_id)
     t = _get_task(db, ctx, task_id)
+    operator = _is_operator(db, ctx)
+    if not operator and (t.resolved_kind or t.kind) not in REPLY_TASKS:
+        raise NotFound("Task not found")
     runs = db.scalars(select(AgentRun).where(AgentRun.task_id == t.id)
                       .order_by(AgentRun.position))
     actions = db.scalars(select(AiAction).where(AiAction.task_id == t.id)
@@ -228,6 +265,10 @@ def get_task(task_id: uuid.UUID, ctx: AuthContext = Depends(require("ai:read")),
                      runs=[RunOut(**{k: getattr(r, k) for k in RunOut.model_fields})
                            for r in runs],
                      actions=[_action_out(db, a) for a in actions])
+    if not operator:
+        out = TaskDetail(**_client_task(out).model_dump(exclude={"runs", "actions"}), runs=[],
+                         actions=[_client_action(a) for a in out.actions
+                                  if a.kind == REPLY_ACTION])
     db.commit()
     return out
 
@@ -240,6 +281,8 @@ def pending_approvals(ctx: AuthContext = Depends(require("ai:read")),
                                              AiAction.status == "pending_approval")
                       .order_by(AiAction.created_at).limit(100))
     out = [_action_out(db, a) for a in rows]
+    if not _is_operator(db, ctx):
+        out = [_client_action(a) for a in out if a.kind == REPLY_ACTION]
     db.commit()
     return out
 
@@ -249,7 +292,7 @@ def _decide(db: Session, ctx: AuthContext, action_id: uuid.UUID) -> tuple[AiActi
     _expire(db, ctx.tenant_id)
     a = db.scalars(select(AiAction).where(AiAction.id == action_id,
                                           AiAction.tenant_id == ctx.tenant_id)).one_or_none()
-    if a is None:
+    if a is None or (a.kind != REPLY_ACTION and not _is_operator(db, ctx)):
         raise NotFound("Action not found")
     ap = db.scalars(select(ApprovalRequest).where(ApprovalRequest.action_id == a.id)).one_or_none()
     if ap is None or ap.status != "pending" or a.status != "pending_approval":
@@ -289,8 +332,11 @@ def approve(action_id: uuid.UUID, body: Decision, request: Request,
            target_type="ai_action", target_id=a.id,
            meta={"kind": a.kind, "result": a.status, "edited": body.reply is not None},
            request=request)
+    out = _action_out(db, a)
+    if not _is_operator(db, ctx):
+        out = _client_action(out)
     db.commit()
-    return _action_out(db, a)
+    return out
 
 
 @router.post("/actions/{action_id}/reject", response_model=ActionOut)
@@ -305,5 +351,8 @@ def reject(action_id: uuid.UUID, body: Decision, request: Request,
     _close_task_if_done(db, a.task_id)
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="ai.action_rejected",
            target_type="ai_action", target_id=a.id, meta={"kind": a.kind}, request=request)
+    out = _action_out(db, a)
+    if not _is_operator(db, ctx):
+        out = _client_action(out)
     db.commit()
-    return _action_out(db, a)
+    return out

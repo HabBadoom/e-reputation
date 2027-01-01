@@ -7,7 +7,7 @@ from sqlalchemy import text
 from app.core import totp
 from tests.conftest import (
     PASSWORD,
-    Api,
+    audit_rows,
     join,
     outbox,
     register,
@@ -85,7 +85,7 @@ def test_verification_token_cannot_reset_password(client):
 
 
 # ---------------------------------------------------------------- password reset
-def test_password_reset_flow(client):
+def test_password_reset_flow(client, owner_engine):
     api = register(client, email="reset@example.dz")
     outbox().clear()
     assert client.post("/api/v1/auth/password/forgot",
@@ -108,8 +108,7 @@ def test_password_reset_flow(client):
     assert _login(client, "reset@example.dz").status_code == 401
     fresh = _login(client, "reset@example.dz", NEW_PASSWORD)
     assert fresh.status_code == 200
-    actions = [e["action"] for e in
-               Api(client, fresh.json()).get("/api/v1/audit-logs").json()["items"]]
+    actions = [e["action"] for e in audit_rows(owner_engine, api.tenant_id)]
     assert "auth.password_reset" in actions
 
 

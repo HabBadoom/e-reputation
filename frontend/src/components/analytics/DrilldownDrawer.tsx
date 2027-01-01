@@ -1,11 +1,12 @@
 "use client";
 
 // Side panel listing the mentions of a clicked chart point: the point's filter as removable
-// chips, the total, a paginated list (recent or most engaging first), sentiment correction.
+// chips, the total, a paginated list (recent or most engaging first).
 // Escape and the overlay close it; focus stays inside and returns where it was.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { AnalysisBadges, CorrectionForm } from "@/components/analysis";
+import { AnalysisBadges } from "@/components/analysis";
+import { MentionDate } from "@/components/mention-date";
 import { useI18n } from "@/components/providers";
 import { ErrorBanner } from "@/components/ui";
 import { DRILL_KEYS, drillQuery, isEmpty, withoutKey, type Drilldown, type DrillKey } from "@/lib/analytics/drilldown";
@@ -14,6 +15,7 @@ import { fmtNumber } from "@/lib/analytics/format";
 import type { DrilldownPage, Tag } from "@/lib/analytics/types";
 import { api, type Mention } from "@/lib/api";
 import type { MessageKey } from "@/lib/i18n";
+import { useStaffCan } from "@/lib/session";
 import { useOptionLabel } from "./labels";
 
 const PAGE = 20;
@@ -60,6 +62,11 @@ export function DrilldownDrawer({ filters, point, title, onChange, onClose }: {
   const tags = useTags();
   const chip = (k: DrillKey): string => {
     const v = point[k];
+    if (k === "source") {        // the author's name, never the identifier the network gives
+      const first = q.data?.items[0];
+      const name = String(v).startsWith("name:") ? String(v).slice(5) : first?.platform ? first.publisher : String(v);
+      return `${t("an.d.source")}: ${name ?? "…"}`;
+    }
     if (k === "tag") return `${t("an.d.tag")}: ${tags.data?.find((x) => x.id === v)?.name ?? "…"}`;
     if (k === "hashtag") return `${t("an.d.hashtag")}: #${String(v)}`;
     if (k === "emoji") return `${t("an.d.emoji")}: ${String(v)}`;
@@ -129,10 +136,8 @@ export function DrilldownDrawer({ filters, point, title, onChange, onClose }: {
 }
 
 export function MentionRow({ m }: { m: Mention }) {
-  const { t, fmtDate, locale } = useI18n();
+  const { t, locale } = useI18n();
   const label = useOptionLabel();
-  const qc = useQueryClient();
-  const [correct, setCorrect] = useState(false);
   const channel = m.platform ?? (m.connector === "rss" ? "rss" : m.connector === "social" ? "social" : "web");
   const engagement = m.engagement
     ? (m.engagement.reactions ?? m.engagement.likes ?? m.engagement.score ?? 0)
@@ -142,7 +147,7 @@ export function MentionRow({ m }: { m: Mention }) {
     <li className="py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-mute">
         <span className="rounded bg-paper-sunk px-1.5 py-0.5 text-ink-soft">{label("channel", channel)}</span>
-        <span>{fmtDate(m.published_at ?? m.collected_at)}</span>
+        <MentionDate m={m} />
         <span>· {m.entity_name}</span>
         {m.domain && <span dir="auto">· {m.domain}</span>}
         {engagement !== null && <span>· {t("an.engagementN", { n: fmtNumber(engagement, locale, true) })}</span>}
@@ -152,72 +157,13 @@ export function MentionRow({ m }: { m: Mention }) {
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <AnalysisBadges a={m.analysis} />
         {m.url && <a href={m.url} target="_blank" rel="noopener noreferrer" className="text-xs text-brand hover:underline">{t("an.open")}</a>}
-        {m.analysed && !correct && (
-          <button type="button" className="text-xs text-ink-mute hover:underline" onClick={() => setCorrect(true)}>{t("an.correct")}</button>
-        )}
       </div>
-      {correct && (
-        <CorrectionForm id={m.id} a={m.analysis} onDone={() => { setCorrect(false); void qc.invalidateQueries({ queryKey: ["analytics"] }); }} />
-      )}
-      <TagEditor mentionId={m.id} current={m.tags ?? []} />
     </li>
   );
 }
 
-export const TAG_CLASS: Record<string, string> = {
-  slate: "bg-slate-100 text-slate-700", green: "bg-emerald-100 text-emerald-800", red: "bg-red-100 text-red-800",
-  amber: "bg-amber-100 text-amber-800", blue: "bg-sky-100 text-sky-800", violet: "bg-violet-100 text-violet-800",
-  pink: "bg-pink-100 text-pink-800", teal: "bg-teal-100 text-teal-800",
-};
-
+/** Tag filter: for a team member looking at a client's space (the client has no tags). */
 export function useTags() {
-  return useQuery({ queryKey: ["tags"], queryFn: () => api.get<Tag[]>("/tags"), staleTime: 60_000 });
-}
-
-/** The mention's tags: remove one, add an existing one or create a new one. */
-function TagEditor({ mentionId, current }: { mentionId: string; current: { id: string; name: string; color: string }[] }) {
-  const { t } = useI18n();
-  const qc = useQueryClient();
-  const tags = useTags();
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-  const done = () => { void qc.invalidateQueries({ queryKey: ["analytics"] }); void qc.invalidateQueries({ queryKey: ["tags"] }); };
-  const link = useMutation({ mutationFn: (id: string) => api.put(`/mentions/${mentionId}/tags/${id}`, {}), onSuccess: done });
-  const unlink = useMutation({ mutationFn: (id: string) => api.del(`/mentions/${mentionId}/tags/${id}`), onSuccess: done });
-  const create = useMutation({
-    mutationFn: async (n: string) => {
-      const tag = await api.post<Tag>("/tags", { name: n, color: "blue" });
-      await api.put(`/mentions/${mentionId}/tags/${tag.id}`, {});
-    },
-    onSuccess: () => { setName(""); setAdding(false); done(); },
-  });
-  const free = (tags.data ?? []).filter((x) => !current.some((c) => c.id === x.id));
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-      {current.map((c) => (
-        <span key={c.id} className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${TAG_CLASS[c.color] ?? TAG_CLASS.slate}`}>
-          {c.name}
-          <button type="button" aria-label={t("an.untag", { tag: c.name })} onClick={() => unlink.mutate(c.id)}>×</button>
-        </span>
-      ))}
-      {!adding ? (
-        <button type="button" className="text-xs text-ink-mute hover:underline" onClick={() => setAdding(true)}>{t("an.addTag")}</button>
-      ) : (
-        <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(name.trim()); }}>
-          {free.length > 0 && (
-            <select className="field w-auto py-0.5 text-xs" defaultValue="" aria-label={t("an.addTag")}
-                    onChange={(e) => { if (e.target.value) { link.mutate(e.target.value); setAdding(false); } }}>
-              <option value="">{t("an.pickTag")}</option>
-              {free.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          )}
-          <input className="field w-32 py-0.5 text-xs" maxLength={40} placeholder={t("an.newTag")} value={name}
-                 onChange={(e) => setName(e.target.value)} aria-label={t("an.newTag")} />
-          <button type="submit" className="text-xs text-brand hover:underline" disabled={!name.trim() || create.isPending}>{t("common.save")}</button>
-          <button type="button" className="text-xs text-ink-mute" onClick={() => setAdding(false)}>{t("common.cancel")}</button>
-        </form>
-      )}
-      <ErrorBanner error={link.error ?? unlink.error ?? create.error} />
-    </div>
-  );
+  const enabled = useStaffCan("nlp:manage");
+  return useQuery({ enabled, queryKey: ["tags"], queryFn: () => api.get<Tag[]>("/tags"), staleTime: 60_000 });
 }

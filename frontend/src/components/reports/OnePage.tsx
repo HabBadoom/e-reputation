@@ -9,6 +9,8 @@ import type { EChartsCoreOption } from "echarts/core";
 import { EChart } from "@/components/analytics/EChart";
 import { useOptionLabel } from "@/components/analytics/labels";
 import { useI18n } from "@/components/providers";
+import { ReportHeader } from "@/components/reports/ReportHeader";
+import { TRIM, trimmed } from "@/components/reports/trim";
 import type { Drilldown } from "@/lib/analytics/drilldown";
 import { fmtChange, fmtNumber, trendOf } from "@/lib/analytics/format";
 import { COLORS } from "@/lib/echarts";
@@ -27,13 +29,14 @@ interface KpiData {
 export interface OnePageData {
   id: string; status: string; template: "marketing" | "sales"; brand: string; lang: string;
   period: { start: string; end: string; timezone: string }; query: string;
+  sectors?: string[]; products_only?: boolean;
   comparison_available: boolean; kpis: KpiData[]; analysed: number; min_sample: number;
   total: number; insufficient: boolean; mode: "ai" | "signals"; generated_at: string;
   visuals: {
     // Marketing
     timeline?: { t: string; v: number }[]; granularity?: "hour" | "day";
     sentiment?: Record<string, number>; channels?: { key: string; v: number }[];
-    sov?: { entity: string; is_brand: boolean; v: number; pct: number }[];
+    sov?: { entity: string; is_brand: boolean; v: number; pct: number; drill?: Drilldown }[];
     // Sales
     panels?: { key: "demand" | "products" | "wilayas" | "rivals"; rows: PanelRow[]; label_prefix?: string }[];
   };
@@ -58,12 +61,10 @@ const SENTIMENTS = ["positive", "neutral", "negative", "mixed"] as const;
 const SENT_COLOR: Record<string, string> = {
   positive: "bg-signal-pos", neutral: "bg-ink-mute", negative: "bg-signal-neg", mixed: "bg-signal-warn",
 };
-// Lists trimmed, one item at a time and in this order, while the printed page overflows.
-const TRIM: ("weak_signals" | "opportunities" | "risks" | "insights" | "recommendations" | "summary" | "objections")[] =
-  ["weak_signals", "opportunities", "risks", "objections", "insights", "recommendations", "weak_signals", "insights",
-   "opportunities", "risks", "objections", "summary", "insights", "recommendations"];
-const MIN_LEFT: Record<string, number> = { recommendations: 3, insights: 2, summary: 1, objections: 1 };
-
+// Arabic script has no italic: slanted by the browser, it reads badly.
+const slant = (text: string) => (/[\u0600-\u06FF]/.test(text) ? "" : "italic");
+const ruleKey = (kind: string) => `op.rule.${kind.replace(/_level$/, "")}`;
+const NOW_KINDS = ["threats", "topic_negative", "channel_negative", "viral", "complaints", "complaints_level"];
 export function OnePage({ data, print = false, onDrill, onReady }: {
   data: OnePageData; print?: boolean;
   onDrill?: (d: Drilldown, title: string) => void; onReady?: () => void;
@@ -76,17 +77,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
   const tp = (k: string) => `op.${data.template}.${k}` as MessageKey;
 
   // Print: drop the last items of the lists until the page fits (never a smaller font).
-  const ai = useMemo(() => {
-    if (!data.ai) return null;
-    const copy = { ...data.ai, summary: [...data.ai.summary] } as NonNullable<OnePageData["ai"]>;
-    const lists = copy as unknown as Record<string, unknown[]>;
-    for (const k of Object.keys(lists)) if (Array.isArray(lists[k])) lists[k] = [...lists[k]];
-    for (const k of TRIM.slice(0, trim)) {
-      const list = lists[k];
-      if (Array.isArray(list) && list.length > (MIN_LEFT[k] ?? 0)) list.pop();
-    }
-    return copy;
-  }, [data.ai, trim]);
+  const ai = useMemo(() => data.ai && trimmed(data.ai, trim), [data.ai, trim]);
   useLayoutEffect(() => {
     if (!print) return;
     const el = box.current;
@@ -103,7 +94,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     tooltip: { trigger: "axis" },
     animation: !print,
     series: [{ type: "line", data: (data.visuals.timeline ?? []).map((b) => b.v), smooth: true, symbol: "none",
-               lineStyle: { width: 2, color: COLORS.brand }, areaStyle: { color: "rgba(13,107,92,0.10)" } }],
+               lineStyle: { width: 2, color: COLORS.brand }, areaStyle: { color: "rgba(22,163,74,0.12)" } }],
   }), [data.visuals.timeline, print]);
 
   const drill = (d: Drilldown | null, title: string) =>
@@ -114,6 +105,16 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     if (k.label === "share_of_voice") return `${n(k.value)} %`;
     return fmtNumber(k.value, locale, true);
   };
+  const signalParams = (x: OnePageData["signals"][number]) => {
+    const p: Record<string, string | number> = { ...x.params };
+    if (typeof p.channel === "string") p.channel = label("channel", p.channel);
+    if (typeof p.sentiment === "string") p.sentiment = label("sentiment", p.sentiment);
+    if (typeof p.topic === "string") p.topic = p.topic.replace(/_/g, " ");
+    return p;
+  };
+  // Without AI: one fixed recommendation per signal, the risks first.
+  const rules = data.signals.filter((x) => hasMessage(ruleKey(x.kind)))
+    .sort((a, b) => Number(b.tone === "risk") - Number(a.tone === "risk"));
   const quote = (ids: string[]) => ids.map((i) => data.verbatims[i]).find((v) => v && v.text);
   const s = data.visuals.sentiment ?? {};
   const sTotal = SENTIMENTS.reduce((a, k) => a + (s[k] ?? 0), 0);
@@ -125,13 +126,10 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
     <div ref={box} dir="auto"
          className={print ? "one-page-print flex flex-col gap-5 bg-paper p-12 text-[15px]"
                           : "mx-auto flex max-w-[1080px] flex-col gap-5 text-[15px]"}>
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b-4 border-brand pb-3">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-brand">{t(tp("title"))}</p>
-          <h1 className="text-3xl font-semibold">{data.brand}</h1>
-        </div>
-        <p className="text-sm text-ink-soft tabular-nums">{period}</p>
-      </header>
+      <ReportHeader kind={t(tp("title"))} title={data.brand}>
+        <p className="tabular-nums" dir="ltr">{period}</p>
+        {!!data.sectors?.length && <p>{t("op.sector", { names: data.sectors.join(", ") })}{data.products_only ? ` · ${t("op.productsOnly")}` : ""}</p>}
+      </ReportHeader>
 
       {data.insufficient && (
         <p className="rounded border border-signal-warn/50 p-3 text-sm">
@@ -157,7 +155,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
           const body = (
             <>
               <p className="text-sm text-ink-soft">{t(`op.kpi.${k.label}` as MessageKey)}</p>
-              <p className="text-2xl font-semibold tabular-nums">{kpiValue(k)}</p>
+              <p className="font-display text-3xl font-bold tabular-nums">{kpiValue(k)}</p>
               <p className="text-sm text-ink-soft">
                 {!k.available ? t(`op.reason.${k.reason ?? "na"}` as MessageKey)
                   : !data.comparison_available ? t("op.noHistory")
@@ -221,7 +219,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
         </Panel>
         <Panel title={t("op.v.sov")}>
           <Bars rows={(data.visuals.sov ?? []).map((e) => ({ key: e.entity, label: e.entity, v: e.pct, w: e.pct / 100, strong: e.is_brand,
-                                                   onClick: drill({ entity: e.entity, entity_types: ["brand", "competitor"] }, e.entity) }))}
+                                                   onClick: drill(e.drill ?? { entity: e.entity, entity_types: ["brand", "competitor"] }, e.entity) }))}
                 fmt={(v) => `${n(v)} %`} empty={t("op.noCompetitor")} />
         </Panel>
       </section>
@@ -240,7 +238,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
                         <span className="sr-only">{t(`an.insights.tone.${i.tone === "watch" ? "info" : i.tone ?? "info"}` as MessageKey)} : </span>{i.title}</p>
                       <p>{i.text}</p>
                       {i.so_what && <p className="text-ink-soft"><span className="font-medium">{t("op.soWhat")} </span>{i.so_what}</p>}
-                      {q && !print && <p className="text-sm italic text-ink-soft">« {q.text} »</p>}
+                      {q && !print && <p className={`text-sm text-ink-soft ${slant(q.text)}`} dir="auto">« {q.text} »</p>}
                     </li>
                   );
                 })}
@@ -248,9 +246,9 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
             </Panel>
           )}
           {(ai.opportunities.length > 0 || ai.risks.length > 0) && (
-            <section className="grid gap-3 md:grid-cols-2">
-              <Panel title={t(tp("opportunities"))}><Short items={ai.opportunities} tone="opportunity" /></Panel>
-              <Panel title={t(tp("risks"))}><Short items={ai.risks} tone="risk" /></Panel>
+            <section className={`grid gap-3 ${ai.opportunities.length && ai.risks.length ? "md:grid-cols-2" : ""}`}>
+              {ai.opportunities.length > 0 && <Panel title={t(tp("opportunities"))}><Short items={ai.opportunities} tone="opportunity" /></Panel>}
+              {ai.risks.length > 0 && <Panel title={t(tp("risks"))}><Short items={ai.risks} tone="risk" /></Panel>}
             </section>
           )}
           {(ai.objections?.length ?? 0) > 0 && (
@@ -262,7 +260,7 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
                     <li key={k}>
                       <p className="font-semibold">{o.title}</p>
                       <p className="text-ink-soft">{o.text}</p>
-                      {q?.text && <p className="italic text-ink-soft" dir="auto">« {q.text} »</p>}
+                      {q?.text && <p className={`text-ink-soft ${slant(q.text)}`} dir="auto">« {q.text} »</p>}
                     </li>
                   );
                 })}
@@ -292,15 +290,13 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
           )}
         </>
       ) : !data.insufficient && (
-        <Panel title={t("op.signals")}>
+        <>
+        <Panel title={t("op.insights")}>
           {data.signals.length ? (
             <ol className="space-y-2">
               {data.signals.map((x, k) => {
                 const key = `an.insight.${x.kind}`;
-                const p: Record<string, string | number> = { ...x.params };
-                if (typeof p.channel === "string") p.channel = label("channel", p.channel);
-                if (typeof p.sentiment === "string") p.sentiment = label("sentiment", p.sentiment);
-                if (typeof p.topic === "string") p.topic = p.topic.replace(/_/g, " ");
+                const p = signalParams(x);
                 return (
                   <li key={k} className="flex gap-2">
                     <span aria-hidden className={TONE[x.tone].cls}>{TONE[x.tone].mark}</span>
@@ -311,6 +307,22 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
             </ol>
           ) : <p className="text-ink-mute">{t("op.none")}</p>}
         </Panel>
+        {rules.length > 0 && (
+          <Panel title={t("op.recommendations")}>
+            <ol className="space-y-2">
+              {rules.map((x, k) => (
+                <li key={k} className="flex gap-3">
+                  <span className="font-semibold tabular-nums text-brand">{k + 1}</span>
+                  <p className="flex-1 font-semibold">{t(ruleKey(x.kind) as MessageKey, signalParams(x))}</p>
+                  <span className="shrink-0 text-sm text-ink-soft">
+                    {t(x.tone === "risk" ? "op.priority.high" : "op.priority.medium")} · {t(NOW_KINDS.includes(x.kind) ? "op.horizon.now" : "op.horizon.month")}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        )}
+        </>
       )}
 
       <footer className="mt-auto border-t border-line pt-3 text-sm text-ink-soft">
@@ -324,15 +336,15 @@ export function OnePage({ data, print = false, onDrill, onReady }: {
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="card space-y-2 p-4">
-      <h2 className="text-base font-semibold">{title}</h2>
+      <h2 className="flex items-center gap-2 text-base font-bold">
+        <span aria-hidden className="h-4 w-1 shrink-0 rounded-full bg-volt [print-color-adjust:exact]" />{title}
+      </h2>
       {children}
     </section>
   );
 }
 
 function Short({ items, tone }: { items: Item[]; tone: Tone }) {
-  const { t } = useI18n();
-  if (!items.length) return <p className="text-ink-mute">{t("op.none")}</p>;
   return (
     <ul className="space-y-2">
       {items.map((i, k) => (
@@ -355,7 +367,7 @@ function Bars({ rows, fmt, empty }: {
       {rows.map((r) => {
         const inner = (
           <>
-            <span className={`w-28 shrink-0 truncate text-start text-sm ${r.strong ? "font-semibold" : ""}`}>{r.label}</span>
+            <span className={`w-36 shrink-0 truncate text-start text-sm ${r.strong ? "font-semibold" : ""}`}>{r.label}</span>
             <span className="h-3 flex-1 overflow-hidden rounded bg-paper-sunk">
               <span className={`block h-full ${r.strong ? "bg-brand" : "bg-ink-mute"}`} style={{ width: `${Math.max(2, 100 * r.w)}%` }} />
             </span>

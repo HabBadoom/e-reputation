@@ -27,7 +27,7 @@ from app.agents.prompts import (
     planner_schema,
     planner_user,
 )
-from app.api.deps import permissions_for_role
+from app.api.deps import permissions_for_member
 from app.core.config import get_settings
 from app.db.models import AgentRun, AiAction, AiTask, Brand, Membership
 
@@ -55,7 +55,7 @@ def effective_permissions(db: Session, tenant_id: uuid.UUID, user_id: uuid.UUID 
                                             Membership.status == "active")).one_or_none()
     if m is None:
         return frozenset()
-    return permissions_for_role(db, m.role_id) & AGENT_PERMISSION_CEILING
+    return permissions_for_member(db, m) & AGENT_PERMISSION_CEILING
 
 
 def _base_ctx(db: Session, task: AiTask, perms: frozenset[str]) -> AgentContext:

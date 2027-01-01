@@ -9,18 +9,34 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, client_ip, get_auth, require
-from app.core.errors import Conflict, Forbidden, NotFound
+from app.api.deps import AuthContext, client_ip, get_auth, permissions_for_role, require
+from app.core.errors import AppError, Conflict, Forbidden, NotFound
 from app.core.security import hash_token, new_refresh_token
-from app.db.models import Invitation, Membership, Role, Tenant, User
+from app.db.models import (
+    Invitation,
+    Membership,
+    MembershipPermission,
+    Permission,
+    Role,
+    Tenant,
+    User,
+)
 from app.db.session import get_db, set_context
 from app.modules.audit.service import record
 from app.modules.auth import service as auth_service
 from app.modules.auth.router import _deliver
 from app.modules.auth.schemas import AcceptInvitationIn, TokenOut
-from app.modules.billing.entitlements import ensure_capacity, plan_info, usage
+from app.modules.billing.entitlements import (
+    CLIENT_LIMITS,
+    CLIENT_USAGE,
+    ensure_capacity,
+    for_client,
+    plan_info,
+    usage,
+)
 from app.modules.notifications.email import queue_email
 from app.modules.notifications.templates import invitation_email
+from app.modules.tenancy import permissions as member_permissions
 
 router = APIRouter(tags=["organization"])
 INVITE_TTL = timedelta(days=7)
@@ -91,9 +107,13 @@ def _role(db: Session, key: str) -> Role:
     return role
 
 
-def _assert_can_assign(ctx: AuthContext, role: Role) -> None:
+def _assert_can_assign(db: Session, ctx: AuthContext, role: Role) -> None:
     if role.rank > ctx.role_rank or (role.key == "owner" and ctx.role_key != "owner"):
         raise Forbidden("You cannot grant a role above your own")
+    # Rank is not enough for billing: an administrator reads it but does not manage it.
+    for p in permissions_for_role(db, role.id):
+        if p.startswith("billing:") and not ctx.has(p):
+            raise Forbidden(f"You cannot give access you do not have: {p}")
 
 
 def _owner_count(db: Session, tenant_id: uuid.UUID) -> int:
@@ -176,11 +196,12 @@ def change_role(membership_id: uuid.UUID, body: MemberPatch, request: Request,
     if current_role.rank >= ctx.role_rank and ctx.role_key != "owner":
         raise Forbidden("You cannot modify a member with an equal or higher role")
     new_role = _role(db, body.role)
-    _assert_can_assign(ctx, new_role)
+    _assert_can_assign(db, ctx, new_role)
     demoting_owner = current_role.key == "owner" and new_role.key != "owner"
     if demoting_owner and _owner_count(db, ctx.tenant_id) <= 1:
         raise Conflict("An organization must keep at least one owner", code="last_owner")
     m.role_id = new_role.id
+    member_permissions.clear(db, m.id)       # personal permissions belonged to the old role
     record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id, action="member.role_changed",
            target_type="membership", target_id=m.id,
            meta={"from": current_role.key, "to": new_role.key}, request=request)
@@ -188,6 +209,89 @@ def change_role(membership_id: uuid.UUID, body: MemberPatch, request: Request,
     return MemberOut(membership_id=m.id, user_id=user.id, email=user.email,
                      full_name=user.full_name, role=new_role.key, status=m.status,
                      joined_at=m.created_at)
+
+
+class MemberPermission(BaseModel):
+    key: str
+    from_role: bool        # what the role gives
+    granted: bool          # what applies to this member
+    editable: bool         # the caller holds it, so may give or withdraw it
+
+
+class MemberPermissionsOut(BaseModel):
+    role: str
+    items: list[MemberPermission]
+
+
+class MemberPermissionsIn(BaseModel):
+    permissions: dict[str, bool] = Field(max_length=50)
+
+
+def _member_permissions(db: Session, ctx: AuthContext, m: Membership, role: Role,
+                        editable: bool) -> MemberPermissionsOut:
+    base = permissions_for_role(db, role.id)
+    now = member_permissions.apply(base, member_permissions.overrides(db, m.id))
+    reach = base | member_permissions.DELEGABLE.keys()
+    return MemberPermissionsOut(role=role.key, items=[
+        MemberPermission(key=k, from_role=k in base, granted=k in now,
+                         editable=editable and ctx.has(k))
+        for k, needs in member_permissions.DELEGABLE.items() if needs in reach])
+
+
+def _may_edit(ctx: AuthContext, m: Membership, role: Role) -> bool:
+    return (m.user_id != ctx.user_id and role.key != "owner"
+            and (role.rank < ctx.role_rank or ctx.role_key == "owner"))
+
+
+@router.get("/members/{membership_id}/permissions", response_model=MemberPermissionsOut)
+def member_permission_list(membership_id: uuid.UUID,
+                           ctx: AuthContext = Depends(require("members:manage")),
+                           db: Session = Depends(get_db)) -> MemberPermissionsOut:
+    m, role, _user = _member(db, ctx.tenant_id, membership_id)
+    return _member_permissions(db, ctx, m, role, _may_edit(ctx, m, role))
+
+
+@router.put("/members/{membership_id}/permissions", response_model=MemberPermissionsOut)
+def set_member_permissions(membership_id: uuid.UUID, body: MemberPermissionsIn, request: Request,
+                           ctx: AuthContext = Depends(require("members:manage")),
+                           db: Session = Depends(get_db)) -> MemberPermissionsOut:
+    """Give or withdraw permissions for one member. Only the listed keys change; nobody gives
+    or withdraws what they do not hold, nor changes themselves, an owner or an equal role."""
+    m, role, _user = _member(db, ctx.tenant_id, membership_id)
+    if not _may_edit(ctx, m, role):
+        raise Forbidden("You cannot change the permissions of this member")
+    base = permissions_for_role(db, role.id)
+    before = member_permissions.apply(base, member_permissions.overrides(db, m.id))
+    after = set(before)
+    for key, on in body.permissions.items():
+        if key not in member_permissions.DELEGABLE:
+            raise AppError(f"This permission cannot be set per member: {key}",
+                           code="validation_error", status_code=422)
+        if on == (key in before):
+            continue
+        if not ctx.has(key):
+            raise Forbidden(f"You cannot give access you do not have: {key}")
+        (after.add if on else after.discard)(key)
+    for key in sorted(after & member_permissions.DELEGABLE.keys()):
+        if member_permissions.DELEGABLE[key] not in after:
+            raise AppError(f"{key} needs {member_permissions.DELEGABLE[key]}",
+                           code="permission_dependency", status_code=422)
+    if after != before:
+        ids = dict(db.execute(select(Permission.key, Permission.id).where(
+            Permission.key.in_(member_permissions.DELEGABLE))).tuples().all())
+        member_permissions.clear(db, m.id)
+        for key in sorted(after ^ base):
+            db.add(MembershipPermission(
+                membership_id=m.id, permission_id=ids[key], tenant_id=ctx.tenant_id,
+                effect="allow" if key in after else "deny", granted_by=ctx.user_id))
+        db.flush()
+        record(db, tenant_id=ctx.tenant_id, actor_user_id=ctx.user_id,
+               action="member.permissions_changed", target_type="membership", target_id=m.id,
+               meta={"given": sorted(after - before), "withdrawn": sorted(before - after)},
+               request=request)
+    out = _member_permissions(db, ctx, m, role, True)
+    db.commit()
+    return out
 
 
 @router.delete("/members/{membership_id}", status_code=204)
@@ -229,7 +333,7 @@ def create_invitation(body: InviteIn, request: Request,
                       ctx: AuthContext = Depends(require("members:manage")),
                       db: Session = Depends(get_db)) -> InviteOut:
     role = _role(db, body.role)
-    _assert_can_assign(ctx, role)
+    _assert_can_assign(db, ctx, role)
     email = body.email.lower()
     already = db.scalar(
         select(func.count()).select_from(Membership).join(User, User.id == Membership.user_id)
@@ -325,5 +429,5 @@ def get_plan(ctx: AuthContext = Depends(require("tenant:read")),
              db: Session = Depends(get_db)) -> PlanOut:
     p = plan_info(db, ctx.tenant_id)
     return PlanOut(plan_key=p.key, plan_name=p.name, status=p.status,
-                   trial_ends_at=p.trial_ends_at, limits=p.limits,
-                   usage=usage(db, ctx.tenant_id))
+                   trial_ends_at=p.trial_ends_at, limits=for_client(p.limits, CLIENT_LIMITS),
+                   usage=for_client(usage(db, ctx.tenant_id), CLIENT_USAGE))

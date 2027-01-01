@@ -106,17 +106,19 @@ def create_draft(db: Session, tenant_id: uuid.UUID, *, currency: str, lines: lis
 
 def draft_from_subscription(db: Session, tenant_id: uuid.UUID, created_by: uuid.UUID | None
                             ) -> Invoice:
-    """One line for the current plan at its active price for the subscription's currency
-    and interval. Fails clearly if the administrator has not set that price."""
+    """One line for the current plan: the amount agreed with the client, otherwise the plan's
+    active price for the subscription's currency and interval. Fails clearly without either."""
     sub = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).one()
     plan = db.get(Plan, sub.plan_id)
     acct = db.get(BillingAccount, tenant_id)
     currency = sub.currency or (acct.currency if acct else "DZD")
     interval = sub.billing_interval or "month"
-    price = db.scalars(select(PlanPrice).where(
-        PlanPrice.plan_id == sub.plan_id, PlanPrice.currency == currency,
-        PlanPrice.billing_interval == interval, PlanPrice.is_active)).one_or_none()
-    if price is None:
+    amount = sub.contract_amount_minor
+    if amount is None:
+        amount = db.scalar(select(PlanPrice.amount_minor).where(
+            PlanPrice.plan_id == sub.plan_id, PlanPrice.currency == currency,
+            PlanPrice.billing_interval == interval, PlanPrice.is_active))
+    if amount is None:
         raise InvoiceError(f"No active {interval} price in {currency} for plan {plan.key}")
     start = (sub.current_period_start or datetime.now(UTC)).date()
     end = (sub.current_period_end.date() if sub.current_period_end else
@@ -125,7 +127,7 @@ def draft_from_subscription(db: Session, tenant_id: uuid.UUID, created_by: uuid.
     return create_draft(
         db, tenant_id, currency=currency, created_by=created_by, period=(start, end),
         lines=[LineIn(f"Abonnement {plan.name} ({label}) — du {start:%d/%m/%Y} au {end:%d/%m/%Y}",
-                      Decimal(1), price.amount_minor)])
+                      Decimal(1), amount)])
 
 
 def seller_snapshot() -> dict[str, str]:

@@ -4,6 +4,7 @@
 export interface CloudItem {
   key: string; label: string; count: number; positive: number; neutral: number; negative: number;
   previous?: number;   // "Tendances": mentions in the previous period
+  share?: number; previousShare?: number;   // % of the mentions, now and then
   weight?: number;     // what the size follows (default: count; "Tendances": the increase)
 }
 

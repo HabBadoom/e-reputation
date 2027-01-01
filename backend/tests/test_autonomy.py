@@ -23,7 +23,7 @@ from app.social.auto import (
     tiktok_candidate,
     youtube_candidate,
 )
-from tests.conftest import drain
+from tests.conftest import audit_rows, drain, month_usage
 from tests.test_social import OLD, S, apify, make_user, no_automation, youtube  # noqa: F401
 
 FB_GROUP_RESULTS = [
@@ -273,8 +273,7 @@ def test_discovery_groups_automatic_pages_and_accounts_to_agents(  # noqa: F811
     assert api.post(f"{base}/{other['id']}/dismiss").json()["status"] == "dismissed"
     assert len([s for s in _queue(api) if s["tenant_id"] == api.tenant_id]) == 1
     # Decisions are written to the organisation's audit log
-    audit = api.get("/api/v1/audit-logs", params={"limit": 50}).json()
-    actions = {a["action"] for a in (audit["items"] if isinstance(audit, dict) else audit)}
+    actions = {a["action"] for a in audit_rows(owner_engine, api.tenant_id)}
     assert {"platform.social_source_added", "platform.social_suggestion_dismissed",
             "platform.discovery"} <= actions
 
@@ -388,7 +387,7 @@ def test_instagram_account_posts_and_comments(make_user, apify):  # noqa: F811
     assert ig["réseau lent à Oran"]["parent_mention_id"] == post["id"]
     assert ig["pareil"]["parent_mention_id"] == ig["réseau lent à Oran"]["id"]
     assert ig["pareil"]["author_url"] == "https://www.instagram.com/sara/"
-    usage = api.get("/api/v1/billing").json()["usage_month"]
+    usage = month_usage(api)
     assert usage["instagram_posts"] == 3 and usage["instagram_comments"] == 1
 
 
@@ -425,6 +424,10 @@ def test_scanner_deliveries_are_shown_as_their_network(make_user, owner_engine):
     sid = _scanner_mention(owner_engine, api, b["id"],
                            url="https://scanner.aynpulse/collection/123", domain="scanner.aynpulse",
                            platform="instagram")
+    # Coverage, for the agents: the delivered mention counts for Instagram
+    cov = api.get(f"{S(api)}/monitoring-projects/{p['id']}/coverage").json()
+    ch = {c["key"]: c for c in cov["channels"]}
+    assert ch["instagram"]["mentions_30d"] == 1 and ch["instagram"]["scanner_30d"] == 1
     _client(api, owner_engine)
     m = next(x for x in api.get("/api/v1/mentions").json()["items"] if x["id"] == sid)
     assert m["collection_method"] == "social" and m["verification_status"] == "social_record"
@@ -437,19 +440,12 @@ def test_scanner_deliveries_are_shown_as_their_network(make_user, owner_engine):
     filtered = api.get("/api/v1/mentions", params={"verification": "social_record"}).json()
     assert [x["id"] for x in filtered["items"]] == [sid]
     rows = list(csv.reader(io.StringIO(api.get("/api/v1/mentions/export.csv").text)))
-    assert rows[1][11:13] == ["social", "social_record"]
+    assert not {"method", "verification", "agreement"} & set(rows[0])   # how it works: not shown
+    assert len(rows[1]) == len(rows[0])
     assert "scanner" not in api.get("/api/v1/mentions/export.csv").text.lower()
     dash = api.get("/api/v1/dashboard/summary").json()["mention_stats"]
     assert {x["key"] for x in dash["by_method"]} == {"social"}
     assert all(x["key"] != "scanner.aynpulse" for x in dash["top_domains"])
-
-    # Coverage: Instagram counts as covered through the delivered mention
-    cov = api.get(f"/api/v1/monitoring-projects/{p['id']}/coverage").json()
-    ch = {c["key"]: c for c in cov["channels"]}
-    assert ch["instagram"]["mentions_30d"] == 1 and ch["instagram"]["status"] == "active"
-    assert set(ch["instagram"]) == {"key", "status", "sources", "mentions_30d",
-                                    "last_success_at"}
-    assert "scanner" not in ch and "scanner" not in json.dumps(cov).lower()
 
 
 def test_coverage_for_the_agents(make_user, apify, youtube, google):  # noqa: F811
@@ -467,10 +463,8 @@ def test_coverage_for_the_agents(make_user, apify, youtube, google):  # noqa: F8
     assert ch["instagram"]["pending_suggestions"] == 2
     assert ch["linkedin"]["status"] == "no_source"
     assert "facebook_search" in cov["not_reachable"]
-    client = api.get(f"/api/v1/monitoring-projects/{p['id']}/coverage").json()
-    assert {c["key"] for c in client["channels"]} == set(ch)
-    assert make_user().get(f"/api/v1/monitoring-projects/{p['id']}/coverage"
-                           ).status_code == 404
+    # Not part of the client space.
+    assert api.get(f"/api/v1/monitoring-projects/{p['id']}/coverage").status_code == 404
 
 
 
@@ -517,7 +511,7 @@ def test_variants_from_ai_are_validated(make_user, monkeypatch):
     assert [(v["alias"], v["origin"]) for v in out["variants"]] == [("جيزي", "ai"),
                                                                     ("djezi", "ai")]
     assert "<data>" in calls[0]["messages"][1]["content"]
-    usage = api.get("/api/v1/billing").json()["usage_month"]
+    usage = month_usage(api)
     assert usage["ai_calls"] == 1 and usage["ai_tokens"] == 50
 
 

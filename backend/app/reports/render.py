@@ -8,9 +8,11 @@ from zoneinfo import ZoneInfo
 
 from app.core.config import get_settings
 from app.reports.i18n import tr
+from app.reports.identity import font_faces, logo
 
-COLORS = {"positive": "#2f7d4f", "negative": "#b3261e", "neutral": "#8a9a96",
-          "other": "#d9d6cc"}
+# The chart colours of the interface (frontend lib/echarts.ts).
+COLORS = {"positive": "#16a34a", "negative": "#e0413a", "neutral": "#94a3b8",
+          "other": "#cbd5e1"}
 
 
 def _d(v: datetime | None, with_time: bool = False) -> str:
@@ -43,8 +45,8 @@ def chart_svg(series: list[dict[str, Any]], loc: str, width: int = 700, height: 
     for frac in (0, 0.5, 1):
         y = pad_t + h - h * frac
         parts.append(f'<line x1="{pad_l}" x2="{width - 8}" y1="{y:.1f}" y2="{y:.1f}" '
-                     f'stroke="#e6e3da" stroke-width="1"/>'
-                     f'<text x="{pad_l - 6}" y="{y + 4:.1f}" font-size="10" fill="#6b7d79" '
+                     f'stroke="#dde3ea" stroke-width="1"/>'
+                     f'<text x="{pad_l - 6}" y="{y + 4:.1f}" font-size="10" fill="#596475" '
                      f'text-anchor="end">{round(peak * frac)}</text>')
     for i, r in enumerate(series):
         x = pad_l + i * step + (step - bar) / 2
@@ -66,7 +68,7 @@ def chart_svg(series: list[dict[str, Any]], loc: str, width: int = 700, height: 
             x, anchor = pad_l, "start"
         elif i == n - 1:
             x, anchor = width - 8, "end"
-        parts.append(f'<text x="{x:.1f}" y="{height - 8}" font-size="10" fill="#6b7d79" '
+        parts.append(f'<text x="{x:.1f}" y="{height - 8}" font-size="10" fill="#596475" '
                      f'text-anchor="{anchor}">{escape(str(series[i]["day"]))}</text>')
     parts.append("</svg>")
     legend = "".join(
@@ -105,32 +107,43 @@ def _table(head: list[str], rows: list[list[str]], loc: str) -> str:
 
 
 CSS = """
-@page { size: A4; margin: 16mm 14mm; }
+@page { size: A4; margin: 12mm 12mm 16mm; }
 * { box-sizing: border-box; }
-body { font-family: "DejaVu Sans", "Noto Sans", "Noto Naskh Arabic", Arial, sans-serif;
-       color: #0f1f1c; font-size: 11.5px; line-height: 1.45; margin: 0; }
-h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 22px 0 8px;
-  padding-bottom: 4px; border-bottom: 2px solid #0d6b5c; break-after: avoid; }
-.meta { color: #50625e; font-size: 11px; } .muted { color: #6b7d79; }
+body { font-family: "Plex", "Plex Arabic", "DejaVu Sans", "Noto Sans", "Noto Naskh Arabic", Arial,
+         sans-serif; color: #0b1220; font-size: 11.5px; line-height: 1.5; margin: 0;
+       -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+h1, h2, .kv { font-family: "Grotesk", "Plex Arabic", "Plex", Arial, sans-serif; font-weight: 700; }
+.top { background: #0b1220; color: #fff; border-radius: 12px; border-bottom: 5px solid #b6ff3b;
+       padding: 18px 22px 16px; margin-bottom: 18px; }
+.top svg { display: block; margin-bottom: 14px; }
+h1 { font-size: 23px; line-height: 1.25; letter-spacing: -.02em; margin: 0 0 6px; }
+.meta { color: #a8b3c4; font-size: 11px; } .muted { color: #596475; }
+h2 { font-size: 15px; margin: 22px 0 9px; break-after: avoid; display: flex; align-items: center; }
+h2::before { content: ""; width: 5px; height: 15px; border-radius: 3px; background: #b6ff3b;
+             margin-inline-end: 8px; }
+[dir=rtl] h1 { letter-spacing: 0; }
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.kpi { border: 1px solid #dcdad2; border-radius: 6px; padding: 8px 10px; break-inside: avoid; }
-.kl { font-size: 10px; color: #50625e; text-transform: uppercase; letter-spacing: .03em; }
-.kv { font-size: 20px; font-weight: bold; margin-top: 2px; } .ks { font-size: 10px; color: #6b7d79; }
+.kpi { border: 1px solid #dde3ea; border-radius: 10px; padding: 9px 11px; break-inside: avoid; }
+.kl { font-size: 10px; color: #3b4658; text-transform: uppercase; letter-spacing: .03em; }
+[dir=rtl] .kl { letter-spacing: 0; }
+.kv { font-size: 23px; line-height: 1.25; margin-top: 2px; } .ks { font-size: 10px; color: #596475; }
 table { width: 100%; border-collapse: collapse; font-size: 11px; }
-th, td { text-align: start; padding: 5px 6px; border-bottom: 1px solid #ecebe6; vertical-align: top; }
-th { background: #f6f5f1; font-weight: bold; }
-.mention { border-inline-start: 3px solid #dcdad2; padding: 4px 10px; margin: 0 0 8px; break-inside: avoid; }
-.mt { font-weight: bold; } .mx { margin: 2px 0; } .mm { font-size: 10px; color: #6b7d79; }
+th, td { text-align: start; padding: 6px 7px; border-bottom: 1px solid #dde3ea; vertical-align: top; }
+th { background: #eaeef3; color: #3b4658; font-weight: 600; } tr { break-inside: avoid; }
+.mention { border-inline-start: 3px solid #037844; background: #f4f6f9; border-radius: 6px;
+           padding: 7px 11px; margin: 0 0 8px; break-inside: avoid; }
+.mt { font-weight: 600; } .mx { margin: 2px 0; } .mm { font-size: 10px; color: #596475; }
 .url { word-break: break-all; }
-.legend { margin-top: 4px; font-size: 10px; color: #50625e; }
+.legend { margin-top: 4px; font-size: 10px; color: #3b4658; }
 .lg { margin-inline-end: 12px; } .lg i { display: inline-block; width: 9px; height: 9px;
-  margin-inline-end: 4px; vertical-align: middle; }
+  border-radius: 2px; margin-inline-end: 4px; vertical-align: middle; }
 ul { padding-inline-start: 18px; margin: 0; } li { margin-bottom: 4px; }
-.sev { font-weight: bold; }
+li::marker { color: #037844; }
 """
 
 
-def render_html(d: dict[str, Any]) -> str:
+def render_html(d: dict[str, Any], embed_fonts: bool = False) -> str:
+    """`embed_fonts`: for the PDF; the HTML file stays light and uses the reader's fonts."""
     loc = d["locale"]
     s = get_settings()
     t, p = d["totals"], d["previous"]
@@ -161,15 +174,9 @@ def render_html(d: dict[str, Any]) -> str:
     topic_rows = [[x["topic"], str(x["day"]), str(x["count"]), _n(float(x["expected"])),
                    _n(float(x["z"]))] + ([x["brand"]] if d["brand"] is None else [])
                   for x in d["topics"]]
-    crisis_rows = [[c["brand"], c["severity"], tr(loc, "status." + c["status"]),
+    crisis_rows = [[c["brand"], tr(loc, "sev." + c["severity"].lower()), tr(loc, "status." + c["status"]),
                     _d(c["started_at"], True), _d(c["resolved_at"], True) or "—",
                     str(c["peak_negative"])] for c in d["crises"]]
-    h = d["health"]
-    limits = [tr(loc, "lim.coverage"),
-              tr(loc, "lim.undated", n=t["undated"]),
-              tr(loc, "lim.unanalysed", n=t["unanalysed"], u=t["uncertain"]),
-              tr(loc, "lim.sources", n=h["sources"], f=h["failing_sources"], r=h["failed_runs"]),
-              tr(loc, "lim.ai")]
     recs = [tr(loc, "rec." + code, **vals) for code, vals in d["recommendations"]]
 
     sections = [
@@ -200,13 +207,6 @@ def render_html(d: dict[str, Any]) -> str:
         sections += [comp, mentions, topics]
     else:
         sections += [mentions, topics, comp]
-    sections += [
-        f'<h2>{escape(tr(loc, "limitations"))}</h2><ul>'
-        + "".join(f"<li>{escape(x)}</li>" for x in limits) + "</ul>",
-        f'<h2>{escape(tr(loc, "methodology"))}</h2><p>'
-        + escape(tr(loc, "meth.body", min=s.reputation_min_sample, days=s.trend_baseline_days))
-        + "</p>",
-    ]
     title = tr(loc, "title." + d["kind"])
     subject = d["brand"] or tr(loc, "all_brands")
     c = " : " if loc == "fr" else ": "
@@ -216,6 +216,7 @@ def render_html(d: dict[str, Any]) -> str:
             f'{escape(tr(loc, "generated"))}{c}<span dir="ltr">{_d(d["generated_at"], True)}'
             f"</span>")
     return (f'<!doctype html><html lang="{loc}" dir="{direction}"><head><meta charset="utf-8">'
-            f"<title>{escape(title)} — {escape(subject)}</title><style>{CSS}</style></head>"
-            f"<body><h1>{escape(title)} — {escape(subject)}</h1>"
-            f'<div class="meta">{meta}</div>{"".join(sections)}</body></html>')
+            f"<title>{escape(title)} — {escape(subject)}</title>"
+            f"<style>{font_faces() if embed_fonts else ''}{CSS}</style></head>"
+            f'<body><header class="top">{logo(24)}<h1>{escape(title)} — {escape(subject)}</h1>'
+            f'<div class="meta">{meta}</div></header>{"".join(sections)}</body></html>')

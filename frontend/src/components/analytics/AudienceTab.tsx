@@ -10,7 +10,7 @@ import {
   emojiDrill, hashtagDrill, heatDrill, sourceDrill, topicDrill, wordDrill, type Drilldown,
 } from "@/lib/analytics/drilldown";
 import { toApiQuery, type PageFilters } from "@/lib/analytics/filters";
-import { fmtNumber, fmtPercent } from "@/lib/analytics/format";
+import { fmtDay, fmtNumber } from "@/lib/analytics/format";
 import type { AudienceTab as Data } from "@/lib/analytics/types";
 import { api } from "@/lib/api";
 import { CATEGORICAL, COLORS } from "@/lib/echarts";
@@ -22,8 +22,6 @@ import { GeographyCard } from "./SpreadCards";
 import { CloudLegend, WordCloud, type CloudItem } from "./WordCloud";
 
 type CloudTab = "words" | "hashtags" | "emojis";
-
-const SENT: Record<string, string> = { positive: COLORS.positive, negative: COLORS.negative, neutral: COLORS.neutral, none: COLORS.mute };
 
 /** NSS −100…+100 → red … grey … green. */
 function nssColor(nss: number | null): string {
@@ -50,8 +48,9 @@ export function AudienceTab({ filters, onDrill }: {
   });
   const x = q.data;
   const r20 = useRef<EChartHandle>(null), r22a = useRef<EChartHandle>(null), r22b = useRef<EChartHandle>(null);
-  const r23 = useRef<EChartHandle>(null), r25 = useRef<EChartHandle>(null);
+  const r23 = useRef<EChartHandle>(null);
   const n = (v: number) => fmtNumber(v, locale);
+  const day = (iso: string) => fmtDay(iso, locale, x?.period.timezone ?? "Africa/Algiers");
   const [cloudTab, setCloudTab] = useState<CloudTab>("words");
   const [trending, setTrending] = useState(false);     // "Tendances": terms used more than before
   const cloud = useMemo<CloudItem[]>(() => {
@@ -60,7 +59,7 @@ export function AudienceTab({ filters, onDrill }: {
     if (trending) {
       const tr = x.trends?.[cloudTab] ?? [];
       return tr.map((w) => ({ key: w.word, label: label(w.word), count: w.count, previous: w.previous,
-                              weight: w.count - w.previous,
+                              weight: w.rise, share: w.share, previousShare: w.previous_share,
                               positive: w.positive, neutral: w.neutral, negative: w.negative }));
     }
     const src = cloudTab === "words" ? x.words : cloudTab === "hashtags" ? (x.hashtag_cloud ?? []) : (x.emoji_cloud ?? []);
@@ -77,7 +76,7 @@ export function AudienceTab({ filters, onDrill }: {
     return {
       tooltip: { formatter: (p: { dataIndex: number; name: string }) => {
         const c = x.topics.find((k) => k.topic === p.name);
-        return c ? `${c.topic}<br/>${t("an.k.volume")} : ${n(c.volume)}<br/>NSS : ${c.nss === null ? t("an.reason.sample_too_small") : n(c.nss)}` : p.name;
+        return c ? `${c.topic}<br/>${t("an.k.volume")} : ${n(c.volume)}<br/>${t("an.k.nss")} : ${c.nss === null ? t("an.reason.sample_too_small") : n(c.nss)}` : p.name;
       } },
       series: [{ type: "treemap", roam: false, nodeClick: false, breadcrumb: { show: false },
                  width: "100%", height: "100%", top: 0, left: 0,
@@ -128,27 +127,6 @@ export function AudienceTab({ filters, onDrill }: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, days, locale]);
 
-  const influencers = useMemo<EChartsCoreOption | null>(() => {
-    const items = (x?.influencers ?? []).filter((i) => i.rate !== null);
-    if (!items.length) return null;
-    return {
-      grid: { left: 56, right: 24, top: 16, bottom: 44 },
-      tooltip: { formatter: (p: { dataIndex: number }) => {
-        const i = items[p.dataIndex];
-        return `${i.label} (${label("channel", i.channel)})<br/>${t("an.followers")} : ${n(i.followers)}<br/>`
-          + `${t("an.k.volume")} : ${n(i.mentions)} · ${t("an.k.engagement")} : ${n(i.engagement)}<br/>`
-          + `${t("an.engRate")} : ${fmtPercent(i.rate, locale, 2)}`;
-      } },
-      xAxis: { type: "log", name: t("an.followers"), nameLocation: "middle", nameGap: 28, logBase: 10 },
-      yAxis: { type: "value", name: t("an.engRate"), axisLabel: { formatter: (v: number) => `${v} %` } },
-      series: [{ type: "scatter", symbolSize: (v: number[]) => 8 + Math.min(24, Math.sqrt(v[2] ?? 1) * 4),
-                 label: { show: items.length <= 12, position: "top", formatter: (p: { dataIndex: number }) => items[p.dataIndex].label, fontSize: 11 },
-                 data: items.map((i) => ({ value: [i.followers, Math.round((i.rate ?? 0) * 10000) / 100, i.mentions],
-                                           itemStyle: { color: SENT[i.sentiment] ?? COLORS.mute, opacity: 0.85 } })) }],
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [x, locale, t, label]);
-
   if (q.isLoading) {
     return <div className="grid gap-4 lg:grid-cols-2" aria-busy="true">
       {[0, 1, 2, 3].map((i) => <ChartState key={i} kind="loading" height={300} />)}
@@ -157,12 +135,11 @@ export function AudienceTab({ filters, onDrill }: {
   if (q.error || !x) return <ChartState kind="error" height={200} onRetry={() => void q.refetch()} />;
   if (!x.total) return <ChartState kind="empty" height={200} />;
 
-  const influencersWithRate = x.influencers.filter((i) => i.rate !== null);
   return (
     <div className="space-y-4" aria-busy={q.isFetching}>
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title={t("an.c20")} info={t("an.i.c20")} chart={r20} file="topics-treemap"
-                   data={{ columns: [t("an.col.topic"), t("an.k.volume"), t("an.s.positive"), t("an.s.negative"), "NSS"],
+                   data={{ columns: [t("an.col.topic"), t("an.k.volume"), t("an.s.positive"), t("an.s.negative"), t("an.k.nss")],
                            rows: x.topics.map((c) => [c.topic, c.volume, c.positive, c.negative, c.nss]) }}>
           {treemap ? (
             <EChart ref={r20} option={treemap} height={320} label={t("an.c20")}
@@ -197,10 +174,15 @@ export function AudienceTab({ filters, onDrill }: {
           </div>
           {cloud.length ? (
             <>
-              <WordCloud items={cloud} total={x.total} height={340} label={t("an.c21")} fmt={n} words={cloudWords}
+              <WordCloud items={cloud} total={trending ? x.trends?.total ?? 0 : x.total} height={340} label={t("an.c21")} fmt={n} words={cloudWords}
                          onPick={(w) => onDrill(cloudTab === "words" ? wordDrill(w.key) : cloudTab === "hashtags" ? hashtagDrill(w.key) : emojiDrill(w.key),
                                                 `${t("an.c21")} — ${w.label}`)} />
               <CloudLegend words={cloudWords} />
+              {trending && x.trends?.start && x.trends.end && x.trends.previous_start && (
+                <p className="mt-2 text-center text-xs text-ink-mute">
+                  {t("an.cloud.compared", { a: day(x.trends.start), b: day(x.trends.end), c: day(x.trends.previous_start) })}
+                </p>
+              )}
             </>
           ) : <ChartState kind="empty" height={340}
                           message={trending ? (x.trends?.comparable ? t("an.cloud.noRise") : t("an.cloud.noHistory"))
@@ -241,7 +223,7 @@ export function AudienceTab({ filters, onDrill }: {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ChartCard title={t("an.c24")} info={t("an.i.c24")} file="top-sources"
-                   data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.k.volume"), t("an.k.engagement"), "NSS"],
+                   data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.k.volume"), t("an.k.engagement"), t("an.k.nss")],
                            rows: x.sources.map((s) => [s.label, label("channel", s.channel), s.volume, s.engagement, s.nss]) }}>
           {x.sources.length ? (
             <table className="w-full text-sm">
@@ -250,7 +232,7 @@ export function AudienceTab({ filters, onDrill }: {
                   <th scope="col" className="pb-2 text-start font-medium">{t("an.col.source")}</th>
                   <th scope="col" className="pb-2 text-end font-medium">{t("an.k.volume")}</th>
                   <th scope="col" className="pb-2 text-end font-medium">{t("an.k.engagement")}</th>
-                  <th scope="col" className="pb-2 text-end font-medium">NSS</th>
+                  <th scope="col" className="pb-2 text-end font-medium">{t("an.k.nss")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -274,13 +256,40 @@ export function AudienceTab({ filters, onDrill }: {
           ) : <ChartState kind="empty" height={200} />}
         </ChartCard>
 
-        <ChartCard title={t("an.c25")} info={t("an.i.c25")} chart={r25} file="influencers"
-                   data={{ columns: [t("an.col.source"), t("an.col.channel"), t("an.followers"), t("an.k.volume"), t("an.k.engagement"), t("an.engRate")],
-                           rows: x.influencers.map((i) => [i.label, label("channel", i.channel), i.followers, i.mentions, i.engagement, i.rate === null ? null : fmtPercent(i.rate, locale, 2)]) }}>
-          {influencers ? (
-            <EChart ref={r25} option={influencers} height={320} label={t("an.c25")}
-                    onClick={(p) => { const i = influencersWithRate[p.dataIndex]; if (i) onDrill(sourceDrill(i.source), `${t("an.c25")} — ${i.label}`); }} />
-          ) : <ChartState kind="unavailable" height={300} message={t("an.noInfluencer")} />}
+        <ChartCard title={t("an.c25")} info={t("an.i.c25")} file="influencers"
+                   data={{ columns: [t("an.col.person"), t("an.col.channel"), t("an.col.messages"), t("an.col.reactions"), t("an.followers"), t("an.col.tone")],
+                           rows: x.influencers.map((i) => [i.label, label("channel", i.channel), i.mentions, i.engagement, i.followers, i.sentiment === "none" ? null : label("sentiment", i.sentiment)]) }}>
+          {x.influencers.length ? (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-ink-mute">
+                  <th scope="col" className="pb-2 text-start font-medium">{t("an.col.person")}</th>
+                  <th scope="col" className="pb-2 text-end font-medium">{t("an.col.messages")}</th>
+                  <th scope="col" className="pb-2 text-end font-medium">{t("an.col.reactions")}</th>
+                  <th scope="col" className="pb-2 text-end font-medium">{t("an.col.tone")}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {x.influencers.slice(0, 15).map((i) => (
+                  <tr key={`${i.channel}:${i.source}`} className="hover:bg-paper-sunk">
+                    <td className="py-1.5">
+                      <button type="button" className="text-start hover:underline" onClick={() => onDrill(sourceDrill(i.source), `${t("an.c25")} — ${i.label}`)}>
+                        <span dir="auto" className="font-medium">{i.label}</span>
+                        <span className="ms-2 text-xs text-ink-mute">
+                          {label("channel", i.channel)}{i.followers ? ` · ${fmtNumber(i.followers, locale, true)} ${t("an.followers").toLowerCase()}` : ""}
+                        </span>
+                      </button>
+                    </td>
+                    <td className="py-1.5 text-end tabular-nums">{n(i.mentions)}</td>
+                    <td className="py-1.5 text-end tabular-nums">{fmtNumber(i.engagement, locale, true)}</td>
+                    <td className={`py-1.5 text-end ${i.sentiment === "positive" ? "text-signal-pos" : i.sentiment === "negative" ? "text-signal-neg" : "text-ink-mute"}`}>
+                      {i.sentiment === "none" ? "—" : label("sentiment", i.sentiment)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <ChartState kind="empty" height={200} message={t("an.noInfluencer")} />}
         </ChartCard>
       </div>
     </div>

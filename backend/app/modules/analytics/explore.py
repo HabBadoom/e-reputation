@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.analytics import filters as af
 from app.analytics import metrics as mx
 from app.api.deps import AuthContext, require
+from app.collection.networks import network_of
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
 from app.db.models import (
@@ -25,12 +26,12 @@ from app.db.models import (
     CrisisEvent,
     Mention,
     MentionAnalysis,
-    MentionTag,
-    MentionTagLink,
     TrendEvent,
 )
 from app.db.session import get_db
-from app.modules.analytics import watch
+from app.modules.admin.roles import in_team
+from app.modules.analytics import spread, watch
+from app.modules.analytics.annotations import tags_of
 from app.modules.mentions.router import MentionOut, _out
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -139,18 +140,26 @@ def _sector_names(db: Session, ctx: AuthContext, p: Params,
                   chosen: tuple[str, ...]) -> tuple[str, ...]:
     """A sector = its products and its competitors (plus the brand's competitors that have no
     sector: they compete in every line); several sectors add up. Combined with any entities
-    already chosen."""
+    already chosen. The brand itself belongs to no sector in particular: its own mentions are
+    left out, unless every sector of the brand is chosen, which is the whole brand."""
     from app.db.models import Competitor, Product, Sector
     names: set[str] = set()
+    brands: set[uuid.UUID] = set()
     for sid in dict.fromkeys(p.sectors):
         sector = db.get(Sector, sid)
         if sector is None or sector.tenant_id != ctx.tenant_id or (
                 p.brand_id and sector.brand_id != p.brand_id):
             raise NotFound("Sector not found")
+        brands.add(sector.brand_id)
         names |= set(db.scalars(select(Product.name).where(Product.sector_id == sector.id)))
         names |= set(db.scalars(select(Competitor.name).where(
             Competitor.brand_id == sector.brand_id,
             (Competitor.sector_id == sector.id) | Competitor.sector_id.is_(None))))
+    for b in brands:
+        if set(db.scalars(select(Sector.id).where(Sector.brand_id == b))) <= set(p.sectors):
+            for model in (Product, Competitor):
+                names |= set(db.scalars(select(model.name).where(model.brand_id == b)))
+            names |= set(db.scalars(select(Brand.name).where(Brand.id == b)))
     if chosen:
         names &= set(chosen)
     return tuple(sorted(names)) or (" ",)   # empty: a name no entity has (names are trimmed)
@@ -747,7 +756,7 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
 
     sql, params = af.where(f)
     rows = db.execute(text(f"""
-        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+        SELECT {af.SOURCE} AS source, max({af.NAME}) AS name, max(m.domain) AS domain,
                max({af.CHANNEL}) AS channel, max(m.author_url) AS url,
                count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') AS negative,
                count(*) AS total, coalesce(sum({af.ENGAGEMENT}), 0) AS engagement
@@ -760,7 +769,8 @@ def crisis_tab(ctx: AuthContext = Depends(require("mentions:read")),
         label=(r.name or r.domain or r.source) if r.channel not in ("web", "rss")
         else (r.domain or r.source),
         url=r.url if r.channel not in ("web", "rss") else f"https://{r.domain}" if r.domain
-        else None) for r in rows if r.source and r.source != "scanner.aynpulse"]
+        else None) for r in rows if r.source and r.source != "scanner.aynpulse"
+        and not network_of(r.source)]        # "facebook.com" is not an account
     themes, detected = watch.scan(db, f, _excluded_words(db, f), _merged_topics)
     crises = db.scalars(select(CrisisEvent).where(
         CrisisEvent.tenant_id == ctx.tenant_id, CrisisEvent.last_detected_at >= f.start,
@@ -796,10 +806,12 @@ def _emerging(db: Session, tenant_id: uuid.UUID, f: af.AnalyticsFilters) -> list
 
 TOP_WORDS = 100            # word cloud (Talkwalker-like, 0.32.0)
 TOP_CLOUD_TAGS = 60        # hashtag and emoji clouds, and each "Tendances" cloud
+TREND_SPAN = timedelta(days=2)     # collected at least, to compare its two halves
 TREND_MIN = 2              # mentions in the period for a term to count as rising
 TOP_TAGS = 10
 TOP_SOURCES = 15
 TOP_INFLUENCERS = 50
+MIN_ALONE = 3                   # messages without any reaction before their author counts
 
 
 class TopicCell(BaseModel):
@@ -819,12 +831,20 @@ class WordOut(BaseModel):
 
 
 class TrendTerm(WordOut):
-    previous: int                    # mentions using it in the previous period of same length
+    previous: int                    # mentions using it in the period compared with
+    share: float                     # % of the mentions, now and then
+    previous_share: float
+    rise: float                      # size in the cloud
 
 
 class CloudTrends(BaseModel):
-    """Word cloud, "Tendances" mode: terms used more than in the previous period."""
-    comparable: bool                 # collection covers the previous period
+    """Word cloud, "Tendances" mode: terms used more than before. `comparable` False: less than
+    two days collected. Compared: [start, end) with [previous_start, start)."""
+    comparable: bool
+    start: datetime | None = None
+    end: datetime | None = None
+    previous_start: datetime | None = None
+    total: int = 0                   # mentions of [start, end)
     words: list[TrendTerm] = []
     hashtags: list[TrendTerm] = []
     emojis: list[TrendTerm] = []
@@ -854,14 +874,15 @@ class SourceRow(BaseModel):
 
 
 class Influencer(BaseModel):
+    """Someone who drives the discussion on social networks."""
     source: str
     label: str
     channel: str
-    followers: int
+    followers: int | None       # only some networks give it
     mentions: int
-    engagement: int
+    engagement: int             # reactions, comments and shares their messages received
     rate: float | None          # average engagement per mention / followers
-    sentiment: str              # dominant drawn sentiment, or "none"
+    sentiment: str              # dominant sentiment, "mixed" on a tie, or "none"
 
 
 class AudienceTab(BaseModel):
@@ -930,6 +951,111 @@ def _label(name: str | None, domain: str | None, source: str, channel: str) -> s
     return source[5:] if source.startswith("name:") else (domain or source)
 
 
+# Names that hide the person: they would add strangers together.
+_NO_NAME = re.compile(r"anonym|مجهول|^\W*$"
+                      r"|^(utilisateur|user|membre|member)( (facebook|youtube|tiktok))?$"
+                      r"|^(facebook|youtube|tiktok) user$", re.IGNORECASE)
+# The name Facebook gives to anonymous members of a group: "WarmBlueberry9058".
+_NICKNAME = re.compile(r"[A-Z][a-z]+[A-Z][a-z]+\d{3,5}")
+# What an official page adds to the name of its brand ("Djezzy Algérie", "Djezzy Officiel").
+_OFFICIAL = {"algerie", "algeria", "dz", "officiel", "officielle", "official", "page",
+             "الجزاير", "الرسميه", "الرسمية"}
+
+
+def _own_names(db: Session, f: af.AnalyticsFilters) -> set[str]:
+    """Names and spellings of the organisation's brands and products, normalised."""
+    from app.collection.text import normalize_for_match
+    from app.db.models import BrandAlias, Product
+    names = [*db.scalars(select(Brand.name).where(Brand.tenant_id == f.tenant_id)),
+             *db.scalars(select(BrandAlias.alias).join(Brand, Brand.id == BrandAlias.brand_id)
+                         .where(Brand.tenant_id == f.tenant_id))]
+    for name, aliases in db.execute(select(Product.name, Product.aliases).where(
+            Product.tenant_id == f.tenant_id)):
+        names += [name, *(aliases or [])]
+    return {_bare(normalize_for_match(n)) for n in names if n} - {""}
+
+
+def _bare(name: str) -> str:
+    return " ".join(w for w in re.sub(r"[\W_]+", " ", name).split() if w not in _OFFICIAL)
+
+
+def _drivers(db: Session, f: af.AnalyticsFilters) -> list[Influencer]:
+    """Who drives the discussion: authors on social networks ranked by what their messages
+    brought (reactions, comments, shares) plus the messages themselves. Followers are a detail:
+    Facebook and YouTube do not give them. Messages nobody answered drive nothing, unless
+    they keep coming (MIN_ALONE). The organisation's own pages, unnamed and anonymous authors
+    are left out."""
+    from app.collection.text import normalize_for_match
+    sql, params = af.where(f)
+    scan = "m.raw->'scanner'->>"
+    rows = db.execute(text(f"""
+        WITH base AS (
+            SELECT m.id, m.parent_mention_id AS parent, {scan}'entry_id' AS entry,
+                   {scan}'parent_entry_id' AS parent_entry, {af.SOURCE} AS source,
+                   {af.CHANNEL} AS channel, {af.NAME} AS publisher, m.author_followers,
+                   {af.SENTIMENT} AS s,
+                   coalesce({af.ENGAGEMENT}, coalesce(({scan}'reactions')::numeric, 0)
+                     + coalesce(({scan}'comments')::numeric, 0)
+                     + coalesce(({scan}'shares')::numeric, 0)) AS eng,
+                   coalesce((m.engagement->>'comments')::numeric,
+                            (m.engagement->>'replies')::numeric,
+                            ({scan}'comments')::numeric, 0) AS said
+            {sql}),
+        answers AS (SELECT parent AS id, count(*) AS n FROM base WHERE parent IS NOT NULL
+                    GROUP BY 1),
+        scanned AS (SELECT parent_entry AS entry, count(*) AS n FROM base
+                    WHERE parent_entry IS NOT NULL GROUP BY 1)
+        SELECT b.source, b.channel, max(b.publisher) AS name,
+               max(b.author_followers) AS followers, count(*) AS volume,
+               -- comments read but not counted by the network are added
+               sum(b.eng + greatest(0, coalesce(a.n, 0) + coalesce(c.n, 0) - b.said)) AS eng,
+               count(*) FILTER (WHERE b.s = 'positive') AS pos,
+               count(*) FILTER (WHERE b.s = 'neutral') AS neu,
+               count(*) FILTER (WHERE b.s = 'negative') AS neg,
+               count(*) FILTER (WHERE b.s = 'mixed') AS mixed
+        FROM base b LEFT JOIN answers a ON a.id = b.id LEFT JOIN scanned c ON c.entry = b.entry
+        WHERE b.channel NOT IN ('web', 'rss') AND b.source IS NOT NULL
+          AND b.publisher IS NOT NULL
+        GROUP BY 1, 2"""), params).all()  # noqa: S608
+    own = _own_names(db, f)
+    out: list[Influencer] = []
+    for r in sorted(rows, key=lambda r: (-(int(r.eng) + int(r.volume)), -int(r.volume), r.name)):
+        volume, engagement = int(r.volume), int(r.eng)
+        if (not engagement and volume < MIN_ALONE) or _NO_NAME.search(r.name.strip()) \
+                or (r.channel == "facebook" and _NICKNAME.fullmatch(r.name.strip())) \
+                or _bare(normalize_for_match(r.name)) in own:
+            continue
+        counts = sorted((("positive", int(r.pos)), ("neutral", int(r.neu)),
+                         ("negative", int(r.neg))), key=lambda c: -c[1])
+        if not counts[0][1]:
+            tone = "mixed" if r.mixed else "none"
+        else:
+            tone = "mixed" if counts[0][1] == counts[1][1] else counts[0][0]
+        followers = int(r.followers) if r.followers else None
+        out.append(Influencer(
+            source=r.source, label=r.name, channel=r.channel,
+            followers=followers, mentions=volume, engagement=engagement,
+            rate=round(engagement / volume / followers, 5) if followers else None,
+            sentiment=tone))
+        if len(out) >= TOP_INFLUENCERS:
+            break
+    return out
+
+
+def _trend_window(start: datetime, end: datetime, previous_start: datetime,
+                  first: datetime | None) -> tuple[datetime, datetime, datetime] | None:
+    """(start of the period compared with, start, end) for the trends. None when there is less
+    than TREND_SPAN collected."""
+    if first is None:
+        return None
+    if first <= previous_start:
+        return previous_start, start, end
+    start, end = max(start, first), min(end, datetime.now(UTC))
+    if end - start < TREND_SPAN:
+        return None
+    return start, start + (end - start) / 2, end
+
+
 @router.get("/audience", response_model=AudienceTab)
 def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
                  db: Session = Depends(get_db), p: Params = Depends()) -> AudienceTab:
@@ -964,13 +1090,20 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
     words = cloud(af.WORDS, TOP_WORDS, True)
 
     # "Tendances": terms used by at least TREND_MIN mentions and more than in the previous
-    # period, ranked by the increase. Only when collection already covered that period.
+    # period, in number or in share of the mentions, ranked by the increase. When collection
+    # does not cover the previous period yet, the days collected are cut in two halves: the
+    # second is compared with the first.
     scope = [Mention.tenant_id == f.tenant_id]
     if f.brand_id:
         scope.append(Mention.brand_id == f.brand_id)
     first = db.scalar(select(func.min(Mention.collected_at)).where(*scope))
-    comparable = first is not None and first <= ps
-    sql_p, params_p = af.where(f.shifted(ps, pe))
+    window = _trend_window(f.start, f.end, ps, first)
+    comparable = window is not None
+    before_from, now_from, now_to = window or (ps, f.start, f.end)
+    sql_n, params_n = af.where(f.shifted(now_from, now_to))
+    sql_p, params_p = af.where(f.shifted(before_from, now_from))
+    total_n = int(db.scalar(text(f"SELECT count(*) {sql_n}"), params_n) or 0) if window else 0
+    total_p = int(db.scalar(text(f"SELECT count(*) {sql_p}"), params_p) or 0) if window else 0
 
     def rising(col: str, stopped: bool) -> list[TrendTerm]:
         if not comparable:
@@ -981,24 +1114,34 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
                    count(DISTINCT id) FILTER (WHERE s = 'positive') AS pos,
                    count(DISTINCT id) FILTER (WHERE s = 'negative') AS neg,
                    count(DISTINCT id) FILTER (WHERE s = 'neutral') AS neu
-            FROM (SELECT m.id AS id, unnest({col}) AS k, {af.SENTIMENT} AS s {sql}) x
+            FROM (SELECT m.id AS id, unnest({col}) AS k, {af.SENTIMENT} AS s {sql_n}) x
             {cond}
             GROUP BY k HAVING count(DISTINCT id) >= :min
             ORDER BY n DESC, k LIMIT 3000"""),  # noqa: S608
-            {**params, "stop": stop, "min": TREND_MIN}).all()
+            {**params_n, "stop": stop, "min": TREND_MIN}).all()
         if not now:
             return []
         before = dict(db.execute(text(f"""
             SELECT k, count(DISTINCT id) FROM (SELECT m.id AS id, unnest({col}) AS k {sql_p}) x
             WHERE k = ANY(CAST(:keys AS text[])) GROUP BY k"""),  # noqa: S608
             {**params_p, "keys": [r.k for r in now]}).all())
-        up = [TrendTerm(word=r.k, count=int(r.n), previous=int(before.get(r.k, 0)),
-                        positive=int(r.pos), negative=int(r.neg), neutral=int(r.neu))
-              for r in now if int(r.n) > int(before.get(r.k, 0))]
-        up.sort(key=lambda t: (-(t.count - t.previous), -t.count, t.word))
+        up = []
+        for r in now:
+            n, old = int(r.n), int(before.get(r.k, 0))
+            rise = max(n - old, n - old * total_n / total_p if total_p else n)
+            if rise >= 1:
+                up.append(TrendTerm(
+                    word=r.k, count=n, previous=old, share=round(100 * n / total_n, 1),
+                    previous_share=round(100 * old / total_p, 1) if total_p else 0,
+                    rise=round(rise, 2), positive=int(r.pos), negative=int(r.neg),
+                    neutral=int(r.neu)))
+        up.sort(key=lambda t: (-t.rise, -t.count, t.word))
         return up[:TOP_CLOUD_TAGS]
 
-    trends = CloudTrends(comparable=comparable, words=rising(af.WORDS, True),
+    trends = CloudTrends(comparable=comparable, total=total_n,
+                         start=now_from if window else None, end=now_to if window else None,
+                         previous_start=before_from if window else None,
+                         words=rising(af.WORDS, True),
                          hashtags=rising("m.hashtags", False), emojis=rising("m.emojis", False))
     hashtag_cloud = cloud("m.hashtags", TOP_CLOUD_TAGS, False)
     emoji_cloud = cloud("m.emojis", TOP_CLOUD_TAGS, False)
@@ -1016,15 +1159,13 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
             for w, h, n in af.cross(db, f, ["weekday", "hour"])]
 
     rows = db.execute(text(f"""
-        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+        SELECT {af.SOURCE} AS source, max({af.NAME}) AS name, max(m.domain) AS domain,
                max({af.CHANNEL}) AS channel, count(*) AS volume,
                coalesce(sum({af.ENGAGEMENT}), 0) AS engagement,
                count(*) FILTER (WHERE {af.SENTIMENT} = 'positive') AS pos,
                count(*) FILTER (WHERE {af.SENTIMENT} = 'negative') AS neg,
                count(*) FILTER (WHERE {af.SENTIMENT} IN ('positive','negative','neutral','mixed'))
-                 AS analysed,
-               max(m.author_followers) AS followers,
-               count(*) FILTER (WHERE {af.SENTIMENT} = 'neutral') AS neu
+                 AS analysed
         {sql} GROUP BY 1"""), params).all()
     rows = [r for r in rows if r.source and r.source != "scanner.aynpulse"]
     sources = [SourceRow(
@@ -1032,26 +1173,14 @@ def audience_tab(ctx: AuthContext = Depends(require("mentions:read")),
         volume=int(r.volume), engagement=int(r.engagement), positive=int(r.pos),
         negative=int(r.neg), nss=mx.nss(int(r.pos), int(r.neg), int(r.analysed), m))
         for r in sorted(rows, key=lambda r: (-int(r.volume), -int(r.engagement)))[:TOP_SOURCES]]
-    influencers = []
-    for r in sorted((r for r in rows if r.followers), key=lambda r: -int(r.followers)):
-        counts = {"positive": int(r.pos), "neutral": int(r.neu), "negative": int(r.neg)}
-        dominant = max(counts, key=lambda k: counts[k]) if any(counts.values()) else "none"
-        followers = int(r.followers)
-        rate = (int(r.engagement) / int(r.volume) / followers) if followers else None
-        influencers.append(Influencer(
-            source=r.source, label=_label(r.name, r.domain, r.source, r.channel),
-            channel=r.channel, followers=followers, mentions=int(r.volume),
-            engagement=int(r.engagement), rate=round(rate, 5) if rate is not None else None,
-            sentiment=dominant))
-        if len(influencers) >= TOP_INFLUENCERS:
-            break
     return AudienceTab(
         period=PeriodOut(start=f.start, end=f.end, previous_start=ps, previous_end=pe,
                          granularity=mx.granularity(f.start, f.end),
                          timezone=get_settings().analytics_timezone),
         total=total, topics=topics, words=words, hashtag_cloud=hashtag_cloud,
         emoji_cloud=emoji_cloud, trends=trends, hashtags=tagstats("m.hashtags"),
-        emojis=tagstats("m.emojis"), heatmap=heat, sources=sources, influencers=influencers)
+        emojis=tagstats("m.emojis"), heatmap=heat, sources=sources,
+        influencers=_drivers(db, f))
 
 
 # --- P9: geography and propagation ----------------------------------------------------------
@@ -1103,29 +1232,41 @@ def geography(ctx: AuthContext = Depends(require("mentions:read")),
         wilayas=sorted(rows, key=lambda r: (-r.count, r.code)))
 
 
-MAX_NODES = 150
-
-
 class Spread(BaseModel):
     source: str
     label: str
     channel: str
     published_at: datetime | None
-    url: str
+    url: str                        # "" when the address is unknown
+    same_text: bool                 # exact copy of the first publication, else a close text
+    via: str                        # whose article the post links to ("" when unknown)
+    hours: float                    # after the first publication
+    comments: int
+    reactions: int
+    shares: int
 
 
 class Cascade(BaseModel):
-    id: uuid.UUID                   # the original mention
+    id: uuid.UUID                   # the first publication
     title: str
     url: str
-    origin: Spread                  # "patient zero": the first to publish it
+    origin: Spread                  # the first to publish it
     reposts: list[Spread]
-    hours_to_last: float | None     # spread duration
+    hours_to_last: float            # spread duration
+    public: int                     # comments, reactions and shares, all publications
+
+
+class MediaFlow(BaseModel):
+    source: str                     # medium where the stories started (web, facebook…)
+    target: str                     # medium that relayed them
+    stories: int
+    relays: int
+    hours: float                    # usual delay before the first relay there (median)
 
 
 class Conversation(BaseModel):
     id: uuid.UUID
-    excerpt: str
+    excerpt: str                    # "" when only comments of the post are known
     url: str
     channel: str
     label: str
@@ -1134,62 +1275,18 @@ class Conversation(BaseModel):
 
 class Propagation(BaseModel):
     cascades: list[Cascade]
+    flows: list[MediaFlow]
     conversations: list[Conversation]
 
 
 @router.get("/propagation", response_model=Propagation)
 def propagation(ctx: AuthContext = Depends(require("mentions:read")),
-                db: Session = Depends(get_db), p: Params = Depends()) -> Propagation:
-    """How stories spread: articles taken up by other sites (reposts of the same content,
-    first publisher first) and the social posts that drew the most comments."""
+                db: Session = Depends(get_db), p: Params = Depends()) -> dict[str, Any]:
+    """How stories spread (spread.py): first publication, relays in order, public response;
+    and the posts that drew the most comments."""
     f = _resolve(db, ctx, p)
-    sql, params = af.where(f)
-    cols = (f"m.id, m.title, m.url, m.domain, m.publisher, {af.SOURCE} AS source, "
-            f"{af.CHANNEL} AS channel, {af.TIME} AS at")
-    origins = {r.id: r for r in db.execute(text(f"""
-        SELECT {cols}, (SELECT count(*) FROM mentions d WHERE d.duplicate_of = m.id) AS n
-        {sql} AND EXISTS (SELECT 1 FROM mentions d WHERE d.duplicate_of = m.id)
-        ORDER BY n DESC, at LIMIT 10"""), params)}  # noqa: S608
-    reposts: dict[uuid.UUID, list[Any]] = {}
-    if origins:
-        for r in db.execute(text(f"""
-                SELECT m.duplicate_of AS origin, {cols} FROM mentions m
-                LEFT JOIN mention_analysis a ON a.mention_id = m.id
-                WHERE m.tenant_id = :tenant AND m.duplicate_of = ANY(CAST(:ids AS uuid[]))
-                ORDER BY at LIMIT :cap"""),  # noqa: S608
-                {"tenant": ctx.tenant_id, "ids": [str(i) for i in origins], "cap": MAX_NODES,
-                 "tz": params["tz"]}):
-            reposts.setdefault(r.origin, []).append(r)
-
-    def spread(r: Any) -> Spread:
-        lbl = (r.domain or r.source) if r.channel in ("web", "rss") else (
-            r.publisher or (r.source[5:] if (r.source or "").startswith("name:") else
-                            (r.domain or r.source or "")))
-        return Spread(source=r.source or "", label=lbl or "", channel=r.channel,
-                      published_at=r.at, url=r.url)
-
-    cascades = []
-    for oid, o in origins.items():
-        rs = reposts.get(oid, [])
-        # patient zero = the earliest publication among the original and its reposts
-        everyone = sorted([o, *rs], key=lambda r: (r.at is None, r.at))
-        first, others = everyone[0], everyone[1:]
-        last = max((r.at for r in everyone if r.at), default=None)
-        hours = round((last - first.at).total_seconds() / 3600, 1) if last and first.at else None
-        cascades.append(Cascade(id=oid, title=o.title or "", url=o.url, origin=spread(first),
-                                reposts=[spread(r) for r in others], hours_to_last=hours))
-    conv = db.execute(text(f"""
-        SELECT m.id, left(coalesce(nullif(m.title, ''), m.original_text), 160) AS excerpt, m.url,
-               {af.CHANNEL} AS channel, m.publisher, m.domain, {af.SOURCE} AS source,
-               (SELECT count(*) FROM mentions c WHERE c.parent_mention_id = m.id) AS n
-        {sql} AND {af.CONTENT} = 'post'
-          AND EXISTS (SELECT 1 FROM mentions c WHERE c.parent_mention_id = m.id)
-        ORDER BY n DESC LIMIT 10"""), params)  # noqa: S608
-    conversations = [Conversation(
-        id=r.id, excerpt=r.excerpt or "", url=r.url, channel=r.channel,
-        label=r.publisher or (r.domain if r.domain != "scanner.aynpulse" else "") or "",
-        comments=int(r.n)) for r in conv]
-    return Propagation(cascades=cascades, conversations=conversations)
+    cascades, flows, conversations = spread.propagation(db, f, set(_excluded_words(db, f)))
+    return {"cascades": cascades, "flows": flows, "conversations": conversations}
 
 
 class PressSource(BaseModel):
@@ -1225,7 +1322,7 @@ def press_review(ctx: AuthContext = Depends(require("mentions:read")),
     sentiment = {str(k): int(v) for k, v in af.breakdown(db, f, "sentiment").items() if k}
     sql, params = af.where(f)
     rows = db.execute(text(f"""
-        SELECT {af.SOURCE} AS source, max(m.publisher) AS name, max(m.domain) AS domain,
+        SELECT {af.SOURCE} AS source, max({af.NAME}) AS name, max(m.domain) AS domain,
                max({af.CHANNEL}) AS channel, count(*) AS n
         {sql} GROUP BY 1 ORDER BY n DESC LIMIT 12"""), params).all()  # noqa: S608
     sources = [PressSource(label=_label(r.name, r.domain, r.source, r.channel),
@@ -1257,12 +1354,7 @@ def _page(db: Session, ctx: AuthContext, f: af.AnalyticsFilters, d: af.Drilldown
         .join(Brand, Brand.id == Mention.brand_id)
         .outerjoin(MentionAnalysis, MentionAnalysis.mention_id == Mention.id)
         .where(Mention.tenant_id == ctx.tenant_id, Mention.id.in_(ids)))}
-    tags: dict[uuid.UUID, list[dict[str, str]]] = {}
-    for mid, tid, name, color in db.execute(
-            select(MentionTagLink.mention_id, MentionTag.id, MentionTag.name, MentionTag.color)
-            .join(MentionTag, MentionTag.id == MentionTagLink.tag_id)
-            .where(MentionTagLink.mention_id.in_(ids)).order_by(MentionTag.name)):
-        tags.setdefault(mid, []).append({"id": str(tid), "name": name, "color": color})
+    tags = tags_of(db, ids) if in_team(db, ctx) else {}
     items = []
     for i in ids:
         if i in rows:

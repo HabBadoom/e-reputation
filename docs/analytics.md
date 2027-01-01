@@ -126,9 +126,9 @@ The live feed of negative mentions is the drill-down endpoint itself (`d_sentime
 - `hashtags` and `emojis`: the top 10, with average engagement.
 - `heatmap`: weekday × hour.
 - `sources`: the top 15 accounts or sites, with volume, engagement and NSS.
-- `influencers`: accounts with a public follower count, with followers, mentions, engagement, rate (average engagement per mention / followers) and dominant sentiment.
+- `influencers`: who drives the discussion on social networks, ranked by engagement received (reactions, comments, shares, plus comments collected under their posts; Scanner counts included) + their own messages. Followers and rate only when the network gives them. Left out: fewer than 3 messages without any reaction, unnamed or anonymous authors (Facebook group nicknames such as "WarmBlueberry9058" included), and the pages named like the organisation's brands or products.
 
-`geography` (P9) returns the total, the number of mentions naming a wilaya, and per wilaya the count, positive, negative and NSS. `propagation` (P9) returns up to 10 stories taken up by other sites (origin, reposts in order, hours to the last) and the 10 most commented posts.
+`geography` (P9) returns the total, the number of mentions naming a wilaya, and per wilaya the count, positive, negative and NSS. `propagation` (P9, `app/modules/analytics/spread.py`) returns up to 10 stories: the first publication, then every relay in order of date (exact copies, and close texts: half of the title's words in common, 4 at least, within 7 days, or a post giving the address of an article of the story, `via`), each with its delay and its comments, reactions and shares; who copied whom is not known and not claimed. A post nobody relayed counts when it was commented or shared. `flows` counts, over all stories, the relays from the medium where stories started to each medium that relayed them, with the median delay. Editions of one site are one publisher; search engines are ignored. It also returns the 10 most commented posts: comments reported by the network or the Scanner, or collected, whichever is higher; posts that do not name the brand are listed for the comments that do. Zone filter: a publication of unknown zone is kept when its story, or a comment under it, is in the chosen zone. The latest 3,000 publications of the period are read.
 
 Specification for the other tabs:
 
@@ -184,7 +184,7 @@ Each chart has a pure `toDrilldown(params)` (frontend, tested) that produces the
   - `GET /analytics/export.csv?tab=…&sep=;|,|tab` exports every block of a tab with the page filters (UTF-8 with BOM, spreadsheet formulas neutralised).
   - `GET /analytics/insights` returns rule-based findings: anomalies, changes of 30 % or more on a base of at least 10, NSS moves of 10 points or more, the channel bringing the largest change, a channel with at least 40 % negative mentions, boycott or escalation intents, complaints, emerging topics, the dominant emotion. Each comes with its drill-down. They are computed from the same aggregates as the charts, with no AI call: free, instant and checkable. The AI agent can later rephrase them.
   - `/analytics/views` stores saved views (named page filters shared in the organization, at most 50). A view can be e-mailed weekly (last 7 days) or monthly (last 30 days) to members, by the daily maintenance: key figures and a link to the view.
-  - `/print/analytics` is the white-label printable report: the client's organization, the period, the five tabs one per page, without buttons or AynPulse chrome. It opens the print dialog once the charts are drawn ("Save as PDF"). It uses the browser rather than a server PDF engine, so the charts stay the same as on screen.
+  - `/print/analytics` is the printable report with the AynPulse identity (`ReportHeader`: navy band, logo, volt line): the client's organization, the period, the tabs one per page, without buttons. It opens the print dialog once the charts are drawn ("Save as PDF"). It uses the browser rather than a server PDF engine, so the charts stay the same as on screen.
 - The previous `/analytics/overview` page is removed. Its contents now live in the tabs: entities in Competition, crises and emerging topics in Crisis & real time.
 - The filter state is the URL (`/analytics?tab=…&period=…&channel=…`), so a view can be shared as a link. The previous analytics page stays at `/analytics/overview` until its content has moved into the tabs.
 
@@ -300,7 +300,7 @@ sentiment, engagement, estimated reach) and the share of voice from `explore.com
 than the previous period ("historique insuffisant" otherwise); visuals (timeline, sentiment,
 channels, share of voice); `insights.signals` / `rank`; `watch.scan` themes and crises; under
 `reputation_min_sample` analysed mentions: no score, no AI ("échantillon insuffisant").
-Otherwise one AI call (prompt `onepage-marketing-v1`, common base + Marketing block, `facts`
+Otherwise one AI call (prompt `onepage-marketing-v2`, common base + Marketing block, `facts`
 F1…, signals, emerging themes, crises and `insights.sample`), cached 24 h by its data, within
 the plan's AI calls and 20 a day. Checks (`check_answer`): limits cut at a sentence (or between
 words), evidence must exist (one fact or two sample mentions), any number must be one of the
@@ -315,7 +315,7 @@ page `onepage`), exactly one page: while it overflows, the last items of the lis
 `/reports/{id}` shows the same page; every KPI and bar opens its mentions (same days and
 filters).
 
-**Sales** (`"template": "sales"`, prompt `onepage-sales-v1`, common base + Sales block):
+**Sales** (`"template": "sales"`, prompt `onepage-sales-v3`, common base + Sales block):
 F1 demand signals (`af.count` with `Drilldown(demands=KEYS)`), F2 purchase intents
 (`intent=purchase_intent`), F3 frictions (`complaint`, `support_dissatisfaction`,
 `boycott_intent`, drill `d_intent` several times), F4 products' net sentiment (entity type

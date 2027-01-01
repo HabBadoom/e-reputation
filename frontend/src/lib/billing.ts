@@ -22,13 +22,29 @@ export function parseMoney(s: string): number | null {
   return Number.isFinite(v) && v >= 0 ? Math.round(v * 100) : null;
 }
 
+/** What a client sees of the plan. The API sends nothing else. */
 export const USAGE_ROWS = [
-  "max_mentions_per_month", "max_ai_calls_per_month", "max_reports_per_month", "max_brands",
-  "max_monitoring_projects", "max_members", "max_webhooks", "max_browser_missions_per_day",
-  "max_ai_tasks_per_day", "max_facebook_posts_per_month", "max_facebook_comments_per_month",
-  "max_tiktok_results_per_month", "max_reddit_results_per_month", "max_linkedin_results_per_month",
-  "max_youtube_results_per_month",
+  "max_brands", "max_members", "max_monitoring_projects", "max_reports_per_month",
 ] as const;
+
+/** Why a client stops; same list as the API. */
+export const CANCEL_REASONS = [
+  "too_expensive", "not_used", "missing_feature", "results", "other_solution", "activity_ends", "other",
+] as const;
+
+/** Status of an invoice as a client reads it (computed by the API). */
+export type ClientInvoiceStatus = "paid" | "pending" | "overdue" | "cancelled";
+export const clientInvoiceTone = (s: ClientInvoiceStatus) =>
+  s === "paid" ? "brand" : s === "overdue" ? "neg" : s === "pending" ? "warn" : "neutral";
+
+/** What remains to be paid, one total per currency; cancelled and paid invoices are left out. */
+export function amountDue(invoices: { status: ClientInvoiceStatus; currency: string; total_minor: number }[]) {
+  const due = new Map<string, number>();
+  for (const i of invoices) {
+    if (i.status === "pending" || i.status === "overdue") due.set(i.currency, (due.get(i.currency) ?? 0) + i.total_minor);
+  }
+  return [...due].map(([currency, minor]) => ({ currency, minor }));
+}
 
 export const invoiceTone = (s: "draft" | "issued" | "paid" | "void") =>
   s === "paid" ? "brand" : s === "issued" ? "warn" : "neutral";

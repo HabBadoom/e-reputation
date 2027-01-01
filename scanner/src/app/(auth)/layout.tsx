@@ -15,9 +15,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         </div>
         <div className="relative">
           <p className="max-w-sm font-display text-3xl font-bold leading-snug">{t("app.tagline")}</p>
-          <p className="mt-6 max-w-sm text-sm text-white/60">{t("app.promise")}</p>
+          <p className="mt-6 max-w-sm text-sm text-white/70">{t("app.promise")}</p>
         </div>
-        <p className="relative text-xs text-white/40">© {new Date().getFullYear()}</p>
+        <p className="relative text-xs text-white/70">© {new Date().getFullYear()}</p>
       </aside>
       <main className="flex flex-col">
         <div className="flex items-center justify-between p-4">

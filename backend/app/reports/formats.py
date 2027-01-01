@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.db.models import Report
 from app.reports.data import build
 from app.reports.i18n import tr
+from app.reports.identity import footer
 from app.reports.render import render_html
 
 log = logging.getLogger("repintel.reports")
@@ -29,7 +30,7 @@ class ReportRenderError(Exception):
     pass
 
 
-def html_to_pdf(html: str) -> bytes:
+def html_to_pdf(html: str, footer_html: str | None = None) -> bytes:
     """Headless Chromium with JavaScript disabled and every network request refused: the page
     is self-contained, so nothing can be fetched even if content were somehow injected."""
     try:
@@ -45,7 +46,9 @@ def html_to_pdf(html: str) -> bytes:
             page = ctx.new_page()
             page.set_default_timeout(timeout)
             page.set_content(html, wait_until="load")
-            return page.pdf(format="A4", print_background=True, prefer_css_page_size=True)
+            return page.pdf(format="A4", print_background=True, prefer_css_page_size=True,
+                            **({"display_header_footer": True, "header_template": "<span></span>",
+                                "footer_template": footer_html} if footer_html else {}))
         finally:
             browser.close()
 
@@ -60,7 +63,6 @@ def _cell(v: Any) -> Any:
 
 
 def to_csv(d: dict[str, Any]) -> bytes:
-    loc = d["locale"]
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["day", "total", "positive", "negative", "neutral", "mixed", "uncertain",
@@ -68,9 +70,6 @@ def to_csv(d: dict[str, Any]) -> bytes:
     for r in d["series"]:
         w.writerow([r["day"], r["total"], r["positive"], r["negative"], r["neutral"], r["mixed"],
                     r["uncertain"], r["unanalysed"]])
-    w.writerow([])
-    w.writerow([tr(loc, "limitations")])
-    w.writerow([_cell(tr(loc, "lim.coverage"))])
     return ("﻿" + buf.getvalue()).encode("utf-8")   # BOM: Excel opens UTF-8 correctly
 
 
@@ -108,8 +107,8 @@ def to_xlsx(d: dict[str, Any]) -> bytes:
         [tr(loc, "kpi.reputation"), rep["value"]],
         [tr(loc, "kpi.negative_share"), d["negative_share"]],
         [tr(loc, "kpi.sources"), t["domains"]],
-    ] + [[tr(loc, "recommendations"), tr(loc, "rec." + c, **v)] for c, v in d["recommendations"]]
-      + [[tr(loc, "limitations"), tr(loc, "lim.coverage")]], first=True)
+    ] + [[tr(loc, "recommendations"), tr(loc, "rec." + c, **v)] for c, v in d["recommendations"]],
+        first=True)
     sheet(tr(loc, "evolution"), ["day", "total", "positive", "negative", "neutral", "mixed",
                                  "uncertain", "unanalysed"],
           [[r["day"], r["total"], r["positive"], r["negative"], r["neutral"], r["mixed"],
@@ -174,7 +173,7 @@ def generate(db: Session, report: Report) -> None:
     if report.format == "html":
         content = render_html(d).encode("utf-8")
     elif report.format == "pdf":
-        content = html_to_pdf(render_html(d))
+        content = html_to_pdf(render_html(d, embed_fonts=True), footer(d["organization"]))
     elif report.format == "xlsx":
         content = to_xlsx(d)
     else:

@@ -49,12 +49,12 @@ export function Card({ title, action, children, className = "" }: {
   return (
     <section className={`card ${className}`}>
       {(title || action) && (
-        <header className="flex items-center justify-between border-b border-line px-5 py-3">
+        <header className={`flex flex-wrap items-center justify-between gap-2 px-5 py-3 ${children != null && children !== false ? "border-b border-line" : ""}`}>
           <h2 className="text-sm font-semibold">{title}</h2>
           {action}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      {children != null && children !== false && <div className="p-5">{children}</div>}
     </section>
   );
 }
@@ -75,7 +75,7 @@ export function Badge({ tone = "neutral", children }: { tone?: keyof typeof tone
 export function UpgradeLink({ className = "" }: { className?: string }) {
   const { t } = useI18n();
   return (
-    <a href="/billing#plans"
+    <a href="/subscription#plans"
        className={`inline-flex items-center rounded-full bg-volt px-3 py-1 text-xs font-semibold text-volt-ink hover:bg-volt-strong hover:shadow-[0_0_14px_rgba(182,255,59,.55)] ${className}`}>
       {t("bill.upgradeCta")}
     </a>

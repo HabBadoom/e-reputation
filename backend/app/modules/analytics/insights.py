@@ -18,7 +18,9 @@ Clients never see a provider, the AI budget or why.
 
 import hashlib
 import json
+import logging
 import math
+import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -35,6 +37,7 @@ from app.core.config import get_settings
 from app.db.session import get_db
 from app.modules.analytics import explore as ex
 
+log = logging.getLogger("repintel.insights")
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
 TOP = 5
@@ -393,32 +396,47 @@ def write_cache(db: Session, tenant_id: uuid.UUID, key: str, body: Any) -> None:
 
 def ask_ai(db: Session, tenant_id: uuid.UUID, *, system: str, payload: str,
            schema: dict, schema_name: str, prompt: str, daily_key: str,
-           per_day: int) -> dict | None:
+           per_day: int, patience: float = 0) -> dict | None:
     """One AI call on `payload` (escaped inside <data>), within the plan's monthly AI calls
-    and `per_day`; None without AI (not configured, not authorised, budget, cap, error)."""
+    and `per_day`; None without AI (not configured, not authorised, budget, cap, error).
+    `patience`: seconds a background job may wait when too many calls were made this minute."""
     from app.billing import usage
     from app.core.errors import RateLimited
     from app.core.rate_limit import get_limiter
     from app.modules.billing.entitlements import remaining_this_month
     from app.nlp.llm import LLMError, get_provider
     from app.nlp.service import OpenAIPolicy, ai_configured
-    if not ai_configured() or not OpenAIPolicy().check_permissions(db).allowed:
-        return None
+
+    def without(reason: str) -> None:
+        # For the operators (worker and API logs); the client only sees the page without AI.
+        log.warning("ai_text_skipped reason=%s prompt=%s tenant=%s", reason, prompt, tenant_id)
+
+    if not ai_configured():
+        return without("not_configured")
+    if not OpenAIPolicy().check_permissions(db).allowed:
+        return without("not_authorized")
     left = remaining_this_month(db, tenant_id, "max_ai_calls_per_month")
     if left is not None and left < 1:
-        return None
+        return without("monthly_budget_reached")
     try:
         get_limiter().hit(daily_key, per_day, 86400)
     except RateLimited:
-        return None
+        return without("daily_cap")
     s = get_settings()
     safe = payload.replace("<", "\\u003c").replace(">", "\\u003e")
-    try:
-        res = get_provider().complete_json(
-            model=s.insights_model or s.agent_model or s.nlp_models[0], system=system,
-            user=f"<data>\n{safe}\n</data>", schema=schema, schema_name=schema_name)
-    except LLMError:
-        return None
+    waited = 0.0
+    while True:
+        try:
+            res = get_provider().complete_json(
+                model=s.insights_model or s.agent_model or s.nlp_models[0], system=system,
+                user=f"<data>\n{safe}\n</data>", schema=schema, schema_name=schema_name)
+            break
+        except LLMError as e:
+            pause = min(max(e.retry_after or 20.0, 5.0), 60.0)
+            if e.reason != "rate_limited" or waited + pause > patience:
+                return without(f"provider_error:{e.reason}")
+            waited += pause
+            time.sleep(pause)
     usage.record(db, tenant_id, "ai_calls", 1, prompt=prompt)
     usage.record(db, tenant_id, "ai_tokens", res.input_tokens + res.output_tokens,
                  prompt=prompt)

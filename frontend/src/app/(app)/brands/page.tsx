@@ -46,7 +46,7 @@ function NewBrand({ onDone }: { onDone: () => void }) {
                onChange={(e) => setWebsite(e.target.value)} error={fe.website} />
         <label className="block md:col-span-2">
           <span className="label">{t("brands.aliases")}</span>
-          <textarea className="field min-h-20" dir="auto" placeholder={t("brands.aliasPlaceholder")}
+          <textarea className="field min-h-20" dir="auto" placeholder={t("brands.aliasPlaceholder")} aria-label={t("brands.aliasPlaceholder")}
                     value={aliases} aria-invalid={!!aliasError}
                     onChange={(e) => { setAliases(e.target.value); setAliasError(""); }} />
           {aliasError
@@ -88,7 +88,7 @@ export default function BrandsPage() {
         )}
       </div>
       {creating && <NewBrand onDone={() => setCreating(false)} />}
-      <input className="field max-w-sm" type="search" dir="auto" placeholder={t("common.search")}
+      <input className="field max-w-sm" type="search" dir="auto" placeholder={t("common.search")} aria-label={t("common.search")}
              value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
       {list.isLoading ? <Spinner /> : list.error ? <ErrorBanner error={list.error} /> : (
         <div className="card divide-y divide-line">

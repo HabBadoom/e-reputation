@@ -25,6 +25,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.analytics import demand as _demand
+from app.collection.networks import sql_network
 from app.core.config import get_settings
 
 SOCIAL_METHODS = ("scanner", "third_party_provider", "platform_api")
@@ -33,9 +34,12 @@ _SOCIAL = "m.collection_method IN ('scanner','third_party_provider','platform_ap
 TIME = "coalesce(m.published_at, m.collected_at)"
 LOCAL = f"timezone(:tz, {TIME})"
 # Social networks by name (Scanner deliveries carry theirs in their provenance), web
-# articles as "web", feed items as "rss". Never a provider name.
+# articles as "web", feed items as "rss". Never a provider name. A page of a network found by
+# the web search counts for its network.
+NETWORK = sql_network("m.domain")
 CHANNEL = (f"CASE WHEN {_SOCIAL} THEN coalesce(m.platform, m.raw->'scanner'->>'platform',"
-           " 'social') WHEN m.connector = 'rss' THEN 'rss' ELSE 'web' END")
+           f" 'social') WHEN {NETWORK} IS NOT NULL THEN {NETWORK}"
+           " WHEN m.connector = 'rss' THEN 'rss' ELSE 'web' END")
 SENTIMENT = ("CASE WHEN a.status IS DISTINCT FROM 'done' THEN 'unanalysed' "
              "ELSE lower(coalesce(a.corrected_sentiment, a.sentiment, 'unanalysed')) END")
 LANGUAGE = "coalesce(a.language, a.heuristic_language, m.language, 'unknown')"
@@ -43,12 +47,19 @@ LANGUAGE = "coalesce(a.language, a.heuristic_language, m.language, 'unknown')"
 # Scanner deliveries say so in raw.scanner.kind (before 0036 they had no content_type).
 CONTENT = ("CASE WHEN m.content_type IN ('comment', 'reply') OR m.parent_mention_id IS NOT NULL"
            " OR m.raw -> 'scanner' ->> 'kind' IN ('comment', 'reply') THEN 'comment'"
-           f" WHEN {_SOCIAL} THEN 'post' ELSE 'article' END")
+           f" WHEN {_SOCIAL} OR {NETWORK} IS NOT NULL THEN 'post' ELSE 'article' END")
+# Name of the author or page. The web search writes it after the network's ("Facebook · Page"),
+# or gives the network alone, which is nobody's name.
+NAME = (f"CASE WHEN {_SOCIAL} OR {NETWORK} IS NULL THEN m.publisher ELSE nullif(trim("
+        r"regexp_replace(m.publisher, '^(facebook|youtube|tiktok|instagram|linkedin|reddit|x"
+        r"|twitter)([.]com)?(\s*[·•|]\s*|\s*$)', '', 'i')), '') END")
 # Who published: the account on social networks, the site on the web.
 # Scanner deliveries carry no site of their own (an internal host): their author's name stands
 # in, and the internal host never appears.
 SOURCE = (f"CASE WHEN {_SOCIAL} THEN coalesce(m.author_external_id, m.author_url, "
-          "'name:' || m.publisher, nullif(m.domain, 'scanner.aynpulse')) ELSE m.domain END")
+          "'name:' || m.publisher, nullif(m.domain, 'scanner.aynpulse'))"
+          f" WHEN {NETWORK} IS NOT NULL THEN coalesce(m.author_external_id, m.author_url,"
+          f" 'name:' || {NAME}, m.domain) ELSE m.domain END")
 INTENTS = "coalesce(a.corrected_intents, a.intents, '{}')"
 # A mention counts unless it was set aside (relevance.py: not the brand, or from abroad) or
 # judged not about the target. A human decision wins both ways.

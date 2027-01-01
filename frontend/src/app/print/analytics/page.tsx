@@ -1,8 +1,8 @@
 "use client";
 
-// Printable report (PDF through the browser's "Save as PDF"), in white label: the client's
-// organization and brand, the period, the five tabs one after the other, no buttons, no menus,
-// no AynPulse chrome. Opens the print dialog once every chart has its data.
+// Printable report (PDF through the browser's "Save as PDF"), with the AynPulse identity:
+// logo, the client's organization, the period, the tabs one after the other, no buttons, no
+// menus. Opens the print dialog once every chart has its data.
 import { useIsFetching } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -14,6 +14,7 @@ import { InsightsTab } from "@/components/analytics/InsightsTab";
 import { PressTab } from "@/components/analytics/PressTab";
 import { SentimentTab } from "@/components/analytics/SentimentTab";
 import { useI18n } from "@/components/providers";
+import { ReportHeader } from "@/components/reports/ReportHeader";
 import { parseFilters } from "@/lib/analytics/filters";
 import { TABS, type TabKey } from "@/lib/analytics/types";
 import type { MessageKey } from "@/lib/i18n";
@@ -62,18 +63,17 @@ function Report() {
   };
   return (
     <div className="print-report mx-auto max-w-[1100px] space-y-8 bg-paper p-8" data-report-ready={ready ? "1" : "0"}>
-      <header className="flex items-end justify-between border-b-2 border-ink pb-3">
-        <div>
-          <p className="text-sm text-ink-mute">{me.data?.tenant.name}</p>
-          <h1 className="text-2xl font-semibold">{t("an.reportTitle")}</h1>
-          <p className="text-sm text-ink-soft">{t("an.period")} : {period}</p>
-        </div>
-        <p className="text-xs text-ink-mute">{t("an.generated", { date: fmtDate(new Date().toISOString()) })}</p>
-      </header>
+      <ReportHeader kind={me.data?.tenant.name} title={t("an.reportTitle")}>
+        <p>{t("an.period")} : {period}</p>
+        {/* Not on the server: its clock and time zone are not the reader's. */}
+        {me.data && <p>{t("an.generated", { date: fmtDate(new Date().toISOString()) })}</p>}
+      </ReportHeader>
       {!server && <p className="no-print text-sm text-ink-mute">{t("an.printHint")}</p>}
       {sections.map((k) => (
         <section key={k} className="print-section space-y-4" lang={locale}>
-          <h2 className="border-b border-line pb-1 text-lg font-semibold">{t(`an.tab.${k}` as MessageKey)}</h2>
+          <h2 className="flex items-center gap-2.5 text-xl font-bold">
+            <span aria-hidden className="h-5 w-1.5 rounded-full bg-volt [print-color-adjust:exact]" />{t(`an.tab.${k}` as MessageKey)}
+          </h2>
           {section(k)}
         </section>
       ))}

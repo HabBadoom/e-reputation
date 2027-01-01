@@ -10,10 +10,11 @@ from pydantic import SecretStr
 from sqlalchemy import text
 
 from app.core.config import get_settings
-from app.db.models import Mention
+from app.db.models import Mention, MentionAnalysis
 from app.db.session import session_scope, set_context
+from app.modules.mentions.router import queue_backlog
 from app.nlp import llm
-from tests.conftest import drain, join
+from tests.conftest import audit_rows, drain
 from tests.test_collection import _run, _setup, internet  # noqa: F401 — fixture reuse
 
 
@@ -33,7 +34,8 @@ def openai(monkeypatch):
         body = json.loads(req.content)
         state["calls"].append({"body": body, "auth": req.headers.get("authorization")})
         if state["status"] != 200:
-            return httpx.Response(state["status"], json={"error": {"message": "nope"}})
+            return httpx.Response(state["status"], json={
+                "error": state.get("error") or {"message": "nope"}})
         name = body["response_format"]["json_schema"]["name"]
         if name == "arbitration":
             out = {"sentiment": state["arbiter"], "about_target": "yes", "sarcasm": "no",
@@ -78,8 +80,9 @@ def _mention(api, brand_id, title, body, url=None):
 
 
 def _analyze(api):
-    r = api.post("/api/v1/mentions/analyze")
-    assert r.status_code == 202, r.text
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        queue_backlog(db, uuid.UUID(api.tenant_id))
     drain()
     return {m["id"]: m for m in api.get("/api/v1/mentions").json()["items"]}
 
@@ -104,7 +107,11 @@ def test_analysis_with_three_annotators(make_user, openai):
     assert '"darija_expressions"' in body["messages"][1]["content"]   # lexicon hints sent
 
     detail = api.get(f"/api/v1/mentions/{mid}").json()
-    assert len(detail["annotators"]) == 3 and detail["models"]["prompt_version"]
+    assert detail["annotators"] == [] and detail["models"] == {}      # not the client's business
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        kept = db.get(MentionAnalysis, uuid.UUID(mid))
+        assert len(kept.annotators) == 3 and kept.models["prompt_version"]
 
 
 def test_disagreement_uses_arbiter(make_user, openai):
@@ -148,33 +155,83 @@ def test_auth_failure_stops_the_batch(make_user, openai):
     assert len(openai["calls"]) == 1
 
 
-def test_corrections_filters_and_permissions(make_user, openai):
+@pytest.mark.parametrize(("body", "retried"), [
+    ({"code": "rate_limit_exceeded"}, True), ({"code": "insufficient_quota"}, False)])
+def test_refused_calls_are_taken_up_again(make_user, openai, owner_engine, body, retried):
+    """Too many calls this minute, or no credit left: the mentions wait, none is given up."""
+    from sqlalchemy import text
+
+    from app.nlp import budget
+    api = make_user()
+    b = _brand(api)
+    ids = [_mention(api, b, "", f"Djezzy khayeb {i}") for i in range(3)]
+    openai["status"], openai["error"] = 429, body
+    ms = _analyze(api)
+    # Nothing about the provider in what the client receives.
+    assert {(ms[i]["analysis"]["status"], ms[i]["analysis"]["error"]) for i in ids} == {
+        ("pending", None)}
+    assert len(openai["calls"]) == 1
+    with owner_engine.begin() as c:
+        later = c.scalar(text("SELECT count(*) FROM jobs WHERE kind = 'nlp.analyze' AND "
+                              "tenant_id = :t AND run_after > now()"), {"t": api.tenant_id})
+    assert later == (1 if retried else 0)
+    openai["status"] = 200
+    with session_scope() as db:                                 # the nightly run
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        assert budget.requeue(db, uuid.UUID(api.tenant_id)) == 3
+    drain()
+    done = {m["id"]: m for m in api.get("/api/v1/mentions").json()["items"]}
+    assert all(done[i]["analysis"]["status"] == "done" for i in ids)
+
+
+def test_corrections_filters_and_permissions(make_user, openai, staff, owner_engine):
     owner = make_user(org="Org One")
     b = _brand(owner)
     neg = _mention(owner, b, "", "Djezzy khayeb bzaf")
     homonym = _mention(owner, b, "", "Le club Djezzy FC gagne le match, mlih")
     _analyze(owner)
     assert owner.get("/api/v1/mentions", params={"sentiment": "negative"}).json()["total"] == 1
-    assert owner.get("/api/v1/mentions", params={"about_target": "no"}).json()["items"][0][
-        "id"] == homonym
+    # Judged not about the brand: left out of the figures, so out of the client's list too.
+    assert homonym not in {m["id"] for m in owner.get("/api/v1/mentions").json()["items"]}
 
-    r = owner.patch(f"/api/v1/mentions/{neg}/analysis",
-                    json={"sentiment": "mixed", "intents": ["complaint", "question"]})
-    assert r.status_code == 200
+    # Nobody in the client's organisation corrects, sets aside or restores: not even the owner.
+    console = f"/api/v1/admin/tenants/{owner.tenant_id}"
+    url = f"{console}/mentions/{neg}/analysis"
+    for body in ({"sentiment": "mixed"}, {"about_target": "no"}):
+        assert owner.patch(f"/api/v1/mentions/{neg}/analysis", json=body).status_code in (404, 405)
+        assert owner.patch(url, json=body).status_code == 403
+    assert owner.get(f"{console}/mentions").status_code == 403
+
+    # The team does, from the console, without being a member of the organisation.
+    team = staff(make_user(org="AynPulse"), "technical_admin")
+    page = team.get(f"{console}/mentions", params={"status": "all"}).json()
+    assert {m["id"] for m in page["items"]} == {neg, homonym}
+    assert team.post(f"{console}/mentions/analyze").status_code == 202
+    r = team.patch(url, json={"sentiment": "mixed", "intents": ["complaint", "question"]})
+    assert r.status_code == 200, r.text
     d = r.json()
     assert d["analysis"]["sentiment"] == "mixed" and d["analysis"]["corrected"] is True
     assert all(x.get("sentiment") == "negative" for x in d["annotators"])   # AI output kept
-    assert owner.patch(f"/api/v1/mentions/{neg}/analysis",
-                       json={"intents": ["hack"]}).status_code == 422
-    assert owner.patch(f"/api/v1/mentions/{neg}/analysis",
-                       json={"sentiment": "UNCERTAIN"}).status_code == 422
-
-    viewer = join(owner, make_user(org="Org Two"), "viewer")
-    assert viewer.patch(f"/api/v1/mentions/{neg}/analysis",
-                        json={"sentiment": "positive"}).status_code == 403
+    assert team.patch(url, json={"intents": ["hack"]}).status_code == 422
+    assert team.patch(url, json={"sentiment": "UNCERTAIN"}).status_code == 422
+    # A mention is only found under its own organisation.
     other = make_user(org="Org Three")
-    assert other.patch(f"/api/v1/mentions/{neg}/analysis",
-                       json={"sentiment": "positive"}).status_code == 404
+    assert team.patch(f"/api/v1/admin/tenants/{other.tenant_id}/mentions/{neg}/analysis",
+                      json={"sentiment": "positive"}).status_code == 404
+    # The client gets the result, and nothing says that someone changed it.
+    seen = owner.get(f"/api/v1/mentions/{neg}").json()
+    assert seen["analysis"]["sentiment"] == "mixed" and "corrected" not in seen["analysis"]
+    assert seen["annotators"] == [] and seen["models"] == {} and seen["relevance"] == "ok"
+    assert "corrected" not in owner.get("/api/v1/mentions/export.csv").text
+    # Set aside, then restored.
+    assert team.patch(url, json={"about_target": "no"}).json()["set_aside"] is True
+    assert owner.get("/api/v1/mentions").json()["total"] == 0
+    assert team.get(f"{console}/mentions", params={"status": "set_aside"}).json()["total"] == 2
+    assert team.patch(url, json={"about_target": "yes"}).json()["set_aside"] is False
+    done = [x["action"] for x in audit_rows(owner_engine, owner.tenant_id)
+            if x["actor_email"] == team.email]
+    assert done.count("platform.mentions_viewed") == 1
+    assert done.count("platform.mention_corrected") == 3
 
     stats = owner.get("/api/v1/dashboard/summary").json()["sentiment_stats"]
     assert stats["analysed"] == 2 and stats["about_brand"] == 1     # homonym excluded
@@ -192,8 +249,9 @@ def _corpus_count(owner_engine, status=None, split=None):
             {"st": status, "sp": split}).scalar_one()
 
 
-def test_corpus_only_with_opt_in_and_purged_on_opt_out(make_user, openai, owner_engine):
-    api = make_user()
+def test_corpus_only_with_opt_in_and_purged_on_opt_out(make_user, openai, owner_engine,
+                                                     platform_admin):
+    api = platform_admin(make_user())
     b = _brand(api)
     _mention(api, b, "", "Djezzy khayeb bzaf")
     _analyze(api)
@@ -205,20 +263,19 @@ def test_corpus_only_with_opt_in_and_purged_on_opt_out(make_user, openai, owner_
     _analyze(api)
     # only the new mention is analysed now (the first was already done before the opt-in)
     assert _corpus_count(owner_engine) == 1
-    api.patch(f"/api/v1/mentions/{mid}/analysis", json={"sentiment": "neutral"})
+    api.patch(f"/api/v1/admin/tenants/{api.tenant_id}/mentions/{mid}/analysis",
+              json={"sentiment": "neutral"})
     assert _corpus_count(owner_engine, status="tenant_corrected", split="train") == 1
 
     api.patch("/api/v1/organization", json={"nlp_corpus_opt_in": False})
     assert _corpus_count(owner_engine) == 0
 
 
-def test_gold_review_and_benchmark(make_user, openai, owner_engine, monkeypatch):
+def test_gold_review_and_benchmark(make_user, openai, platform_admin, monkeypatch):
     admin = make_user(org="Platform")
     user = make_user(org="Customer")
     assert admin.get("/api/v1/nlp/corpus/stats").status_code == 403
-    with owner_engine.begin() as c:
-        c.execute(text("UPDATE users SET is_platform_admin = true WHERE email = :e"),
-                  {"e": admin.email})
+    platform_admin(admin)
     assert admin.get("/api/v1/auth/me").json()["is_platform_admin"] is True
     assert user.get("/api/v1/nlp/corpus/queue").status_code == 403
 
@@ -256,6 +313,9 @@ def test_gold_review_and_benchmark(make_user, openai, owner_engine, monkeypatch)
     assert "language_heuristic_baseline" in done["metrics"]
 
     status = user.get("/api/v1/nlp/status").json()
+    assert set(status) == {"tasks"} and set(status["tasks"]["sentiment"]) == {"validated"}
+    assert user.get("/api/v1/nlp/validation").status_code == 403
+    assert admin.get("/api/v1/nlp/validation").json()["tasks"]["sentiment"]["n"] == 4
     assert status["tasks"]["sentiment"]["validated"] is False      # 4 < 100 gold items
     monkeypatch.setattr(get_settings(), "nlp_min_gold_items", 1)
     monkeypatch.setattr(get_settings(), "nlp_min_macro_f1", 0.5)
@@ -271,8 +331,10 @@ def test_collection_run_triggers_analysis(make_user, internet, openai):  # noqa:
     assert any(m["analysis"]["sentiment"] == "negative" for m in items)   # "panne" articles
 
 
-def test_expression_dictionary_is_readable(make_user):
+def test_expression_dictionary_is_readable(make_user, platform_admin):
     api = make_user()
+    assert api.get("/api/v1/nlp/expressions").status_code == 403
+    platform_admin(api)
     exprs = {e["canonical"]: e for e in api.get("/api/v1/nlp/expressions").json()}
     assert exprs["bzaf"]["arabic"] == "بزاف" and "bezzaf" in exprs["bzaf"]["variants"]
     assert exprs["hogra"]["polarity"] == "negative"

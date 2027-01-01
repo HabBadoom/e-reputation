@@ -183,16 +183,9 @@ def test_plan_limits_are_enforced(make_user, owner_engine):
     assert api.post("/api/v1/invitations", json={"email": "m0@example.dz"}).status_code == 201
 
     usage = api.get("/api/v1/organization/plan").json()["usage"]
+    # The commercial scope only: no AI, browser or provider counter.
     assert usage == {"max_brands": 2, "max_monitoring_projects": 1, "max_members": 3,
-                     "max_browser_missions_per_day": 0, "max_ai_tasks_per_day": 0,
-                     "max_webhooks": 0, "max_tracked_names": 2,
-                     "max_brand_assistant_runs_per_day": 0, "max_mentions_per_month": 0,
-                     "max_ai_calls_per_month": 0,
-                     "max_reports_per_month": 0, "max_facebook_posts_per_month": 0,
-                     "max_facebook_comments_per_month": 0, "max_tiktok_results_per_month": 0,
-                     "max_reddit_results_per_month": 0, "max_linkedin_results_per_month": 0,
-                     "max_youtube_results_per_month": 0, "max_instagram_posts_per_month": 0,
-                     "max_instagram_comments_per_month": 0}
+                     "max_reports_per_month": 0, "max_tracked_names": 2}
 
 
 def test_new_organizations_get_a_subscription(client, owner_engine):

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { langLabel } from "@/components/analysis";
 import { useI18n } from "@/components/providers";
 import { Badge, Button, Card, ErrorBanner, Field, Spinner } from "@/components/ui";
 import {
@@ -24,7 +25,7 @@ function runReason(run: MonitoringRun, t: ReturnType<typeof useI18n>["t"]): stri
   const reason = run.summary?.reason;
   if (reason === "no_active_connectors") return t("monitoring.noConnectors");
   const key = `monitoring.reason.${String(reason)}`;
-  return hasMessage(key) ? t(key) : run.error;
+  return hasMessage(key) ? t(key) : run.error ? t("monitoring.reason.internal_error") : null;
 }
 
 function NewProject({ brands, onDone }: { brands: Brand[]; onDone: () => void }) {
@@ -101,7 +102,7 @@ function ProjectDetails({ project }: { project: MonitoringProject }) {
           <ul className="space-y-2">
             {plan.data?.groups.map((g) => (
               <li key={`${g.entity_type}:${g.entity_name}`} className="rounded bg-paper-sunk p-2 text-sm">
-                <p className="mb-1 font-medium">{g.entity_name} <span className="text-xs font-normal text-ink-mute">· {g.entity_type}</span></p>
+                <p className="mb-1 font-medium">{g.entity_name} <span className="text-xs font-normal text-ink-mute">· {t(`entity.${g.entity_type}`)}</span></p>
                 <p className="flex flex-wrap gap-1" dir="auto">{g.terms.map((x) => <Badge key={x}>{x}</Badge>)}</p>
                 {g.exclude.length > 0 && (
                   <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-ink-mute" dir="auto">
@@ -128,7 +129,6 @@ function ProjectDetails({ project }: { project: MonitoringProject }) {
                 <p className="mt-1 text-xs text-ink-soft">
                   {t("run.collected", { n: Number(r.summary.mentions_collected ?? 0) })}
                   {" · "}{t("run.known", { n: Number(r.summary.already_known ?? 0) })}
-                  {" · "}{t("run.excluded", { n: Number(r.summary.excluded ?? 0) })}
                 </p>
               )}
               {runReason(r, t) && <p className="mt-1 text-xs text-ink-soft">{runReason(r, t)}</p>}
@@ -165,7 +165,7 @@ function ProjectRow({ p, canWrite }: { p: MonitoringProject; canWrite: boolean }
           </p>
           <p className="mt-1 text-sm text-ink-soft">
             <Link className="hover:underline" href={`/brands/${p.brand_id}`}>{p.brand_name}</Link>
-            {" · "}{frequencyLabel(p.frequency_minutes, t)}{" · "}{p.languages.join(", ")}
+            {" · "}{frequencyLabel(p.frequency_minutes, t)}{" · "}{p.languages.map((l) => langLabel(l, t)).join(", ")}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
             {t("monitoring.lastRun")}: {p.last_run ? <><RunBadge run={p.last_run} />{p.last_run.finished_at && fmtDate(p.last_run.finished_at)}</> : t("monitoring.never")}
@@ -173,7 +173,6 @@ function ProjectRow({ p, canWrite }: { p: MonitoringProject; canWrite: boolean }
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={`/coverage?project=${p.id}`}><Button variant="ghost">{t("nav.coverage")}</Button></Link>
           <Button variant="ghost" onClick={() => setOpen(!open)}>{t(open ? "monitoring.hide" : "monitoring.details")}</Button>
           {canWrite && <>
             <Button onClick={() => run.mutate()} disabled={run.isPending}>{t("monitoring.runNow")}</Button>

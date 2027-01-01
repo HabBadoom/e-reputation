@@ -70,9 +70,9 @@ _FOREIGN_TEXT = re.compile(
     r"|cote\s+d.ivoire|ivory\s+coast|kenya|south\s+africa|etats[-\s]unis|united\s+states|usa"
     r"|canada|canadian|quebec|belgique|suisse|espagne|spain|italie|italy|turquie|turkey"
     r"|germany|allemagne|united\s+kingdom|england|london|new\s+york|los\s+angeles|paris"
-    r"|casablanca|rabat|marrakech|tunis|sfax|le\s+caire|cairo|dubai|qatar|saudi|arabie\s+saoudite"
+    r"|casablanca|rabat|marrakech|tunis|sfax|le\s+caire|cairo|dubai|qatar|jordanie|jordanien(?:ne)?s?|amman|irak|iraq|koweit|kuwait|bahrein|bahrain|saudi|arabie\s+saoudite"
     r"|india|pakistan|philippines|indonesia|brazil|bresil|mexico|mexique"
-    r"|تونس|تونسي|مصر|مصري|ليبيا|السعوديه|الامارات|دبي|قطر|الكويت|لبنان|المملكه\s+المغربيه"
+    r"|تونس|تونسي|مصر|مصري|ليبيا|السعوديه|الامارات|دبي|قطر|الكويت|لبنان|الاردن|اردني|العراق|عراقي|البحرين|سلطنه\s+عمان|سوريا|اليمن|موريتانيا|المملكه\s+المغربيه"
     r")(?![^\W_])")
 
 
@@ -97,6 +97,19 @@ def _cc(domain: str) -> str | None:
     """The country-code ending of a site (`fr` for lemonde.fr, `uk` for bbc.co.uk)."""
     last = (domain or "").lower().rstrip(".").rsplit(".", 1)[-1]
     return last if len(last) == 2 and last.isalpha() else None
+
+
+# Country editions of one site ("kw.opensooq.com", "jo.opensooq.com"). Only codes that are not
+# also a language ("fr.", "ar.", "en.").
+_EDITION_CC = {"kw", "jo", "ps", "sa", "ae", "eg", "ma", "tn", "ly", "qa", "bh", "om", "iq",
+               "lb", "sy", "ye", "sd", "mr"}
+
+
+def _foreign_edition(domain: str) -> bool:
+    """The edition of a site made for another country. Its pages often list every country in
+    their menu, Algeria included: the address says more than the text."""
+    parts = (domain or "").lower().removeprefix("www.").split(".")
+    return len(parts) >= 3 and parts[0] in _EDITION_CC and not _dz_site(domain)
 
 
 _WORD = re.compile(r"[^\W\d_][\w'’]*|\w*\d\w*", re.UNICODE)
@@ -163,6 +176,8 @@ def geo_of(*, domain: str, text: str, wilayas: Iterable[str] = (),
            source_country: str | None = None) -> str:
     cc = _cc(domain)
     norm = normalize_for_match(text)
+    if _foreign_edition(domain):
+        return "foreign"
     darija, foreign_language = _language_signs(text)
     if (cc == "dz" or _dz_site(domain) or source_country == "DZ" or list(wilayas)
             or darija or DZ_FLAG in (text or "")):

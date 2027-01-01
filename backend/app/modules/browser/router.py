@@ -1,4 +1,7 @@
-"""Browser missions, detected challenges and (platform admins) fleet status."""
+"""Browser missions, detected challenges and fleet status (administration console).
+
+Missions and challenges are those of the caller's own organization (row-level security).
+"""
 
 import uuid
 from datetime import datetime
@@ -12,8 +15,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import AuthContext, require
 from app.browser.missions import cancel
 from app.core.errors import AppError, NotFound
-from app.db.models import BrowserMission, BrowserSession, BrowserSessionEvent, CaptchaEvent, User
+from app.db.models import BrowserMission, BrowserSession, BrowserSessionEvent, CaptchaEvent
 from app.db.session import get_db
+from app.modules.admin.roles import require_platform
 from app.modules.audit.service import record
 
 router = APIRouter(prefix="/browser", tags=["browser"])
@@ -107,7 +111,7 @@ def _c(c: CaptchaEvent) -> ChallengeOut:
 
 
 @router.get("/missions", response_model=MissionPage)
-def list_missions(ctx: AuthContext = Depends(require("browser:read")),
+def list_missions(ctx: AuthContext = Depends(require_platform("collectors:manage")),
                   db: Session = Depends(get_db), status: Status | None = None,
                   kind: Literal["render_page", "check_source"] | None = None,
                   limit: int = Query(default=50, ge=1, le=200),
@@ -134,7 +138,8 @@ def _get(db: Session, ctx: AuthContext, mission_id: uuid.UUID) -> BrowserMission
 
 
 @router.get("/missions/{mission_id}", response_model=MissionDetail)
-def get_mission(mission_id: uuid.UUID, ctx: AuthContext = Depends(require("browser:read")),
+def get_mission(mission_id: uuid.UUID,
+                ctx: AuthContext = Depends(require_platform("collectors:manage")),
                 db: Session = Depends(get_db)) -> MissionDetail:
     m = _get(db, ctx, mission_id)
     events = db.scalars(select(BrowserSessionEvent).where(
@@ -152,6 +157,7 @@ def get_mission(mission_id: uuid.UUID, ctx: AuthContext = Depends(require("brows
 
 @router.post("/missions/{mission_id}/cancel", response_model=MissionOut)
 def cancel_mission(mission_id: uuid.UUID, request: Request,
+                   _: AuthContext = Depends(require_platform("collectors:manage")),
                    ctx: AuthContext = Depends(require("browser:run")),
                    db: Session = Depends(get_db)) -> MissionOut:
     m = _get(db, ctx, mission_id)
@@ -166,7 +172,7 @@ def cancel_mission(mission_id: uuid.UUID, request: Request,
 
 
 @router.get("/challenges", response_model=ChallengePage)
-def list_challenges(ctx: AuthContext = Depends(require("browser:read")),
+def list_challenges(ctx: AuthContext = Depends(require_platform("collectors:manage")),
                     db: Session = Depends(get_db), domain: str | None = Query(None, max_length=255),
                     limit: int = Query(default=50, ge=1, le=200),
                     offset: int = Query(default=0, ge=0)) -> ChallengePage:
@@ -182,11 +188,9 @@ def list_challenges(ctx: AuthContext = Depends(require("browser:read")),
 
 
 @router.get("/fleet")
-def fleet(ctx: AuthContext = Depends(require("browser:read")),
+def fleet(ctx: AuthContext = Depends(require_platform("collectors:manage")),
           db: Session = Depends(get_db)) -> dict[str, Any]:
     """Platform admins: workers, queue and domains cooling down (all tenants, no tenant data)."""
-    if not db.scalar(select(User.is_platform_admin).where(User.id == ctx.user_id)):
-        raise AppError("Platform administrators only", code="forbidden", status_code=403)
     workers = [dict(r._mapping) for r in db.execute(text("""
         SELECT id, name, hostname, version, status, max_contexts, active_contexts, metrics,
                started_at, last_heartbeat_at FROM browser_workers

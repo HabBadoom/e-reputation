@@ -8,7 +8,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import get_settings
-from app.db.models import Mention, MentionAnalysis
+from app.db.models import Competitor, Mention, MentionAnalysis, Product
 from app.db.session import session_scope, set_context
 from app.nlp.llm import LLMResult
 from app.reports import analytics_pdf, one_page
@@ -126,6 +126,59 @@ def test_marketing_report_without_ai(setup):
     assert kpis["share_of_voice"]["value"] == round(100 * 22 / 23, 1)
 
 
+def test_short_history_gives_levels_not_changes():
+    def c(kind, tone="info", n=30, **p):
+        return {"kind": kind, "tone": tone, "mentions": n, "params": {**p, "n": n}, "drill": None,
+                "url": None, "group": kind, "score": 1.0}
+
+    got = one_page.absolute([
+        c("volume_up", pct=1065, n=233, prev=20), c("sov_up", "opportunity", points=62, pct=79),
+        c("nss_up", "opportunity", points=31.7, nss=-6.8, prev=-38.5),
+        c("topic_rising", topic="prix", n=18, prev=1, neg_pct=11),
+        c("complaints", "risk", n=6, prev=1, pct=3), c("threats", "risk", n=2)])
+    assert [(x["kind"], x["tone"], x["params"]) for x in got] == [
+        ("sov_level", "opportunity", {"pct": 79}), ("nss_level", "info", {"nss": -6.8}),
+        ("topic_main", "info", {"topic": "prix", "n": 18, "neg_pct": 11}),
+        ("complaints_level", "risk", {"n": 6}), ("threats", "risk", {"n": 2})]
+
+
+def test_sector_keeps_the_brand_or_compares_its_products(setup):
+    """The brand's only sector is the whole brand; one of two sectors is its products."""
+    api = setup
+    cat = [s["id"] for g in api.get("/api/v1/sector-catalog").json() for s in g["sectors"]][:2]
+    url = f"/api/v1/brands/{api.brand_id}"
+    first = api.post(f"{url}/sectors", json={"catalog_id": cat[0]}).json()["id"]
+    # Straight into the database: the API would also have the zone of the mentions read again.
+    with session_scope() as db:
+        set_context(db, tenant_id=uuid.UUID(api.tenant_id), user_id=None)
+        own = {"tenant_id": uuid.UUID(api.tenant_id), "brand_id": uuid.UUID(api.brand_id)}
+        db.add(Product(**own, name="Djezzy Max", sector_id=uuid.UUID(first)))
+        db.add(Competitor(**own, name="Mobilis"))
+        for i in range(12):
+            _add(db, uuid.UUID(api.tenant_id), uuid.UUID(api.brand_id), "Djezzy Max arrive",
+                 days=2 + i, sentiment="neutral", entity="Djezzy Max", etype="product")
+
+    def page(**kw):
+        rep = _post(api, query=f"period=30d&brand={api.brand_id}&sector={first}", **kw).json()
+        drain()
+        return api.get(f"/api/v1/reports/{rep['id']}/one-page").json()
+
+    d = page()
+    assert d["total"] == 22 + 12 and d["products_only"] is False and len(d["sectors"]) == 1
+    assert d["kpis"][2]["available"] and any(e["is_brand"] for e in d["visuals"]["sov"])
+
+    api.post(f"{url}/sectors", json={"catalog_id": cat[1]})
+    d = page()
+    assert d["total"] == 12 and d["products_only"] is True
+    assert d["kpis"][2]["value"] == 92.3                        # 12 against 1 for Mobilis
+    brand = next(e for e in d["visuals"]["sov"] if e["is_brand"])
+    assert brand["v"] == 12 and brand["drill"] == {"entity_types": ["product"]}
+    sales = page(template="sales")
+    assert sales["kpis"][4]["value"] == 92.3 and "own" not in sales["kpis"][4]
+    rivals = next(p for p in sales["visuals"]["panels"] if p["key"] == "rivals")["rows"]
+    assert [(r["label"], r["v"]) for r in rivals] == [("Djezzy", 12), ("Mobilis", 1)]
+
+
 def test_insufficient_sample_no_score_no_ai(make_user, monkeypatch):
     api = make_user()
     b = api.post("/api/v1/brands", json={"name": "Djezzy"}).json()["id"]
@@ -202,12 +255,56 @@ def test_marketing_report_with_ai_checked(setup, monkeypatch):
     assert FakeLLM.calls == 1                       # same data: the checked answer is cached
 
 
+def test_report_waits_when_too_many_calls_were_made(setup, monkeypatch):
+    from app.modules.analytics import insights
+    from app.nlp.llm import LLMError
+    api, pauses, answers = setup, [], []
+
+    class Busy(FakeLLM):
+        def complete_json(self, **kw):
+            answers.append(1)
+            if len(answers) == 1:
+                raise LLMError("rate_limited", fatal=True, retry_after=12)
+            return super().complete_json(**kw)
+
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("sk-test"))
+    monkeypatch.setattr(get_settings(), "nlp_models", ["test-model"])
+    monkeypatch.setattr("app.nlp.llm.get_provider", lambda: Busy())
+    monkeypatch.setattr(insights.time, "sleep", pauses.append)
+    rep = _post(api, locale="fr").json()
+    drain()
+    assert api.get(f"/api/v1/reports/{rep['id']}/one-page").json()["mode"] == "ai"
+    assert 12 in pauses and len(answers) == 2
+
+
 def test_fit_cuts_at_a_sentence_or_between_words():
     assert one_page.fit("Une phrase. Une autre phrase bien plus longue que la limite.", 20) \
         == "Une phrase."
     assert one_page.fit("Un texte sans point qui dépasse la limite", 18) == "Un texte sans…"
     assert one_page.numbers_ok("La 5G progresse", {"5"})
     assert not one_page.numbers_ok("Hausse de 40 %", {"5"})
+
+
+def test_evidence_codes_never_reach_the_reader():
+    """"[F16]" in a text is removed; it is not an invented figure that drops the item."""
+    facts = [{"id": "F2", "label": "mentions", "value": 40, "previous": None, "change": None}]
+    item = {"title": "Le prix revient (F2)", "text": "Le prix est un frein. [F2, F16]",
+            "facts": ["F2"], "mentions": []}
+    raw = {"verdict": "Le prix freine [F12].", "summary": ["Prix trop élevé. [3, 7]"],
+           "insights": [{**item, "so_what": "Expliquer le prix [F2].", "tone": "risk"}],
+           "weak_signals": [], "opportunities": [], "risks": [item],
+           "recommendations": [{"action": "Expliquer le prix.", "why": "Il gêne [F2; F9].",
+                                "area": "price", "priority": "high", "horizon": "now",
+                                "facts": ["F2"], "mentions": []}],
+           "objections": [{"title": "Prix", "text": "Trop cher. [F3]", "quote_id": 0}]}
+    a = one_page.check_answer(raw, "sales", facts, 2, set())
+    assert a["verdict"] == "Le prix freine." and a["summary"] == ["Prix trop élevé."]
+    assert a["insights"][0]["title"] == "Le prix revient"
+    assert a["insights"][0]["so_what"] == "Expliquer le prix."
+    assert a["risks"][0]["text"] == "Le prix est un frein."
+    assert a["recommendations"][0]["why"] == "Il gêne."
+    assert a["objections"][0]["text"] == "Trop cher."
+    assert one_page.prose("Fiat 500 (2026) à 40 %", 99) == "Fiat 500 (2026) à 40 %"
 
 
 # --- Sales ----------------------------------------------------------------------------------
